@@ -14,6 +14,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -32,6 +34,7 @@ data class ThreadListUiState(
   val searching: Boolean get() = query.isNotBlank()
 }
 
+@OptIn(kotlinx.coroutines.FlowPreview::class)
 @HiltViewModel
 class ThreadListViewModel @Inject constructor(
   private val repository: ThreadListRepository,
@@ -46,6 +49,14 @@ class ThreadListViewModel @Inject constructor(
     viewModelScope.launch { gateway.state.collect { c -> _state.update { it.copy(connection = c) } } }
     // Each new socket: the list may have changed while the app was away.
     viewModelScope.launch { gateway.connectedCount.collect { if (it > 0) load(showRefresh = false) } }
+    // Hermes broadcasts sessions.changed and projects.changed when state.db or projects.db moves,
+    // e.g. a thread started on the desktop or in Matrix. Bursts come together, so wait for a pause.
+    viewModelScope.launch {
+      gateway.events
+        .filter { it.type in LIST_SIGNALS }
+        .debounce(CHANGE_DEBOUNCE)
+        .collect { load(showRefresh = false, keepLoaded = true) }
+    }
   }
 
   /** Reloads the first page; [showRefresh] shows the pull-to-refresh indicator. */
@@ -79,7 +90,11 @@ class ThreadListViewModel @Inject constructor(
 
   fun dismissError() = _state.update { it.copy(error = null) }
 
-  private fun load(showRefresh: Boolean, debounceMillis: Long = 0) {
+  /**
+   * Loads the first page. With [keepLoaded], threads from later pages the user already scrolled
+   * to stay below it, so a background refresh doesn't throw away their place.
+   */
+  private fun load(showRefresh: Boolean, debounceMillis: Long = 0, keepLoaded: Boolean = false) {
     if (gateway.state.value != ConnectionState.Connected) {
       // Loaded again when the socket connects.
       _state.update { it.copy(refreshing = false) }
@@ -94,7 +109,18 @@ class ThreadListViewModel @Inject constructor(
         val page = repository.load(query)
         _state.update {
           if (it.query != query) it
-          else it.copy(main = page.main, threads = page.threads, nextCursor = page.nextCursor, loading = false, refreshing = false, error = null)
+          else {
+            val fresh = page.threads.mapTo(HashSet()) { t -> t.id } + listOfNotNull(page.main?.id)
+            val older = if (keepLoaded && it.threads.size > page.threads.size) it.threads.drop(page.threads.size).filterNot { t -> t.id in fresh } else emptyList()
+            it.copy(
+              main = page.main,
+              threads = page.threads + older,
+              nextCursor = if (older.isEmpty()) page.nextCursor else it.nextCursor,
+              loading = false,
+              refreshing = false,
+              error = null,
+            )
+          }
         }
       } catch (e: Exception) {
         if (e is kotlinx.coroutines.CancellationException) throw e
@@ -110,5 +136,7 @@ class ThreadListViewModel @Inject constructor(
 
   private companion object {
     const val SEARCH_DEBOUNCE = 300L
+    const val CHANGE_DEBOUNCE = 500L
+    val LIST_SIGNALS = setOf("sessions.changed", "projects.changed")
   }
 }

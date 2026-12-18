@@ -1,0 +1,55 @@
+package io.github.rashkash103.hermes.ui.threads
+
+import io.github.rashkash103.hermes.core.rpc.GatewayEvent
+import io.github.rashkash103.hermes.core.rpc.GatewayJson
+import io.github.rashkash103.hermes.data.ThreadListRepository
+import io.github.rashkash103.hermes.data.ThreadRepositoryTest.FakeGateway
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.JsonObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ThreadListViewModelTest {
+  private val dispatcher = StandardTestDispatcher()
+
+  @Before fun setUp() = Dispatchers.setMain(dispatcher)
+
+  @After fun tearDown() = Dispatchers.resetMain()
+
+  private fun page(vararg ids: String) = GatewayJson.parseToJsonElement(
+    """{"sessions":[${ids.joinToString(",") { """{"session_id":"$it","title":"$it","last_active_at":1}""" }}]}""",
+  )
+
+  private fun signal(type: String) = GatewayEvent(type, null, JsonObject(emptyMap()), null, null, null)
+
+  @Test
+  fun changeBroadcastsReloadOnceAfterABurst() = runTest(dispatcher) {
+    val gw = FakeGateway()
+    var ids = arrayOf("a")
+    gw.handlers["session.list"] = { page(*ids) }
+    val vm = ThreadListViewModel(ThreadListRepository(gw) { null }, gw)
+    advanceUntilIdle()
+    assertEquals(listOf("a"), vm.state.value.threads.map { it.id })
+    val before = gw.calls.count { it.first == "session.list" }
+
+    ids = arrayOf("b", "a")
+    repeat(5) { gw.events.emit(signal("sessions.changed")) }
+    gw.events.emit(signal("projects.changed"))
+    gw.events.emit(signal("cron.changed")) // not a list signal
+    advanceTimeBy(200)
+    assertEquals(before, gw.calls.count { it.first == "session.list" })
+    advanceUntilIdle()
+    assertEquals(before + 1, gw.calls.count { it.first == "session.list" })
+    assertEquals(listOf("b", "a"), vm.state.value.threads.map { it.id })
+  }
+}
