@@ -1,6 +1,6 @@
 package io.github.rashkash103.hermes.core.bridge
 
-import android.net.Uri
+import androidx.core.net.toUri
 import io.github.rashkash103.hermes.core.rpc.GatewayJson
 import io.github.rashkash103.hermes.core.signing.KeyKind
 import io.github.rashkash103.hermes.core.signing.RequestAuthenticator
@@ -45,7 +45,7 @@ data class PairingInvite(val bridgeUrl: String, val code: String) {
     }
 
     private fun androidUri(text: String): UriParts? = runCatching {
-      val uri = Uri.parse(text)
+      val uri = text.toUri()
       UriParts(uri.scheme, uri.host, uri.queryParameterNames.associateWith { uri.getQueryParameter(it) ?: "" })
     }.getOrNull()
   }

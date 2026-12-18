@@ -1,4 +1,4 @@
-package io.github.rashkash103.hermes.ui
+package io.github.rashkash103.hermes.ui.preview
 
 import io.github.rashkash103.hermes.core.rpc.GatewayJson
 import io.github.rashkash103.hermes.data.ToolStatus
@@ -6,8 +6,8 @@ import io.github.rashkash103.hermes.data.Transcript
 import io.github.rashkash103.hermes.data.TranscriptItem
 import kotlinx.serialization.json.jsonObject
 
-/** Sample threads shared by UI and screenshot tests. */
-object Fixtures {
+/** Sample threads for previews, UI tests and screenshot tests. */
+object SampleThreads {
   val running = Transcript(
     sessionId = "s1",
     title = "Clean up the build cache",

@@ -13,7 +13,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.rashkash103.hermes.core.rpc.ConnectionState
 import io.github.rashkash103.hermes.data.Transcript
-import io.github.rashkash103.hermes.ui.Fixtures
+import io.github.rashkash103.hermes.ui.preview.SampleThreads
 import io.github.rashkash103.hermes.ui.theme.HermesTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -50,7 +50,7 @@ class ThreadScreenTest {
 
   @Test
   fun showsTranscript() {
-    show(ThreadUiState(Fixtures.finished, ConnectionState.Connected))
+    show(ThreadUiState(SampleThreads.finished, ConnectionState.Connected))
     compose.onNodeWithText("Clean up the build cache").assertIsDisplayed()
     compose.onNodeWithText("Free some disk space on the build box").assertIsDisplayed()
     compose.onNodeWithText("du -sh /var/cache/build").assertIsDisplayed()
@@ -58,7 +58,7 @@ class ThreadScreenTest {
 
   @Test
   fun sendsMessage() {
-    show(ThreadUiState(Fixtures.finished, ConnectionState.Connected))
+    show(ThreadUiState(SampleThreads.finished, ConnectionState.Connected))
     compose.onNodeWithTag("composer-send").assertIsNotEnabled()
     compose.onNodeWithTag("composer-input").performTextInput("Try again with sudo")
     compose.onNodeWithTag("composer-send").assertIsEnabled().performClick()
@@ -67,21 +67,21 @@ class ThreadScreenTest {
 
   @Test
   fun stopWhileRunning() {
-    show(ThreadUiState(Fixtures.running, ConnectionState.Connected))
+    show(ThreadUiState(SampleThreads.running, ConnectionState.Connected))
     compose.onNodeWithTag("composer-stop").performClick()
     assertEquals(1, stops)
   }
 
   @Test
   fun typingWhileRunningOffersSend() {
-    show(ThreadUiState(Fixtures.running, ConnectionState.Connected))
+    show(ThreadUiState(SampleThreads.running, ConnectionState.Connected))
     compose.onNodeWithTag("composer-input").performTextInput("also check /tmp")
     compose.onNodeWithTag("composer-send").assertIsDisplayed()
   }
 
   @Test
   fun cannotSendWhileOffline() {
-    show(ThreadUiState(Fixtures.finished, ConnectionState.Waiting(kotlin.time.Duration.ZERO, "x")))
+    show(ThreadUiState(SampleThreads.finished, ConnectionState.Waiting(kotlin.time.Duration.ZERO, "x")))
     compose.onNodeWithTag("connection-banner").assertIsDisplayed()
     compose.onNodeWithTag("composer-input").performTextInput("hello")
     compose.onNodeWithTag("composer-send").assertIsNotEnabled()
@@ -89,7 +89,7 @@ class ThreadScreenTest {
 
   @Test
   fun answersQuestionWithChoice() {
-    show(ThreadUiState(Fixtures.question, ConnectionState.Connected))
+    show(ThreadUiState(SampleThreads.question, ConnectionState.Connected))
     scrollTo("question-card")
     compose.onNodeWithText("Also clear the Docker image cache?").assertIsDisplayed()
     compose.onNodeWithText("Yes").performClick()
@@ -98,7 +98,7 @@ class ThreadScreenTest {
 
   @Test
   fun answersQuestionWithText() {
-    show(ThreadUiState(Fixtures.question, ConnectionState.Connected))
+    show(ThreadUiState(SampleThreads.question, ConnectionState.Connected))
     scrollTo("question-card")
     compose.onNodeWithTag("question-answer").performTextInput("Only dangling images")
     compose.onNodeWithText("Answer").performClick()
@@ -107,7 +107,7 @@ class ThreadScreenTest {
 
   @Test
   fun approvalShowsExactCommand() {
-    show(ThreadUiState(Fixtures.approval, ConnectionState.Connected))
+    show(ThreadUiState(SampleThreads.approval, ConnectionState.Connected))
     scrollTo("approval-card")
     compose.onNodeWithTag("approval-card").assertIsDisplayed()
     compose.onNodeWithText("rm -rf /var/cache/build/*").assertIsDisplayed()

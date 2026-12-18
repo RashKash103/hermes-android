@@ -74,6 +74,16 @@ android {
       all { it.systemProperty("hermes.contractDir", rootProject.file("../contract").absolutePath) }
     }
     animationsDisabled = true
+    // Compose Preview Screenshot Testing: previews in src/screenshotTest are rendered
+    // with Layoutlib and compared against src/screenshotTest*/reference.
+    screenshotTests.create("screenshotTest") {
+      engineVersion = libs.versions.screenshotEngine.get()
+      targetVariants.add("fossDebug")
+      dependencies {
+        implementation(libs.androidx.compose.ui.tooling)
+        implementation(libs.screenshot.validation.api)
+      }
+    }
   }
   packaging {
     resources {
