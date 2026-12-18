@@ -1,0 +1,81 @@
+# Tests and builds the Android app.
+#
+#   unit and Robolectric UI tests, Compose screenshot tests, lint, and debug builds
+#   of both flavors (fcm for Google Play services, foss for UnifiedPush only).
+#
+# Firebase values come from repository secrets (HERMES_FIREBASE_*). Without them
+# the fcm flavor still builds; push through FCM is simply unavailable.
+name: android
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths: ["android/**", "contract/**", ".github/workflows/android.yml"]
+  pull_request:
+    paths: ["android/**", "contract/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: android
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      HERMES_FIREBASE_PROJECT_ID: ${{ secrets.HERMES_FIREBASE_PROJECT_ID }}
+      HERMES_FIREBASE_APP_ID: ${{ secrets.HERMES_FIREBASE_APP_ID }}
+      HERMES_FIREBASE_API_KEY: ${{ secrets.HERMES_FIREBASE_API_KEY }}
+      HERMES_FIREBASE_SENDER_ID: ${{ secrets.HERMES_FIREBASE_SENDER_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # Also validates the Gradle wrapper checksum.
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb  # v6.5.0
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+
+      - name: Unit and UI tests
+        run: ./gradlew --console=plain testFossDebugUnitTest testFcmDebugUnitTest
+
+      - name: Screenshot tests
+        run: ./gradlew --console=plain testFossDebugScreenshotTestDefaultTestSuite
+
+      - name: Lint
+        run: ./gradlew --console=plain lintFossDebug lintFcmDebug
+
+      - name: Build
+        run: ./gradlew --console=plain assembleFossDebug assembleFcmDebug assembleFossRelease
+
+      - name: Upload reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: reports
+          path: |
+            android/app/build/reports/
+            android/app/build/test-results/
+          retention-days: 14
+
+      - name: Upload debug APKs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: debug-apks
+          path: android/app/build/outputs/apk/*/debug/*.apk
+          retention-days: 14

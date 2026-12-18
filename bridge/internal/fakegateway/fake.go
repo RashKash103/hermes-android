@@ -20,6 +20,7 @@ package fakegateway
 
 import (
 	"bufio"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -97,12 +98,12 @@ func Start(opts Options) (*Server, error) {
 	}
 	sock := filepath.Join(opts.Dir, "gateway.sock")
 	_ = os.Remove(sock)
-	ctl, err := net.Listen("unix", sock)
+	ctl, err := (&net.ListenConfig{}).Listen(context.Background(), "unix", sock)
 	if err != nil {
 		return nil, err
 	}
 	_ = os.Chmod(sock, 0o600)
-	api, err := net.Listen("tcp", opts.Addr)
+	api, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", opts.Addr)
 	if err != nil {
 		_ = ctl.Close()
 		return nil, err
