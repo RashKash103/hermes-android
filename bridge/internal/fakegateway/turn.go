@@ -249,7 +249,19 @@ func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen in
 	}
 
 	if strings.Contains(text, "/think") {
-		for _, w := range []string{"Considering", " the", " request…"} {
+		thought := "Considering the request. The user wants a quick check, so list the working directory " +
+			"first, then summarise what is there. Nothing here needs elevated rights, and the listing is " +
+			"read-only, so no approval is needed before running it."
+		for i, w := range strings.Fields(thought) {
+			if i > 0 {
+				w = " " + w
+			}
+			select {
+			case <-ctx.Done():
+				cancelled()
+				return
+			case <-time.After(delay * 2):
+			}
 			s.publish(sess, "reasoning.delta", map[string]any{"text": w})
 			reasoning += w
 		}
