@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -202,5 +203,32 @@ func TestCheckReady(t *testing.T) {
 		if err := checkReady([]byte(frame)); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+}
+
+func TestPreflight(t *testing.T) {
+	s := startFake(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	id, err := Preflight(ctx, &Dialer{Control: &Control{SocketPath: s.SocketPath()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id.InstanceID != s.InstanceID {
+		t.Fatal("wrong identity")
+	}
+}
+
+func TestPreflightMissingCapability(t *testing.T) {
+	s := startFake(t)
+	saved := RequiredRuntimeCapabilities
+	RequiredRuntimeCapabilities = append(slices.Clone(saved), "teleport-v1")
+	defer func() { RequiredRuntimeCapabilities = saved }()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, err := Preflight(ctx, &Dialer{Control: &Control{SocketPath: s.SocketPath()}})
+	var inc *IncompatibleError
+	if !errors.As(err, &inc) || !strings.Contains(inc.Reason, "teleport-v1") {
+		t.Fatalf("got %v", err)
 	}
 }

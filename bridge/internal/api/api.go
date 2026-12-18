@@ -1,0 +1,307 @@
+// Package api serves the bridge's app-facing HTTP API (contract/bridge-api.yaml).
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/RashKash103/hermes-android/bridge/internal/auth"
+	"github.com/RashKash103/hermes-android/bridge/internal/store"
+)
+
+// Store is the subset of store.Store the API needs.
+type Store interface {
+	auth.DeviceStore
+	RedeemPairingCode(ctx context.Context, code, name, deviceKey, approvalKey string) (*store.Device, error)
+	SetPush(ctx context.Context, id, transport, target string) error
+	Ping(ctx context.Context) error
+}
+
+// EndpointChecker validates UnifiedPush endpoints before they are stored.
+type EndpointChecker interface {
+	CheckEndpoint(endpoint string) error
+}
+
+// GatewayStatus reports whether the gateway is reachable, for /healthz.
+type GatewayStatus func(ctx context.Context) error
+
+// Server holds the API's dependencies.
+type Server struct {
+	Store       Store
+	Verifier    *auth.Verifier
+	WebSocket   http.Handler
+	UnifiedPush EndpointChecker
+	FCMEnabled  bool
+	Gateway     GatewayStatus
+	Foreground  *Foreground
+	Log         *slog.Logger
+	// PairLimiter throttles pairing attempts. Default: 5 per minute.
+	PairLimiter *RateLimiter
+}
+
+// Handler builds the router.
+func (s *Server) Handler() http.Handler {
+	if s.PairLimiter == nil {
+		s.PairLimiter = NewRateLimiter(5, time.Minute)
+	}
+	if s.Foreground == nil {
+		s.Foreground = NewForeground()
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", s.healthz)
+	mux.HandleFunc("POST /v1/pair", s.pair)
+	authed := s.Verifier.Middleware
+	mux.Handle("PUT /v1/devices/{id}/push", authed(http.HandlerFunc(s.setPush)))
+	mux.Handle("PUT /v1/devices/self/foreground", authed(http.HandlerFunc(s.setForeground)))
+	if s.WebSocket != nil {
+		mux.Handle("GET /v1/ws", authed(s.WebSocket))
+	}
+	return mux
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, status int, code, message string) {
+	body := map[string]string{"error": code}
+	if message != "" {
+		body["message"] = message
+	}
+	writeJSON(w, status, body)
+}
+
+func (s *Server) log() *slog.Logger {
+	if s.Log != nil {
+		return s.Log
+	}
+	return slog.Default()
+}
+
+func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
+	status, gw := "ok", "connected"
+	if err := s.Store.Ping(r.Context()); err != nil {
+		status = "degraded"
+	}
+	if s.Gateway != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		defer cancel()
+		if err := s.Gateway(ctx); err != nil {
+			status, gw = "degraded", "disconnected"
+		}
+	}
+	code := http.StatusOK
+	if status != "ok" {
+		code = http.StatusServiceUnavailable
+	}
+	writeJSON(w, code, map[string]string{"status": status, "gateway": gw})
+}
+
+// decodeStrict reads a JSON object, rejecting unknown fields and trailing data.
+func decodeStrict(r io.Reader, v any) error {
+	dec := json.NewDecoder(io.LimitReader(r, 64<<10))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return err
+	}
+	if dec.More() {
+		return errors.New("trailing data")
+	}
+	return nil
+}
+
+func (s *Server) pair(w http.ResponseWriter, r *http.Request) {
+	if !s.PairLimiter.Allow() {
+		writeError(w, http.StatusTooManyRequests, "rate_limited", "too many pairing attempts; wait a minute")
+		return
+	}
+	var req struct {
+		Code        string `json:"code"`
+		Name        string `json:"name"`
+		DeviceKey   string `json:"device_key"`
+		ApprovalKey string `json:"approval_key"`
+	}
+	if err := decodeStrict(r.Body, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	req.Name = strings.TrimSpace(req.Name)
+	if req.Code == "" || req.Name == "" || len(req.Name) > 64 {
+		writeError(w, http.StatusBadRequest, "invalid_request", "code and a name of at most 64 characters are required")
+		return
+	}
+	for _, k := range []string{req.DeviceKey, req.ApprovalKey} {
+		if _, err := auth.ParsePublicKey(k); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_key", err.Error())
+			return
+		}
+	}
+	if req.DeviceKey == req.ApprovalKey {
+		writeError(w, http.StatusBadRequest, "invalid_key", "device_key and approval_key must differ")
+		return
+	}
+	dev, err := s.Store.RedeemPairingCode(r.Context(), req.Code, req.Name, req.DeviceKey, req.ApprovalKey)
+	if errors.Is(err, store.ErrConflict) {
+		writeError(w, http.StatusForbidden, "invalid_code", "pairing code is unknown, expired or already used")
+		return
+	}
+	if err != nil {
+		s.log().Error("pair", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal", "")
+		return
+	}
+	s.log().Info("device paired", "device", dev.ID, "name", dev.Name)
+	writeJSON(w, http.StatusCreated, map[string]string{"device_id": dev.ID})
+}
+
+func (s *Server) setPush(w http.ResponseWriter, r *http.Request) {
+	id, _ := auth.FromContext(r.Context())
+	if r.PathValue("id") != id.Device.ID {
+		writeError(w, http.StatusForbidden, "forbidden", "a device may only set its own push transport")
+		return
+	}
+	var req struct {
+		Transport string `json:"transport"`
+		Token     string `json:"token,omitempty"`
+		Endpoint  string `json:"endpoint,omitempty"`
+	}
+	if err := decodeStrict(r.Body, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	var target string
+	switch req.Transport {
+	case "fcm":
+		if !s.FCMEnabled {
+			writeError(w, http.StatusBadRequest, "transport_unavailable", "this bridge has no FCM credentials")
+			return
+		}
+		if req.Token == "" || len(req.Token) > 4096 || req.Endpoint != "" {
+			writeError(w, http.StatusBadRequest, "invalid_request", "fcm needs token only")
+			return
+		}
+		target = req.Token
+	case "unifiedpush":
+		if s.UnifiedPush == nil {
+			writeError(w, http.StatusBadRequest, "transport_unavailable", "UnifiedPush is not enabled on this bridge")
+			return
+		}
+		if req.Endpoint == "" || len(req.Endpoint) > 2048 || req.Token != "" {
+			writeError(w, http.StatusBadRequest, "invalid_request", "unifiedpush needs endpoint only")
+			return
+		}
+		if err := s.UnifiedPush.CheckEndpoint(req.Endpoint); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_endpoint", err.Error())
+			return
+		}
+		target = req.Endpoint
+	case "none":
+		if req.Token != "" || req.Endpoint != "" {
+			writeError(w, http.StatusBadRequest, "invalid_request", "none takes no target")
+			return
+		}
+	default:
+		writeError(w, http.StatusBadRequest, "invalid_request", "transport must be fcm, unifiedpush or none")
+		return
+	}
+	if err := s.Store.SetPush(r.Context(), id.Device.ID, req.Transport, target); err != nil {
+		s.log().Error("set push", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal", "")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) setForeground(w http.ResponseWriter, r *http.Request) {
+	id, _ := auth.FromContext(r.Context())
+	var req struct {
+		SessionID *string `json:"session_id"`
+	}
+	if err := decodeStrict(r.Body, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	session := ""
+	if req.SessionID != nil {
+		session = *req.SessionID
+	}
+	s.Foreground.Set(id.Device.ID, session)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// Foreground tracks which session each device shows, so the bridge does not
+// push for a conversation the operator is looking at.
+type Foreground struct {
+	mu   sync.Mutex
+	now  func() time.Time
+	ttl  time.Duration
+	byID map[string]foregroundEntry
+}
+
+type foregroundEntry struct {
+	session string
+	expires time.Time
+}
+
+// NewForeground returns a tracker whose entries expire after 90 s.
+func NewForeground() *Foreground {
+	return &Foreground{now: time.Now, ttl: 90 * time.Second, byID: map[string]foregroundEntry{}}
+}
+
+// Set records the device's foreground session; "" clears it.
+func (f *Foreground) Set(deviceID, session string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if session == "" {
+		delete(f.byID, deviceID)
+		return
+	}
+	f.byID[deviceID] = foregroundEntry{session: session, expires: f.now().Add(f.ttl)}
+}
+
+// Showing reports whether the device has the session in the foreground.
+func (f *Foreground) Showing(deviceID, session string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	e, ok := f.byID[deviceID]
+	return ok && session != "" && e.session == session && f.now().Before(e.expires)
+}
+
+// RateLimiter is a simple fixed-window limiter.
+type RateLimiter struct {
+	mu     sync.Mutex
+	limit  int
+	window time.Duration
+	start  time.Time
+	count  int
+	now    func() time.Time
+}
+
+// NewRateLimiter allows limit events per window.
+func NewRateLimiter(limit int, window time.Duration) *RateLimiter {
+	return &RateLimiter{limit: limit, window: window, now: time.Now}
+}
+
+// Allow reports whether another event fits in the current window.
+func (l *RateLimiter) Allow() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.now()
+	if now.Sub(l.start) >= l.window {
+		l.start, l.count = now, 0
+	}
+	if l.count >= l.limit {
+		return false
+	}
+	l.count++
+	return true
+}

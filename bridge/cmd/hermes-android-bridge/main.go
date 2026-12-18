@@ -1,0 +1,295 @@
+// Command hermes-android-bridge is the only service the Hermes Android app
+// talks to. It runs next to the Hermes gateway (same pod, same UID) and proxies
+// the gateway's JSON-RPC WebSocket with device auth, tickets and push.
+//
+// Usage:
+//
+//	hermes-android-bridge serve            run the bridge
+//	hermes-android-bridge pair             print a one-time pairing code and QR code
+//	hermes-android-bridge devices          list paired devices
+//	hermes-android-bridge revoke <id>      revoke a device
+//	hermes-android-bridge audit [n]        show the newest approval log entries
+//	hermes-android-bridge version          print the version
+//
+// Configuration comes from the environment; see internal/config.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"strconv"
+	"syscall"
+	"text/tabwriter"
+	"time"
+
+	"rsc.io/qr"
+
+	"github.com/RashKash103/hermes-android/bridge/internal/api"
+	"github.com/RashKash103/hermes-android/bridge/internal/auth"
+	"github.com/RashKash103/hermes-android/bridge/internal/config"
+	"github.com/RashKash103/hermes-android/bridge/internal/gateway"
+	"github.com/RashKash103/hermes-android/bridge/internal/proxy"
+	"github.com/RashKash103/hermes-android/bridge/internal/push"
+	"github.com/RashKash103/hermes-android/bridge/internal/store"
+)
+
+// version is set at build time with -ldflags "-X main.version=...".
+var version = "dev"
+
+func main() {
+	if err := run(os.Args[1:], os.Stdout, os.Getenv); err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string, out io.Writer, getenv func(string) string) error {
+	if len(args) == 0 {
+		args = []string{"serve"}
+	}
+	cfg, err := config.FromEnv(getenv)
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	switch args[0] {
+	case "serve":
+		return serve(ctx, cfg)
+	case "pair":
+		return pair(ctx, cfg, out)
+	case "devices":
+		return devices(ctx, cfg, out)
+	case "revoke":
+		if len(args) != 2 {
+			return errors.New("usage: revoke <device id>")
+		}
+		return withStore(ctx, cfg, func(s *store.Store) error {
+			if err := s.RevokeDevice(ctx, args[1]); err != nil {
+				return err
+			}
+			fmt.Fprintln(out, "revoked", args[1])
+			return nil
+		})
+	case "audit":
+		n := 50
+		if len(args) == 2 {
+			if n, err = strconv.Atoi(args[1]); err != nil || n <= 0 {
+				return errors.New("usage: audit [count]")
+			}
+		}
+		return audit(ctx, cfg, out, n)
+	case "version":
+		fmt.Fprintln(out, version)
+		return nil
+	default:
+		return fmt.Errorf("unknown command %q", args[0])
+	}
+}
+
+func newLogger(cfg *config.Config) *slog.Logger {
+	if cfg.LogFormat == "text" {
+		return slog.New(slog.NewTextHandler(os.Stderr, nil))
+	}
+	return slog.New(slog.NewJSONHandler(os.Stderr, nil))
+}
+
+func withStore(ctx context.Context, cfg *config.Config, fn func(*store.Store) error) error {
+	s, err := store.Open(ctx, cfg.DBPath)
+	if err != nil {
+		return fmt.Errorf("open %s: %w", cfg.DBPath, err)
+	}
+	defer s.Close()
+	return fn(s)
+}
+
+func serve(ctx context.Context, cfg *config.Config) error {
+	log := newLogger(cfg)
+	slog.SetDefault(log)
+	log.Info("starting", "version", version, "listen", cfg.Listen, "control_socket", cfg.ControlSocket)
+
+	s, err := store.Open(ctx, cfg.DBPath)
+	if err != nil {
+		return fmt.Errorf("open %s: %w", cfg.DBPath, err)
+	}
+	defer s.Close()
+
+	dialer := &gateway.Dialer{Control: &gateway.Control{SocketPath: cfg.ControlSocket}}
+	if err := waitForGateway(ctx, log, dialer); err != nil {
+		return err
+	}
+
+	fcmEnabled := false
+	if cfg.FCMServiceAccountFile != "" {
+		key, err := os.ReadFile(cfg.FCMServiceAccountFile)
+		if err != nil {
+			return fmt.Errorf("read FCM service account: %w", err)
+		}
+		if _, err := push.NewFCMFromServiceAccount(ctx, key); err != nil {
+			return fmt.Errorf("FCM service account: %w", err)
+		}
+		fcmEnabled = true
+	}
+	var up *push.UnifiedPush
+	if cfg.UnifiedPushEnabled() {
+		up = &push.UnifiedPush{AllowedHosts: cfg.UnifiedPushAllowList()}
+	}
+	log.Info("push transports", "fcm", fcmEnabled, "unifiedpush", up != nil)
+
+	server := &api.Server{
+		Store:      s,
+		Verifier:   &auth.Verifier{Store: s, Log: log},
+		WebSocket:  &proxy.Handler{Dialer: dialer, Log: log},
+		FCMEnabled: fcmEnabled,
+		Gateway: func(ctx context.Context) error {
+			_, err := dialer.Control.Identify(ctx)
+			return err
+		},
+		Log: log,
+	}
+	if up != nil {
+		server.UnifiedPush = up
+	}
+	httpServer := &http.Server{
+		Addr:              cfg.Listen,
+		Handler:           server.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+	errc := make(chan error, 1)
+	go func() { errc <- httpServer.ListenAndServe() }()
+	log.Info("listening", "addr", cfg.Listen)
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+	}
+	log.Info("shutting down")
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return httpServer.Shutdown(shutdownCtx)
+}
+
+// waitForGateway runs the preflight check, retrying while the gateway starts.
+// An incompatible gateway is a fatal error: the bridge exits instead of serving
+// a protocol it does not understand.
+func waitForGateway(ctx context.Context, log *slog.Logger, d *gateway.Dialer) error {
+	deadline := time.Now().Add(5 * time.Minute)
+	backoff := time.Second
+	for {
+		pctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		id, err := gateway.Preflight(pctx, d)
+		cancel()
+		if err == nil {
+			log.Info("gateway compatible", "instance", id.InstanceID, "code_sha", id.CodeSHA, "api_origin", id.APIOrigin)
+			return nil
+		}
+		if _, ok := errors.AsType[*gateway.IncompatibleError](err); ok {
+			return err
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("gateway not reachable after 5 minutes: %w", err)
+		}
+		log.Warn("gateway not ready, retrying", "err", err, "in", backoff)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(backoff):
+		}
+		backoff = min(backoff*2, 15*time.Second)
+	}
+}
+
+func pair(ctx context.Context, cfg *config.Config, out io.Writer) error {
+	if cfg.PublicURL == "" {
+		return errors.New("HERMES_BRIDGE_PUBLIC_URL must be set so the app knows where to connect")
+	}
+	return withStore(ctx, cfg, func(s *store.Store) error {
+		code, err := s.NewPairingCode(ctx, cfg.PairingTTL)
+		if err != nil {
+			return err
+		}
+		uri := config.PairingURI(cfg.PublicURL, code)
+		qrCode, err := qr.Encode(uri, qr.M)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(out, renderQR(qrCode))
+		fmt.Fprintf(out, "Bridge: %s\nCode:   %s\nValid for %s, once.\n", cfg.PublicURL, code, cfg.PairingTTL)
+		return nil
+	})
+}
+
+// renderQR draws a QR code with half-block characters, two modules per line,
+// inverted so it scans on dark terminals.
+func renderQR(c *qr.Code) string {
+	const quiet = 2
+	size := c.Size
+	black := func(x, y int) bool {
+		if x < 0 || y < 0 || x >= size || y >= size {
+			return false
+		}
+		return c.Black(x, y)
+	}
+	var b []byte
+	for y := -quiet; y < size+quiet; y += 2 {
+		for x := -quiet; x < size+quiet; x++ {
+			top, bottom := black(x, y), black(x, y+1)
+			switch {
+			case top && bottom:
+				b = append(b, ' ')
+			case top:
+				b = append(b, "▄"...)
+			case bottom:
+				b = append(b, "▀"...)
+			default:
+				b = append(b, "█"...)
+			}
+		}
+		b = append(b, '\n')
+	}
+	return string(b)
+}
+
+func devices(ctx context.Context, cfg *config.Config, out io.Writer) error {
+	return withStore(ctx, cfg, func(s *store.Store) error {
+		list, err := s.Devices(ctx)
+		if err != nil {
+			return err
+		}
+		tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(tw, "ID\tNAME\tPUSH\tPAIRED\tLAST SEEN\tSTATUS")
+		for _, d := range list {
+			seen, status := "never", "active"
+			if d.LastSeenAt != nil {
+				seen = d.LastSeenAt.Format(time.DateTime)
+			}
+			if d.RevokedAt != nil {
+				status = "revoked " + d.RevokedAt.Format(time.DateOnly)
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", d.ID, d.Name, d.PushTransport, d.CreatedAt.Format(time.DateOnly), seen, status)
+		}
+		return tw.Flush()
+	})
+}
+
+func audit(ctx context.Context, cfg *config.Config, out io.Writer, n int) error {
+	return withStore(ctx, cfg, func(s *store.Store) error {
+		entries, err := s.AuditLog(ctx, n)
+		if err != nil {
+			return err
+		}
+		tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(tw, "TIME\tDEVICE\tREQUEST\tACTION\tDETAIL")
+		for _, e := range entries {
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", e.At.Format(time.DateTime), e.DeviceID, e.RequestID, e.Action, e.Detail)
+		}
+		return tw.Flush()
+	})
+}

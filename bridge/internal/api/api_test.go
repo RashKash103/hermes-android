@@ -1,0 +1,454 @@
+package api_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/RashKash103/hermes-android/bridge/internal/api"
+	"github.com/RashKash103/hermes-android/bridge/internal/auth"
+	"github.com/RashKash103/hermes-android/bridge/internal/fakegateway"
+	"github.com/RashKash103/hermes-android/bridge/internal/gateway"
+	"github.com/RashKash103/hermes-android/bridge/internal/proxy"
+	"github.com/RashKash103/hermes-android/bridge/internal/push"
+	"github.com/RashKash103/hermes-android/bridge/internal/store"
+)
+
+type env struct {
+	t      *testing.T
+	store  *store.Store
+	fake   *fakegateway.Server
+	server *httptest.Server
+	api    *api.Server
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	ctx := context.Background()
+	dir, err := os.MkdirTemp("", "api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	fake, err := fakegateway.Start(fakegateway.Options{Dir: dir, DeltaDelay: time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = fake.Close() })
+	st, err := store.Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	dialer := &gateway.Dialer{Control: &gateway.Control{SocketPath: fake.SocketPath()}}
+	a := &api.Server{
+		Store:       st,
+		Verifier:    &auth.Verifier{Store: st},
+		WebSocket:   &proxy.Handler{Dialer: dialer},
+		UnifiedPush: &push.UnifiedPush{AllowedHosts: []string{"ntfy.example"}},
+		Gateway: func(ctx context.Context) error {
+			_, err := dialer.Control.Identify(ctx)
+			return err
+		},
+	}
+	srv := httptest.NewServer(a.Handler())
+	t.Cleanup(srv.Close)
+	return &env{t: t, store: st, fake: fake, server: srv, api: a}
+}
+
+type device struct {
+	id      string
+	devKey  *ecdsa.PrivateKey
+	apprKey *ecdsa.PrivateKey
+	env     *env
+}
+
+func newKey(t *testing.T) (*ecdsa.PrivateKey, string) {
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enc, _ := auth.EncodePublicKey(&k.PublicKey)
+	return k, enc
+}
+
+func (e *env) pair(name string) *device {
+	e.t.Helper()
+	code, err := e.store.NewPairingCode(context.Background(), time.Minute)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	dk, dkEnc := newKey(e.t)
+	ak, akEnc := newKey(e.t)
+	body, _ := json.Marshal(map[string]string{"code": code, "name": name, "device_key": dkEnc, "approval_key": akEnc})
+	resp, err := http.Post(e.server.URL+"/v1/pair", "application/json", bytes.NewReader(body))
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		b, _ := io.ReadAll(resp.Body)
+		e.t.Fatalf("pair: %d %s", resp.StatusCode, b)
+	}
+	var out struct {
+		DeviceID string `json:"device_id"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	return &device{id: out.DeviceID, devKey: dk, apprKey: ak, env: e}
+}
+
+func (d *device) do(method, path string, body any) (*http.Response, []byte) {
+	d.env.t.Helper()
+	var raw []byte
+	if body != nil {
+		raw, _ = json.Marshal(body)
+	}
+	hdr, _ := auth.Signer{DeviceID: d.id, Private: d.devKey}.Sign(method, path, raw)
+	req, _ := http.NewRequest(method, d.env.server.URL+path, bytes.NewReader(raw))
+	req.Header = hdr
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		d.env.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp, b
+}
+
+func (d *device) dialWS(ctx context.Context) (*websocket.Conn, *http.Response, error) {
+	hdr, _ := auth.Signer{DeviceID: d.id, Private: d.devKey}.Sign("GET", "/v1/ws", nil)
+	return websocket.Dial(ctx, "ws"+strings.TrimPrefix(d.env.server.URL, "http")+"/v1/ws", &websocket.DialOptions{
+		HTTPHeader: hdr, Subprotocols: []string{"hermes-gateway-v1"},
+	})
+}
+
+// rpc is a tiny JSON-RPC client over the proxied socket, for tests.
+type rpc struct {
+	t      *testing.T
+	ws     *websocket.Conn
+	nextID int
+	events []map[string]any
+}
+
+func (c *rpc) read(ctx context.Context) map[string]any {
+	c.t.Helper()
+	_, raw, err := c.ws.Read(ctx)
+	if err != nil {
+		c.t.Fatalf("read: %v", err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		c.t.Fatal(err)
+	}
+	return m
+}
+
+// call sends a request and returns its response, collecting events seen meanwhile.
+func (c *rpc) call(ctx context.Context, method string, params any) map[string]any {
+	c.t.Helper()
+	c.nextID++
+	id := c.nextID
+	raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params})
+	if err := c.ws.Write(ctx, websocket.MessageText, raw); err != nil {
+		c.t.Fatal(err)
+	}
+	for {
+		m := c.read(ctx)
+		if m["method"] == "event" {
+			c.events = append(c.events, m["params"].(map[string]any))
+			continue
+		}
+		if v, ok := m["id"].(float64); ok && int(v) == id {
+			return m
+		}
+	}
+}
+
+// waitEvent reads until an event of the given type arrives.
+func (c *rpc) waitEvent(ctx context.Context, typ string) map[string]any {
+	c.t.Helper()
+	for i, e := range c.events {
+		if e["type"] == typ {
+			c.events = append(c.events[:i:i], c.events[i+1:]...)
+			return e
+		}
+	}
+	for {
+		m := c.read(ctx)
+		if m["method"] != "event" {
+			continue
+		}
+		e := m["params"].(map[string]any)
+		if e["type"] == typ {
+			return e
+		}
+		c.events = append(c.events, e)
+	}
+}
+
+func TestPairValidation(t *testing.T) {
+	e := newEnv(t)
+	e.api.PairLimiter = api.NewRateLimiter(100, time.Minute)
+	_, k1 := newKey(t)
+	_, k2 := newKey(t)
+	code, _ := e.store.NewPairingCode(context.Background(), time.Minute)
+	cases := []struct {
+		name   string
+		body   string
+		status int
+	}{
+		{"unknown field", fmt.Sprintf(`{"code":%q,"name":"p","device_key":%q,"approval_key":%q,"admin":true}`, code, k1, k2), 400},
+		{"bad key", fmt.Sprintf(`{"code":%q,"name":"p","device_key":"AAAA","approval_key":%q}`, code, k2), 400},
+		{"same keys", fmt.Sprintf(`{"code":%q,"name":"p","device_key":%q,"approval_key":%q}`, code, k1, k1), 400},
+		{"no name", fmt.Sprintf(`{"code":%q,"name":" ","device_key":%q,"approval_key":%q}`, code, k1, k2), 400},
+		{"wrong code", fmt.Sprintf(`{"code":"AAAAA-AAAAA","name":"p","device_key":%q,"approval_key":%q}`, k1, k2), 403},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			resp, err := http.Post(e.server.URL+"/v1/pair", "application/json", strings.NewReader(c.body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode != c.status {
+				t.Fatalf("status %d, want %d", resp.StatusCode, c.status)
+			}
+		})
+	}
+	// The valid code survived the failed attempts and still works once.
+	d := e.pair("phone")
+	if d.id == "" {
+		t.Fatal("no device id")
+	}
+}
+
+func TestPairRateLimited(t *testing.T) {
+	e := newEnv(t)
+	got429 := false
+	for range 7 {
+		resp, _ := http.Post(e.server.URL+"/v1/pair", "application/json", strings.NewReader(`{}`))
+		resp.Body.Close()
+		got429 = got429 || resp.StatusCode == http.StatusTooManyRequests
+	}
+	if !got429 {
+		t.Fatal("no rate limiting")
+	}
+}
+
+func TestSetPush(t *testing.T) {
+	e := newEnv(t)
+	d := e.pair("phone")
+	other := e.pair("tablet")
+	path := "/v1/devices/" + d.id + "/push"
+	cases := []struct {
+		name   string
+		path   string
+		body   any
+		status int
+	}{
+		{"unifiedpush ok", path, map[string]string{"transport": "unifiedpush", "endpoint": "https://ntfy.example/upX?up=1"}, 204},
+		{"unifiedpush other host", path, map[string]string{"transport": "unifiedpush", "endpoint": "https://evil.example/x"}, 400},
+		{"fcm without credentials", path, map[string]string{"transport": "fcm", "token": "t"}, 400},
+		{"unknown transport", path, map[string]string{"transport": "pigeon"}, 400},
+		{"none with target", path, map[string]string{"transport": "none", "token": "x"}, 400},
+		{"other device", "/v1/devices/" + other.id + "/push", map[string]string{"transport": "none"}, 403},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			resp, body := d.do("PUT", c.path, c.body)
+			if resp.StatusCode != c.status {
+				t.Fatalf("status %d (%s), want %d", resp.StatusCode, body, c.status)
+			}
+		})
+	}
+	dev, _ := e.store.Device(context.Background(), d.id)
+	if dev.PushTransport != "unifiedpush" || dev.PushTarget != "https://ntfy.example/upX?up=1" {
+		t.Fatalf("stored %s %s", dev.PushTransport, dev.PushTarget)
+	}
+	resp, _ := d.do("PUT", path, map[string]string{"transport": "none"})
+	if resp.StatusCode != 204 {
+		t.Fatal(resp.StatusCode)
+	}
+	dev, _ = e.store.Device(context.Background(), d.id)
+	if dev.PushTransport != "none" {
+		t.Fatal("none did not clear transport")
+	}
+}
+
+func TestForeground(t *testing.T) {
+	e := newEnv(t)
+	d := e.pair("phone")
+	if resp, _ := d.do("PUT", "/v1/devices/self/foreground", map[string]string{"session_id": "s1"}); resp.StatusCode != 204 {
+		t.Fatal(resp.StatusCode)
+	}
+	if !e.api.Foreground.Showing(d.id, "s1") || e.api.Foreground.Showing(d.id, "s2") {
+		t.Fatal("foreground not recorded")
+	}
+	if resp, _ := d.do("PUT", "/v1/devices/self/foreground", map[string]any{"session_id": nil}); resp.StatusCode != 204 {
+		t.Fatal(resp.StatusCode)
+	}
+	if e.api.Foreground.Showing(d.id, "s1") {
+		t.Fatal("foreground not cleared")
+	}
+}
+
+func TestHealthz(t *testing.T) {
+	e := newEnv(t)
+	resp, err := http.Get(e.server.URL + "/healthz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || !strings.Contains(string(b), `"gateway":"connected"`) {
+		t.Fatalf("%d %s", resp.StatusCode, b)
+	}
+	_ = e.fake.Close()
+	resp, _ = http.Get(e.server.URL + "/healthz")
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("with gateway down: %d", resp.StatusCode)
+	}
+}
+
+func TestWebSocketRequiresSignature(t *testing.T) {
+	e := newEnv(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(e.server.URL, "http")+"/v1/ws", &websocket.DialOptions{
+		Subprotocols: []string{"hermes-gateway-v1"},
+	})
+	if err == nil || resp == nil || resp.StatusCode != 401 {
+		t.Fatalf("unsigned dial: %v %v", err, resp)
+	}
+}
+
+func TestWebSocketGatewayDown(t *testing.T) {
+	e := newEnv(t)
+	d := e.pair("phone")
+	_ = e.fake.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, resp, err := d.dialWS(ctx)
+	if err == nil || resp == nil || resp.StatusCode != http.StatusBadGateway {
+		t.Fatalf("got %v %v", err, resp)
+	}
+}
+
+// The M1 journey: a prompt sent through the bridge streams back with tool activity.
+func TestProxiedTurnStreamsWithTools(t *testing.T) {
+	e := newEnv(t)
+	d := e.pair("phone")
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ws, _, err := d.dialWS(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	c := &rpc{t: t, ws: ws}
+	ready := c.read(ctx)
+	if ready["params"].(map[string]any)["type"] != "gateway.ready" {
+		t.Fatalf("first frame %v", ready)
+	}
+	hello := c.call(ctx, "client.hello", map[string]any{"capabilities": map[string]any{"server_requests": true,
+		"client": map[string]any{"name": "hermes-android", "kind": "mobile"}}})
+	if hello["error"] != nil {
+		t.Fatalf("hello: %v", hello)
+	}
+	created := c.call(ctx, "session.create", map[string]any{"source": "gui", "title": "test"})
+	sid := created["result"].(map[string]any)["session_id"].(string)
+	submit := c.call(ctx, "prompt.submit", map[string]any{"session_id": sid, "text": "list files /tool", "submission_id": "app-1"})
+	if submit["result"].(map[string]any)["status"] != "queued" {
+		t.Fatalf("submit: %v", submit)
+	}
+	start := c.waitEvent(ctx, "tool.start")
+	if start["payload"].(map[string]any)["tool_name"] != "terminal" {
+		t.Fatalf("tool.start %v", start)
+	}
+	c.waitEvent(ctx, "tool.complete")
+	done := c.waitEvent(ctx, "message.complete")
+	if p := done["payload"].(map[string]any); p["status"] != "complete" || !strings.Contains(p["text"].(string), "You said: list files") {
+		t.Fatalf("complete %v", done)
+	}
+}
+
+func TestApprovalRespondBlockedOnSocket(t *testing.T) {
+	e := newEnv(t)
+	d := e.pair("phone")
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ws, _, err := d.dialWS(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	c := &rpc{t: t, ws: ws}
+	c.read(ctx)
+	created := c.call(ctx, "session.create", map[string]any{"source": "gui"})
+	sid := created["result"].(map[string]any)["session_id"].(string)
+	c.call(ctx, "prompt.submit", map[string]any{"session_id": sid, "text": "clean /approve", "submission_id": "a"})
+	req := c.waitEvent(ctx, "approval.request")
+	p := req["payload"].(map[string]any)
+	resp := c.call(ctx, "approval.respond", map[string]any{"session_id": sid, "execution_generation": p["execution_generation"],
+		"prompt_id": p["prompt_id"], "choice": "once"})
+	errObj, _ := resp["error"].(map[string]any)
+	if errObj == nil || errObj["message"] != "approval_requires_signature" {
+		t.Fatalf("approval.respond was not refused: %v", resp)
+	}
+	for _, f := range e.fake.Received() {
+		if strings.Contains(string(f), "approval.respond") {
+			t.Fatal("approval.respond reached the gateway")
+		}
+	}
+	// Clarify answers are not blocked.
+	c.call(ctx, "session.interrupt", map[string]any{"session_id": sid, "execution_generation": p["execution_generation"]})
+	c.waitEvent(ctx, "message.complete")
+}
+
+func TestGatewayRestartClosesAppSocket(t *testing.T) {
+	e := newEnv(t)
+	d := e.pair("phone")
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ws, _, err := d.dialWS(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	if _, _, err := ws.Read(ctx); err != nil {
+		t.Fatal(err)
+	}
+	e.fake.Restart()
+	_, _, err = ws.Read(ctx)
+	if websocket.CloseStatus(err) != websocket.StatusTryAgainLater {
+		t.Fatalf("got %v, want close 1013", err)
+	}
+	// A fresh dial works with a fresh ticket.
+	ws2, _, err := d.dialWS(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws2.CloseNow()
+}
+
+func TestRateLimiterWindow(t *testing.T) {
+	l := api.NewRateLimiter(2, time.Minute)
+	got := []bool{l.Allow(), l.Allow(), l.Allow()}
+	if !got[0] || !got[1] || got[2] {
+		t.Fatalf("limiter allowed %v", got)
+	}
+}
