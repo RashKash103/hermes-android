@@ -230,13 +230,27 @@ class TranscriptReducerTest {
 
   @Test
   fun reasoningStreamsThenCollapses() {
-    val t = base.apply(
-      ev("reasoning.delta", """{"text":"Thinking"}"""),
-      ev("reasoning.delta", """{"text":" hard"}"""),
-    )
-    assertEquals(TranscriptItem.Thinking("think-2", "Thinking hard", streaming = true), t.items.last())
-    val after = t.apply(ev("message.delta", """{"text":"Answer","turn_id":"t1"}"""))
-    assertFalse((after.items[2] as TranscriptItem.Thinking).streaming)
+    var t = TranscriptReducer.apply(base, ev("reasoning.delta", """{"text":"Thinking"}"""), now = 1_000)
+    t = TranscriptReducer.apply(t, ev("reasoning.delta", """{"text":" hard"}"""), now = 4_000)
+    assertEquals(TranscriptItem.Thinking("think-2", "Thinking hard", streaming = true, startedAt = 1_000), t.items.last())
+    val after = TranscriptReducer.apply(t, ev("message.delta", """{"text":"Answer","turn_id":"t1"}"""), now = 13_500)
+    val thought = after.items[2] as TranscriptItem.Thinking
+    assertFalse(thought.streaming)
+    assertEquals(12_500L, thought.durationMillis)
+  }
+
+  @Test
+  fun reasoningEndsWithATool() {
+    var t = TranscriptReducer.apply(base, ev("reasoning.delta", """{"text":"Plan"}"""), now = 0)
+    t = TranscriptReducer.apply(t, ev("tool.generating", """{"name":"terminal"}"""), now = 2_000)
+    assertEquals(2_000L, (t.items[2] as TranscriptItem.Thinking).durationMillis)
+  }
+
+  @Test
+  fun thinkingDurations() {
+    assertEquals("1s", io.github.rashkash103.hermes.ui.components.formatThinkingDuration(200))
+    assertEquals("42s", io.github.rashkash103.hermes.ui.components.formatThinkingDuration(42_900))
+    assertEquals("2m 5s", io.github.rashkash103.hermes.ui.components.formatThinkingDuration(125_000))
   }
 
   @Test

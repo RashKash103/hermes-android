@@ -75,6 +75,36 @@ class ThreadRepositoryTest {
   }
 
   @Test
+  fun asksForReasoningOnSessionsNotStartedAsGui() = runTest(UnconfinedTestDispatcher()) {
+    val gw = FakeGateway()
+    var source = "matrix"
+    gw.handlers["session.resume"] = {
+      json("""{"session_id":"s1","messages":[],"last_sequence":0,"replay_epoch":"e1","info":{"source":"$source"}}""")
+    }
+    gw.handlers["config.set"] = { json("""{"key":"show_reasoning","value":"1","scope":"session"}""") }
+    repo(gw).open("s1")
+    runCurrent()
+    val set = gw.calls.single { it.first == "config.set" }.second
+    assertEquals("s1", set.string("session_id"))
+    assertEquals("show_reasoning", set.string("key"))
+    assertEquals("on", set.string("value"))
+
+    // A gui session shows reasoning already; an older gateway without the switch is fine too.
+    source = "gui"
+    gw.calls.clear()
+    repo(gw).open("s1")
+    runCurrent()
+    assertTrue(gw.calls.none { it.first == "config.set" })
+    source = "cli"
+    gw.handlers.remove("config.set")
+    val r = repo(gw)
+    r.open("s1")
+    runCurrent()
+    assertEquals("s1", r.transcript.value?.sessionId)
+    assertEquals(null, r.error.value)
+  }
+
+  @Test
   fun resumesExistingAndAppliesEvents() = runTest(UnconfinedTestDispatcher()) {
     val gw = FakeGateway()
     gw.handlers["session.resume"] = { snapshot(5) }

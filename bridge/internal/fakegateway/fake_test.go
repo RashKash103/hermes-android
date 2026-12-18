@@ -118,7 +118,7 @@ func TestFakeMethodsExistUpstream(t *testing.T) {
 	served := []string{"gateway.ping", "client.capabilities", "client.hello", "runtime.describe", "session.create",
 		"session.resume", "session.detach", "session.list", "session.active_list", "session.events.since",
 		"session.transcript", "prompt.submit", "session.interrupt", "session.steer", "approval.respond",
-		"clarify.respond", "session.mutate"}
+		"clarify.respond", "session.mutate", "config.set"}
 	for _, m := range served {
 		if !known[m] {
 			t.Errorf("fake serves %s, which is not in the upstream contract", m)

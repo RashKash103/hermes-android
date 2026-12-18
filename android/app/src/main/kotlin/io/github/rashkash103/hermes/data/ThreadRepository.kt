@@ -6,7 +6,9 @@ import io.github.rashkash103.hermes.core.rpc.GatewayEvent
 import io.github.rashkash103.hermes.core.rpc.RpcException
 import io.github.rashkash103.hermes.core.rpc.ServerRequest
 import io.github.rashkash103.hermes.core.rpc.bool
+import io.github.rashkash103.hermes.core.rpc.obj
 import io.github.rashkash103.hermes.core.rpc.objects
+import io.github.rashkash103.hermes.core.rpc.string
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -109,7 +111,7 @@ class ThreadRepository(
       } else if (wantNew) {
         val snapshot = gateway.call("session.create", buildJsonObject { put("source", "gui") }).jsonObject
         wantNew = false
-        adopt(snapshot)
+        adopt(snapshot, created = true)
       } else {
         val id = wantedSession ?: return@withLock
         try {
@@ -117,7 +119,7 @@ class ThreadRepository(
         } catch (e: RpcException) {
           if (e.reason != "not_found") throw e
           // The remembered thread was deleted elsewhere: start a fresh one.
-          adopt(gateway.call("session.create", buildJsonObject { put("source", "gui") }).jsonObject)
+          adopt(gateway.call("session.create", buildJsonObject { put("source", "gui") }).jsonObject, created = true)
         }
       }
     } catch (e: RpcException) {
@@ -131,11 +133,34 @@ class ThreadRepository(
     }
   }
 
-  private suspend fun adopt(snapshot: JsonObject) {
+  /** [created] is true for a session this app just created, as gui, which shows reasoning already. */
+  private suspend fun adopt(snapshot: JsonObject, created: Boolean = false) {
     val t = TranscriptReducer.fromSnapshot(snapshot)
     wantedSession = t.sessionId
     _transcript.value = t
+    if (!created) showReasoning(t.sessionId, snapshot.obj("info")?.string("source"))
     onSessionOpened(t.sessionId)
+  }
+
+  /**
+   * Hermes streams reasoning by default only to sessions created as gui or tui
+   * (gateway/local_viewer_events.py:58-85); for others, e.g. one started in the CLI, ask for it.
+   * Best effort: an older gateway without the switch still works, just without thinking.
+   */
+  private suspend fun showReasoning(sessionId: String, source: String?) {
+    if (source == "gui" || source == "tui") return
+    try {
+      gateway.call(
+        "config.set",
+        buildJsonObject {
+          put("session_id", sessionId)
+          put("key", "show_reasoning")
+          put("value", "on")
+        },
+      )
+    } catch (e: RpcException) {
+      // Not supported or refused: carry on without reasoning.
+    }
   }
 
   /** Resubscribes and replays what was missed; falls back to a fresh snapshot. */

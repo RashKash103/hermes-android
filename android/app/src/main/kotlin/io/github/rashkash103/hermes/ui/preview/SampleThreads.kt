@@ -15,13 +15,32 @@ object SampleThreads {
     executionGeneration = 3,
     items = listOf(
       TranscriptItem.User("u1", "Free some disk space on the build box"),
-      TranscriptItem.Thinking("t1", "The cache under /var/cache/build is the usual culprit.", streaming = false),
+      TranscriptItem.Thinking("t1", "The cache under /var/cache/build is the usual culprit.", streaming = false, durationMillis = 12_000),
       TranscriptItem.Tool(
         "c1", "terminal", "du -sh /var/cache/build", GatewayJson.parseToJsonElement("""{"command":"du -sh /var/cache/build"}""").jsonObject,
         ToolStatus.Succeeded, "18G\t/var/cache/build", 0.41,
       ),
       TranscriptItem.Assistant("a1", "The build cache is **18 GB**. I'll prune entries older than a week.", streaming = false),
       TranscriptItem.Tool("c2", "terminal", "find /var/cache/build -mtime +7 -delete", null, ToolStatus.Running, null, null),
+    ),
+  )
+
+  /** Mid-thought: the reasoning is still streaming in. */
+  val thinking = Transcript(
+    sessionId = "s2",
+    title = "Plan the garden",
+    running = true,
+    executionGeneration = 1,
+    items = listOf(
+      TranscriptItem.User("u1", "What should I plant in March? Beds are 4×8, part shade."),
+      TranscriptItem.Thinking(
+        "t1",
+        "Part shade rules out tomatoes and peppers. Cool-season crops tolerate it: peas, spinach, " +
+          "lettuce, chard. In March the soil is still cold, so direct-sow peas and spinach, and start " +
+          "lettuce in modules. Three 4×8 beds is 96 sq ft; a square-foot layout gives about sixteen " +
+          "pea squares along the north trellis, then spinach and lettuce in front where it's brighter.",
+        streaming = true,
+      ),
     ),
   )
 

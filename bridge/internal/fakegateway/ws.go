@@ -375,6 +375,25 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 			answer = p.Answer
 		}
 		return s.respondPrompt(p.SessionID, p.PromptID, p.ExecutionGeneration, strings.TrimSuffix(method, ".respond"), answer)
+	case "config.set":
+		// Only the per-session reasoning switch (gateway/session_busy_controls.py:111-129).
+		var p struct {
+			SessionID string `json:"session_id"`
+			Key       string `json:"key"`
+			Value     string `json:"value"`
+		}
+		if e := decode(params, []string{"session_id", "key", "value", "profile"}, &p); e != nil {
+			return nil, e
+		}
+		if p.Key != "show_reasoning" || !s.exists(p.SessionID) {
+			return nil, refusal("invalid_params", map[string]any{"fields": []string{"key"}})
+		}
+		on := "0"
+		switch strings.ToLower(p.Value) {
+		case "on", "1", "true":
+			on = "1"
+		}
+		return map[string]any{"key": "show_reasoning", "value": on, "scope": "session"}, nil
 	case "session.mutate":
 		var p struct {
 			SessionID        string          `json:"session_id"`

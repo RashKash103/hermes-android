@@ -25,7 +25,17 @@ sealed interface TranscriptItem {
     val interrupted: Boolean = false,
   ) : TranscriptItem
 
-  data class Thinking(override val key: String, val text: String, val streaming: Boolean) : TranscriptItem
+  /**
+   * The model's reasoning. [startedAt] is when the first part arrived (epoch ms, live turns only) and
+   * [durationMillis] how long it lasted, set when it ends; both are null for history.
+   */
+  data class Thinking(
+    override val key: String,
+    val text: String,
+    val streaming: Boolean,
+    val startedAt: Long? = null,
+    val durationMillis: Long? = null,
+  ) : TranscriptItem
 
   data class Tool(
     override val key: String,
@@ -164,15 +174,15 @@ object TranscriptReducer {
   )
 
   /** Applies one event. Events already applied (by sequence number) are ignored. */
-  fun apply(t: Transcript, e: GatewayEvent): Transcript {
+  fun apply(t: Transcript, e: GatewayEvent, now: Long = System.currentTimeMillis()): Transcript {
     if (e.sessionId != null && e.sessionId != t.sessionId) return t
     val seq = e.seq
     if (seq != null && e.replayEpoch == t.replayEpoch && seq <= t.lastSequence) return t
-    val next = reduce(t, e)
+    val next = reduce(t, e, now)
     return if (seq != null) next.copy(lastSequence = seq, replayEpoch = e.replayEpoch ?: next.replayEpoch) else next
   }
 
-  private fun reduce(t: Transcript, e: GatewayEvent): Transcript {
+  private fun reduce(t: Transcript, e: GatewayEvent, now: Long): Transcript {
     val p = e.payload
     val generation = e.executionGeneration ?: t.executionGeneration
     return when (e.type) {
@@ -184,11 +194,11 @@ object TranscriptReducer {
       "message.delta" -> {
         val text = p.string("text") ?: return t
         val turn = p.string("turn_id") ?: "turn"
-        t.copy(running = true, executionGeneration = generation, items = appendText(finishThinking(t.items), "a-$turn", text))
+        t.copy(running = true, executionGeneration = generation, items = appendText(finishThinking(t.items, now), "a-$turn", text))
       }
       "reasoning.delta" -> {
         val text = p.string("text") ?: return t
-        t.copy(items = appendThinking(t.items, text))
+        t.copy(items = appendThinking(t.items, text, now))
       }
       "reasoning.available" -> {
         val text = p.string("text") ?: return t
@@ -196,7 +206,7 @@ object TranscriptReducer {
       }
       "tool.generating" -> {
         val name = p.string("name") ?: return t
-        t.copy(items = finishThinking(t.items) + TranscriptItem.Tool("gen-${t.items.size}", name, "", null, ToolStatus.Generating, null, null))
+        t.copy(items = finishThinking(t.items, now) + TranscriptItem.Tool("gen-${t.items.size}", name, "", null, ToolStatus.Generating, null, null))
       }
       "tool.start" -> {
         val id = p.string("tool_call_id") ?: p.string("tool_id") ?: return t
@@ -211,7 +221,7 @@ object TranscriptReducer {
         )
         // Replace the placeholder from tool.generating, if there is one.
         val gen = t.items.indexOfLast { it is TranscriptItem.Tool && it.status == ToolStatus.Generating }
-        val items = if (gen >= 0) t.items.toMutableList().also { it[gen] = tool } else finishThinking(t.items) + tool
+        val items = if (gen >= 0) t.items.toMutableList().also { it[gen] = tool } else finishThinking(t.items, now) + tool
         t.copy(items = items)
       }
       "tool.complete" -> {
@@ -236,7 +246,7 @@ object TranscriptReducer {
         }
       }
       "approval.request", "clarify.request" -> promptItem(p)?.let { item ->
-        if (t.items.any { it.key == item.key }) t else t.copy(items = finishThinking(t.items) + item)
+        if (t.items.any { it.key == item.key }) t else t.copy(items = finishThinking(t.items, now) + item)
       } ?: t
       "approval.settled", "clarify.settled" -> {
         val id = p.string("prompt_id") ?: return t
@@ -248,18 +258,18 @@ object TranscriptReducer {
           }
         })
       }
-      "message.complete" -> complete(t, p)
+      "message.complete" -> complete(t, p, now)
       "session.title" -> t.copy(title = p.string("title") ?: t.title)
       "error" -> t.copy(items = t.items + TranscriptItem.Notice("err-${t.items.size}", p.string("message") ?: "Error", isError = true))
       else -> t
     }
   }
 
-  private fun complete(t: Transcript, p: JsonObject): Transcript {
+  private fun complete(t: Transcript, p: JsonObject, now: Long): Transcript {
     val status = p.string("status")
     val finalText = p.string("text")
     val streamingIndex = t.items.indexOfLast { it is TranscriptItem.Assistant && it.streaming }
-    val items = finishThinking(t.items).toMutableList()
+    val items = finishThinking(t.items, now).toMutableList()
     if (streamingIndex >= 0) {
       val current = items[streamingIndex] as TranscriptItem.Assistant
       // The final text fills in deltas missed during a reconnect, but only when it
@@ -318,16 +328,21 @@ object TranscriptReducer {
       TranscriptItem.Assistant("$key~${items.size}", delta, streaming = true)
   }
 
-  private fun appendThinking(items: List<TranscriptItem>, delta: String): List<TranscriptItem> {
+  private fun appendThinking(items: List<TranscriptItem>, delta: String, now: Long): List<TranscriptItem> {
     val last = items.lastOrNull()
     if (last is TranscriptItem.Thinking && last.streaming) {
       return items.dropLast(1) + last.copy(text = last.text + delta)
     }
-    return items + TranscriptItem.Thinking("think-${items.size}", delta, streaming = true)
+    return items + TranscriptItem.Thinking("think-${items.size}", delta, streaming = true, startedAt = now)
   }
 
-  private fun finishThinking(items: List<TranscriptItem>): List<TranscriptItem> =
-    items.map { if (it is TranscriptItem.Thinking && it.streaming) it.copy(streaming = false) else it }
+  private fun finishThinking(items: List<TranscriptItem>, now: Long): List<TranscriptItem> = items.map {
+    if (it is TranscriptItem.Thinking && it.streaming) {
+      it.copy(streaming = false, durationMillis = it.startedAt?.let { start -> (now - start).coerceAtLeast(0) })
+    } else {
+      it
+    }
+  }
 
   private fun contentText(m: JsonObject): String {
     m.string("content")?.let { return it }

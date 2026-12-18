@@ -145,3 +145,8 @@ fun ThreadListNoMatches() = Threads(ThreadListUiState(null, emptyList(), query =
 @PhonePreviews
 @Composable
 fun ThreadMain() = Thread(ThreadUiState(SampleThreads.finished, ConnectionState.Connected, isMain = true))
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ThreadThinking() = Thread(ThreadUiState(SampleThreads.thinking, ConnectionState.Connected))

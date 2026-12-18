@@ -3,6 +3,16 @@ package io.github.rashkash103.hermes.ui.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -11,6 +21,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -119,40 +139,129 @@ fun AssistantMessage(item: TranscriptItem.Assistant, modifier: Modifier = Modifi
   }
 }
 
+/**
+ * The model's reasoning, like Claude's thinking block: while it streams, the newest lines scroll
+ * past under a live timer; once done it folds to "Thought for 12s" and opens to the full text.
+ */
 @Composable
-fun ThinkingBlock(item: TranscriptItem.Thinking, modifier: Modifier = Modifier) {
+fun ThinkingBlock(item: TranscriptItem.Thinking, modifier: Modifier = Modifier, now: () -> Long = System::currentTimeMillis) {
   var expanded by rememberSaveable(item.key) { mutableStateOf(false) }
+  val colors = MaterialTheme.colorScheme
+  val label = when {
+    item.streaming -> "Thinking"
+    item.durationMillis != null -> "Thought for ${formatThinkingDuration(item.durationMillis)}"
+    else -> "Thought"
+  }
   Surface(
-    color = MaterialTheme.colorScheme.surfaceContainerLow,
+    color = colors.surfaceContainerLow,
     shape = MaterialTheme.shapes.large,
-    modifier = modifier.fillMaxWidth(),
+    modifier = modifier.fillMaxWidth().testTag("thinking"),
   ) {
-    Column(
-      Modifier
-        .clickable(role = Role.Button, onClickLabel = if (expanded) "Collapse" else "Expand") { expanded = !expanded }
-        .padding(horizontal = 16.dp, vertical = 12.dp)
-        .animateContentSize(),
-    ) {
-      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(painterResource(R.drawable.ic_psychology), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.tertiary)
-        Text(
-          if (item.streaming) "Thinking…" else "Thought",
-          style = MaterialTheme.typography.labelLarge,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          modifier = Modifier.weight(1f),
-        )
+    Column(Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+          .fillMaxWidth()
+          .clickable(role = Role.Button, onClickLabel = if (expanded) "Hide thinking" else "Show thinking") { expanded = !expanded }
+          .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
+          .padding(horizontal = 16.dp, vertical = 12.dp),
+      ) {
+        if (item.streaming) {
+          LoadingIndicator(Modifier.size(20.dp))
+        } else {
+          Icon(painterResource(R.drawable.ic_psychology), null, Modifier.size(20.dp), tint = colors.tertiary)
+        }
+        if (item.streaming) {
+          ShimmerText(label, MaterialTheme.typography.labelLarge, base = colors.onSurfaceVariant, highlight = colors.tertiary)
+        } else {
+          Text(label, style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+        }
+        if (item.streaming && item.startedAt != null) {
+          val elapsed by produceState(0L, item.startedAt) {
+            while (true) {
+              value = now() - item.startedAt
+              delay(1_000)
+            }
+          }
+          Text(
+            formatThinkingDuration(elapsed),
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.onSurfaceVariant.copy(alpha = 0.7f),
+          )
+        }
+        Spacer(Modifier.weight(1f))
         ExpandIcon(expanded)
       }
-      Text(
-        item.text,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = if (expanded) Int.MAX_VALUE else 2,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.padding(top = 6.dp),
-      )
+      when {
+        expanded -> SelectionContainer {
+          Text(
+            item.text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.onSurfaceVariant,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp).testTag("thinking-text"),
+          )
+        }
+        item.streaming -> LiveTail(item.text)
+      }
     }
   }
+}
+
+/**
+ * Text with a highlight sweeping across it, to show work in progress. Compose follows the system's
+ * animation scale, so with animations off it holds still.
+ */
+@Composable
+private fun ShimmerText(text: String, style: TextStyle, base: Color, highlight: Color) {
+  val progress by rememberInfiniteTransition(label = "shimmer").animateFloat(
+    initialValue = -1f,
+    targetValue = 2f,
+    animationSpec = infiniteRepeatable(tween(durationMillis = 1600, easing = LinearEasing)),
+    label = "shimmer-progress",
+  )
+  var width by remember { mutableFloatStateOf(1f) }
+  val x = progress * width
+  val brush = Brush.linearGradient(
+    colors = listOf(base, highlight, base),
+    start = Offset(x - width * 0.4f, 0f),
+    end = Offset(x + width * 0.4f, 0f),
+  )
+  Text(
+    text,
+    style = style.copy(brush = brush),
+    modifier = Modifier.onSizeChanged { width = it.width.toFloat().coerceAtLeast(1f) }.testTag("thinking-shimmer"),
+  )
+}
+
+/** The newest few lines of streaming reasoning, fading out at the top. */
+@Composable
+private fun LiveTail(text: String) {
+  val scroll = rememberScrollState()
+  LaunchedEffect(text.length) { scroll.scrollTo(scroll.maxValue) }
+  Text(
+    text,
+    style = MaterialTheme.typography.bodyMedium,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    modifier = Modifier
+      .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+      .heightIn(max = 84.dp)
+      .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+      .drawWithContent {
+        drawContent()
+        if (scroll.value > 0) {
+          drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.45f to Color.Black), blendMode = BlendMode.DstIn)
+        }
+      }
+      .verticalScroll(scroll, enabled = false)
+      .testTag("thinking-tail"),
+  )
+}
+
+/** "1s", "42s", "2m 5s". */
+internal fun formatThinkingDuration(millis: Long): String {
+  val seconds = (millis / 1000).coerceAtLeast(1)
+  return if (seconds < 60) "${seconds}s" else "${seconds / 60}m ${seconds % 60}s"
 }
 
 @Composable
