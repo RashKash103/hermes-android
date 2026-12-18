@@ -86,6 +86,7 @@ data class Transcript(
   val revision: Long = 0,
   val lastSequence: Long = 0,
   val replayEpoch: String? = null,
+  val model: ModelRoute? = null,
 ) {
   /** The turn's open approval or question, if any. */
   val openPrompt: TranscriptItem? get() = items.lastOrNull {
@@ -152,6 +153,7 @@ object TranscriptReducer {
       revision = snapshot.long("revision") ?: 0,
       lastSequence = snapshot.long("last_sequence") ?: 0,
       replayEpoch = snapshot.string("replay_epoch"),
+      model = snapshot.obj("info")?.let(ModelRoute::from),
     )
   }
 
@@ -186,6 +188,13 @@ object TranscriptReducer {
     val p = e.payload
     val generation = e.executionGeneration ?: t.executionGeneration
     return when (e.type) {
+      // Sent after a model, reasoning or other policy change, and with fresh fences for the next one.
+      "session.info" -> t.copy(
+        model = ModelRoute.from(p) ?: t.model,
+        title = p.string("title")?.takeIf { it.isNotBlank() } ?: t.title,
+        revision = p.long("revision") ?: t.revision,
+        executionGeneration = p.long("execution_generation") ?: t.executionGeneration,
+      )
       "message.start" -> t.copy(
         running = true,
         executionGeneration = generation,

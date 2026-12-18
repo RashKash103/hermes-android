@@ -6,21 +6,27 @@ import io.github.rashkash103.hermes.core.rpc.GatewayEvent
 import io.github.rashkash103.hermes.core.rpc.RpcException
 import io.github.rashkash103.hermes.core.rpc.ServerRequest
 import io.github.rashkash103.hermes.core.rpc.bool
+import io.github.rashkash103.hermes.core.rpc.long
 import io.github.rashkash103.hermes.core.rpc.obj
 import io.github.rashkash103.hermes.core.rpc.objects
 import io.github.rashkash103.hermes.core.rpc.string
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
@@ -66,6 +72,9 @@ class ThreadRepository(
   val error: StateFlow<String?> = _error.asStateFlow()
 
   val connection: StateFlow<ConnectionState> get() = gateway.state
+
+  /** Fires when Hermes' model catalog changes, so an open picker reloads. */
+  val modelCatalogChanged: Flow<Unit> get() = gateway.events.filter { it.type == "model_catalog.changed" }.map { }
 
   private val lock = Mutex()
   private var wantedSession: String? = null
@@ -248,6 +257,119 @@ class ThreadRepository(
         _error.value = (e as? RpcException)?.describe() ?: "Couldn't reach Hermes."
       }
     }
+  }
+
+  /**
+   * The models this thread can switch to (model.options). explicit_only hides providers Hermes found
+   * on its own, as the desktop picker does. Null when there's no thread or the call fails.
+   */
+  suspend fun modelOptions(): ModelOptions? {
+    val t = _transcript.value ?: return null
+    return try {
+      val r = gateway.call(
+        "model.options",
+        buildJsonObject {
+          put("session_id", t.sessionId)
+          put("explicit_only", true)
+        },
+      ).jsonObject
+      ModelOptions.parse(r)
+    } catch (e: RpcException) {
+      null
+    } catch (e: Exception) {
+      null
+    }
+  }
+
+  /**
+   * Switches this thread to [model] (session.mutate operation model). Only this session changes;
+   * Hermes' config stays as it is. Pass the [confirm] token from a [ModelSwitch.NeedsConfirmation].
+   */
+  suspend fun switchModel(model: String, provider: String, confirm: String? = null): ModelSwitch {
+    val r = when (
+      val m = mutate("model") {
+        put("model", model)
+        if (provider.isNotEmpty()) put("provider", provider)
+        if (confirm != null) put("confirm", confirm)
+      }
+    ) {
+      is Mutation.Done -> m.result
+      is Mutation.Refused -> return ModelSwitch.Failed(m.message)
+    }
+    if (r.string("status") == "confirmation_required") {
+      return ModelSwitch.NeedsConfirmation(
+        model = r.string("target_model") ?: model,
+        provider = r.string("target_provider") ?: provider,
+        message = r.string("confirm_message").orEmpty(),
+        warnings = r.objects("warnings").map { (it.string("title").orEmpty()) to (it.string("message").orEmpty()) },
+        token = r.string("confirm") ?: return ModelSwitch.Failed("Hermes asked for a confirmation it can't take."),
+      )
+    }
+    // session.info repaints the thread; paint now too, in case it is slow.
+    _transcript.update { cur ->
+      cur?.copy(
+        model = ModelRoute(r.string("model") ?: model, r.string("provider") ?: provider, cur.model?.reasoningEffort.orEmpty()),
+        revision = r.long("revision") ?: cur.revision,
+      )
+    }
+    return ModelSwitch.Applied
+  }
+
+  /** Sets how hard the model thinks in this thread; null gives the choice back to Hermes' config. */
+  suspend fun setReasoningEffort(effort: String?): String? {
+    val m = mutate("reasoning") {
+      if (effort == null) put("effort", JsonNull) else put("effort", effort)
+    }
+    if (m is Mutation.Refused) return m.message
+    _transcript.update { cur -> cur?.copy(model = cur.model?.copy(reasoningEffort = effort.orEmpty())) }
+    return null
+  }
+
+  private sealed interface Mutation {
+    data class Done(val result: JsonObject) : Mutation
+    data class Refused(val message: String) : Mutation
+  }
+
+  /**
+   * Sends session.mutate with the thread's fences. If another change landed first, Hermes refuses with
+   * the fresh ones (gateway/session_controls.py:1090-1096): retry once with them.
+   */
+  private suspend fun mutate(operation: String, payload: JsonObjectBuilder.() -> Unit): Mutation {
+    val t = _transcript.value ?: return Mutation.Refused("No thread is open.")
+    var revision = t.revision
+    var generation = t.executionGeneration
+    val requestId = "app-" + UUID.randomUUID()
+    repeat(2) { attempt ->
+      val params = buildJsonObject {
+        put("session_id", t.sessionId)
+        put("request_id", requestId)
+        put("expected_revision", revision)
+        put("expected_generation", generation)
+        put("operation", operation)
+        put("payload", buildJsonObject(payload))
+      }
+      try {
+        return Mutation.Done(gateway.call("session.mutate", params).jsonObject)
+      } catch (e: RpcException) {
+        val stale = e.reason in setOf("revision_conflict", "stale_revision", "stale_generation")
+        if (attempt == 0 && stale) {
+          val cur = _transcript.value
+          revision = e.data?.long("revision") ?: cur?.revision ?: revision
+          generation = e.data?.long("execution_generation") ?: cur?.executionGeneration ?: generation
+          return@repeat
+        }
+        val message = when (e.reason) {
+          "session_busy" -> "Wait for Hermes to finish first."
+          "provider_reauth_required" -> "Sign in to that provider again on the Hermes host."
+          "model_resolution_failed" -> "Hermes couldn't find that model."
+          else -> e.describe()
+        }
+        return Mutation.Refused(message)
+      } catch (e: Exception) {
+        return Mutation.Refused("Couldn't reach Hermes.")
+      }
+    }
+    return Mutation.Refused("Someone else changed this thread. Try again.")
   }
 
   fun clearError() {

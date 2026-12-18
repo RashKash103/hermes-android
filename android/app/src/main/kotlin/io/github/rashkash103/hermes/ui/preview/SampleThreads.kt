@@ -65,4 +65,24 @@ object SampleThreads {
       TranscriptItem.Notice("n1", "The run failed", isError = true),
     ),
   )
+
+  /** Two providers; the second model thinks at a chosen level. */
+  val models = io.github.rashkash103.hermes.data.ModelOptions(
+    current = io.github.rashkash103.hermes.data.ModelRoute("claude-sonnet-5-5", "anthropic"),
+    providers = listOf(
+      io.github.rashkash103.hermes.data.ProviderModels(
+        "anthropic", "Anthropic",
+        listOf(
+          io.github.rashkash103.hermes.data.ModelChoice("claude-opus-5-5", "anthropic", true, listOf("low", "medium", "high", "xhigh", "max"), "$5.00 in · $25.00 out"),
+          io.github.rashkash103.hermes.data.ModelChoice("claude-sonnet-5-5", "anthropic", true, listOf("low", "medium", "high", "xhigh", "max"), "$3.00 in · $15.00 out"),
+          io.github.rashkash103.hermes.data.ModelChoice("claude-haiku-5-5", "anthropic", false, emptyList(), "$1.00 in · $5.00 out"),
+        ),
+      ),
+      io.github.rashkash103.hermes.data.ProviderModels(
+        "openrouter", "OpenRouter",
+        listOf(io.github.rashkash103.hermes.data.ModelChoice("openrouter/qwen/qwen3-coder", "openrouter", price = "Free")),
+        warning = "Daily limit resets at 5 PM.",
+      ),
+    ),
+  )
 }

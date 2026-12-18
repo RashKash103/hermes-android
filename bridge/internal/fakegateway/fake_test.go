@@ -115,7 +115,7 @@ func TestFakeMethodsExistUpstream(t *testing.T) {
 	}
 	// Answered on the socket's read loop rather than dispatched (tui_gateway/ws.py:1021-1025).
 	known["gateway.ping"] = true
-	served := []string{"gateway.ping", "client.capabilities", "client.hello", "runtime.describe", "session.create",
+	served := []string{"gateway.ping", "model.options", "client.capabilities", "client.hello", "runtime.describe", "session.create",
 		"session.resume", "session.detach", "session.list", "session.active_list", "session.events.since",
 		"session.transcript", "prompt.submit", "session.interrupt", "session.steer", "approval.respond",
 		"clarify.respond", "session.mutate", "config.set"}

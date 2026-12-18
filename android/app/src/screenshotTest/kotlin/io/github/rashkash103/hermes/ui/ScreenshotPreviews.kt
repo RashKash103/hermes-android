@@ -15,7 +15,14 @@ import io.github.rashkash103.hermes.ui.signin.ChooseMethodScreen
 import io.github.rashkash103.hermes.ui.signin.SignInScreen
 import io.github.rashkash103.hermes.ui.signin.SignInUiState
 import io.github.rashkash103.hermes.ui.theme.HermesTheme
+import io.github.rashkash103.hermes.ui.thread.ModelConfirmDialog
+import io.github.rashkash103.hermes.ui.thread.ModelPickerState
+import io.github.rashkash103.hermes.ui.thread.ModelSheetContent
 import io.github.rashkash103.hermes.ui.thread.ThreadScreen
+import io.github.rashkash103.hermes.data.ModelRoute
+import io.github.rashkash103.hermes.data.ModelSwitch
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import io.github.rashkash103.hermes.ui.thread.ThreadUiState
 import io.github.rashkash103.hermes.ui.threads.ThreadListScreen
 import io.github.rashkash103.hermes.ui.threads.ThreadListUiState
@@ -150,3 +157,33 @@ fun ThreadMain() = Thread(ThreadUiState(SampleThreads.finished, ConnectionState.
 @PhonePreviews
 @Composable
 fun ThreadThinking() = Thread(ThreadUiState(SampleThreads.thinking, ConnectionState.Connected))
+
+private val withModels = SampleThreads.finished.copy(model = ModelRoute("claude-sonnet-5-5", "anthropic", "high"))
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ThreadModelPill() = Thread(ThreadUiState(withModels, ConnectionState.Connected, models = ModelPickerState(SampleThreads.models)))
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ModelSheet() = HermesTheme(dynamicColor = false) {
+  Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+    ModelSheetContent(SampleThreads.models, ModelRoute("claude-sonnet-5-5", "anthropic", "high"), onPick = {}, onEffort = {})
+  }
+}
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ModelConfirm() = HermesTheme(dynamicColor = false) {
+  ModelConfirmDialog(
+    ModelSwitch.NeedsConfirmation(
+      "claude-opus-5-5", "anthropic", "",
+      listOf("Higher cost" to "claude-opus-5-5 costs $5.00 in and $25.00 out per million tokens, more than the current model."),
+      "token",
+    ),
+    onConfirm = {}, onDismiss = {},
+  )
+}

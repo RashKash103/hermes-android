@@ -107,6 +107,9 @@ type session struct {
 	seq        int64
 	epoch      string
 	revision   int64
+	model      string // "" is the profile default
+	provider   string
+	effort     string
 	generation int64
 	running    bool
 	cancelTurn context.CancelFunc
@@ -190,7 +193,7 @@ func (s *Server) snapshotLocked(sess *session, sub string) map[string]any {
 		"replay_epoch": sess.epoch, "last_sequence": sess.seq, "subscription_id": sub,
 		"revision": sess.revision, "execution_generation": sess.generation,
 		"pending": []any{}, "queue_held": nil, "prompts": prompts,
-		"info":          map[string]any{"desktop_protocol": "hermes-gateway-v1", "source": sess.source, "model": "fake-model", "title": sess.title},
+		"info":          sess.infoLocked(),
 		"open_requests": s.openRequestsLocked(sess.id),
 	}
 }
@@ -400,7 +403,7 @@ func (s *Server) openRequestsLocked(sessionID string) []any {
 	return out
 }
 
-func (s *Server) mutate(id string, expectedRevision int64, op string, payload json.RawMessage) (any, *rpcError) {
+func (s *Server) mutate(id string, expectedRevision int64, expectedGeneration *int64, op string, payload json.RawMessage) (any, *rpcError) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sess := s.sessions[id]
@@ -408,9 +411,26 @@ func (s *Server) mutate(id string, expectedRevision int64, op string, payload js
 		return nil, refusal("not_found", nil)
 	}
 	if expectedRevision != sess.revision {
-		return nil, refusal("stale_revision", map[string]any{"revision": sess.revision})
+		return nil, refusal("revision_conflict", map[string]any{"revision": sess.revision, "execution_generation": sess.generation})
 	}
 	switch op {
+	case "model":
+		// persistence/authority/runtime.py:78 requires the generation fence for model.
+		if expectedGeneration == nil {
+			return nil, refusal("invalid_params", map[string]any{"fields": []string{"expected_generation"}})
+		}
+		if *expectedGeneration != sess.generation {
+			return nil, refusal("stale_generation", map[string]any{"revision": sess.revision, "execution_generation": sess.generation})
+		}
+		if sess.running {
+			return nil, refusal("session_busy", nil)
+		}
+		return s.pickModelLocked(sess, payload)
+	case "reasoning":
+		if sess.running {
+			return nil, refusal("session_busy", nil)
+		}
+		return s.setEffortLocked(sess, payload)
 	case "rename":
 		var p struct {
 			Title string `json:"title"`

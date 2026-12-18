@@ -66,6 +66,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.rashkash103.hermes.R
 import io.github.rashkash103.hermes.core.rpc.ConnectionState
+import io.github.rashkash103.hermes.data.ModelChoice
 import io.github.rashkash103.hermes.data.Transcript
 import io.github.rashkash103.hermes.data.TranscriptItem
 import io.github.rashkash103.hermes.ui.components.TranscriptRow
@@ -89,8 +90,24 @@ fun ThreadRoute(
     onDismissError = viewModel::dismissError,
     onUnpair = onUnpair,
     onBack = onBack,
+    models = ModelActions(
+      onPick = viewModel::pickModel,
+      onEffort = viewModel::setEffort,
+      onConfirm = viewModel::confirmModel,
+      onCancelConfirm = viewModel::cancelModelConfirm,
+      onDismissNotice = viewModel::dismissNotice,
+    ),
   )
 }
+
+/** What the model picker can do. */
+data class ModelActions(
+  val onPick: (ModelChoice) -> Unit = {},
+  val onEffort: (String?) -> Unit = {},
+  val onConfirm: () -> Unit = {},
+  val onCancelConfirm: () -> Unit = {},
+  val onDismissNotice: () -> Unit = {},
+)
 
 @Composable
 fun ThreadScreen(
@@ -102,7 +119,10 @@ fun ThreadScreen(
   onDismissError: () -> Unit,
   onUnpair: () -> Unit,
   onBack: (() -> Unit)? = null,
+  models: ModelActions = ModelActions(),
+  initialSheetOpen: Boolean = false,
 ) {
+  var sheetOpen by rememberSaveable { mutableStateOf(initialSheetOpen) }
   val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
   val snackbar = remember { SnackbarHostState() }
   LaunchedEffect(state.error) {
@@ -111,6 +131,26 @@ fun ThreadScreen(
     if (result == SnackbarResult.ActionPerformed) onNewThread()
     onDismissError()
   }
+  LaunchedEffect(state.notice) {
+    val notice = state.notice ?: return@LaunchedEffect
+    snackbar.showSnackbar(notice, withDismissAction = true)
+    models.onDismissNotice()
+  }
+  val route = state.transcript?.model
+  val options = state.models.options
+  if (sheetOpen && route != null && options != null) {
+    ModelSheet(
+      options = options,
+      current = route,
+      onPick = {
+        sheetOpen = false
+        models.onPick(it)
+      },
+      onEffort = models.onEffort,
+      onDismiss = { sheetOpen = false },
+    )
+  }
+  state.models.confirm?.let { ModelConfirmDialog(it, models.onConfirm, models.onCancelConfirm) }
 
   Scaffold(
     modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -125,6 +165,11 @@ fun ThreadScreen(
         hint = if (state.isMain) "Hermes' reply also goes to your Matrix chat. Your message stays here." else null,
         onSend = onSend,
         onStop = onStop,
+        accessory = if (state.canPickModel && route != null) {
+          { ModelPill(route, state.models.busy, onClick = { sheetOpen = true }) }
+        } else {
+          null
+        },
       )
     },
   ) { padding ->
@@ -291,7 +336,14 @@ private fun TranscriptList(transcript: Transcript, onAnswer: (String, Long, Stri
 }
 
 @Composable
-fun Composer(enabled: Boolean, running: Boolean, onSend: (String) -> Unit, onStop: () -> Unit, hint: String? = null) {
+fun Composer(
+  enabled: Boolean,
+  running: Boolean,
+  onSend: (String) -> Unit,
+  onStop: () -> Unit,
+  hint: String? = null,
+  accessory: (@Composable () -> Unit)? = null,
+) {
   var text by rememberSaveable { mutableStateOf("") }
   Surface(
     color = MaterialTheme.colorScheme.surface,
@@ -305,6 +357,9 @@ fun Composer(enabled: Boolean, running: Boolean, onSend: (String) -> Unit, onSto
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp).testTag("composer-hint"),
         )
+      }
+      if (accessory != null) {
+        Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) { accessory() }
       }
       Row(
         Modifier

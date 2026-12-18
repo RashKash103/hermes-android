@@ -401,11 +401,20 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 			ExpectedRevision int64           `json:"expected_revision"`
 			Operation        string          `json:"operation"`
 			Payload          json.RawMessage `json:"payload"`
+			ExpectedGen      *int64          `json:"expected_generation"`
 		}
 		if e := decode(params, []string{"session_id", "request_id", "expected_revision", "operation", "payload", "expected_generation"}, &p); e != nil {
 			return nil, e
 		}
-		return s.mutate(p.SessionID, p.ExpectedRevision, p.Operation, p.Payload)
+		return s.mutate(p.SessionID, p.ExpectedRevision, p.ExpectedGen, p.Operation, p.Payload)
+	case "model.options":
+		var p struct {
+			SessionID string `json:"session_id"`
+		}
+		if e := decode(params, []string{"profile", "session_id", "explicit_only", "include_unconfigured", "refresh", "picker_usage"}, &p); e != nil {
+			return nil, e
+		}
+		return s.modelOptions(p.SessionID)
 	default:
 		return nil, unknownMethod(method)
 	}

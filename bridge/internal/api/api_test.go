@@ -590,3 +590,62 @@ func TestSignIn(t *testing.T) {
 		t.Fatalf("another user's sign-in: %d %s", resp.StatusCode, b)
 	}
 }
+
+// The model picker's round trip: list, a guarded switch that needs a confirmation, the
+// session.info that announces it, and a thinking level. The bridge refuses credential calls.
+func TestModelPickThroughBridge(t *testing.T) {
+	e := newEnv(t)
+	d := e.pair("phone")
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ws, _, err := d.dialWS(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	c := &rpc{t: t, ws: ws}
+	c.read(ctx)
+	created := c.call(ctx, "session.create", map[string]any{"source": "gui"})["result"].(map[string]any)
+	sid := created["session_id"].(string)
+	if info := created["info"].(map[string]any); info["model"] != "fake-model" || info["provider"] != "fake" {
+		t.Fatalf("info %v", info)
+	}
+
+	opts := c.call(ctx, "model.options", map[string]any{"session_id": sid, "explicit_only": true})["result"].(map[string]any)
+	if opts["model"] != "fake-model" || len(opts["providers"].([]any)) != 2 {
+		t.Fatalf("options %v", opts)
+	}
+
+	mutate := func(op string, payload map[string]any) map[string]any {
+		s := c.call(ctx, "session.resume", map[string]any{"session_id": sid})["result"].(map[string]any)
+		return c.call(ctx, "session.mutate", map[string]any{
+			"session_id": sid, "request_id": "r-" + op, "operation": op, "payload": payload,
+			"expected_revision": s["revision"], "expected_generation": s["execution_generation"],
+		})
+	}
+	first := mutate("model", map[string]any{"model": "fake-model-large", "provider": "fake"})["result"].(map[string]any)
+	if first["status"] != "confirmation_required" || first["confirm"] == "" {
+		t.Fatalf("guard %v", first)
+	}
+	applied := mutate("model", map[string]any{"model": "fake-model-large", "provider": "fake", "confirm": first["confirm"]})
+	if r, _ := applied["result"].(map[string]any); r == nil || r["model"] != "fake-model-large" {
+		t.Fatalf("switch %v", applied)
+	}
+	info := c.waitEvent(ctx, "session.info")["payload"].(map[string]any)
+	if info["model"] != "fake-model-large" || info["revision"] == nil {
+		t.Fatalf("session.info %v", info)
+	}
+
+	if r := mutate("reasoning", map[string]any{"effort": "high"}); r["error"] != nil {
+		t.Fatalf("effort %v", r)
+	}
+	if info := c.waitEvent(ctx, "session.info")["payload"].(map[string]any); info["reasoning_effort"] != "high" {
+		t.Fatalf("effort info %v", info)
+	}
+
+	for _, m := range []string{"model.save_key", "model.disconnect"} {
+		if r := c.call(ctx, m, map[string]any{"slug": "fake", "api_key": "k"}); r["error"] == nil {
+			t.Fatalf("%s forwarded: %v", m, r)
+		}
+	}
+}

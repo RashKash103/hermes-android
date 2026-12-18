@@ -59,6 +59,10 @@ The fake gateway starts with two threads. One is a Matrix DM, and it writes
 Main. History comes back through `display_projection`, so a reopened thread keeps its tool and
 thinking cards (tool output is left out, as Hermes leaves it out).
 
+The fake gateway offers three models (`model.options`): `fake-model`, `fake-model-large` (with
+reasoning levels, and a cost warning that needs confirming, like Hermes' selection guards) and
+`other/mini`. `fake-model-old` is listed as unavailable and must not show in the picker.
+
 The fake gateway reacts to keywords in the prompt. Don't start a message with one: the bridge
 refuses messages that begin with `/`, because a messaging session would run them as commands.
 
