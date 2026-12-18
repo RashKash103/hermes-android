@@ -1,0 +1,50 @@
+[
+  {
+    "name": "get-no-body",
+    "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEfogKhxKYFbO7Pf2GuLtLMyIGOcBkuj7L8xGnM3w-M8JsSQ24hoog7ir0eDEjgOLMYhoHxJ1LZ2S6dSFgBx6a-w",
+    "private_key_pkcs8": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQghm-bRTcfCdvoBU0N-tY_nGtkDNqnNUQJ5ilQUtdCaZWhRANCAAR-iAqHEpgVs7s9_Ya4u0szIgY5wGS6PsvzEaczfD4zwmxJDbiGiiDuKvR4MSOA4sxiGgfEnUtnZLp1IWAHHpr7",
+    "method": "GET",
+    "path_and_query": "/v1/inbox",
+    "timestamp": "1766059200",
+    "nonce": "dmVjdG9yLW5vbmNlLTAtcGFkZGluZw",
+    "body": "",
+    "string_to_sign": "hermes-v1\nGET\n/v1/inbox\n1766059200\ndmVjdG9yLW5vbmNlLTAtcGFkZGluZw\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "signature": "MEQCIFTkZhd0uX7EXDPnS8fx_7SB7yOpL1zC_AGBzZZZSvSYAiAelaa_pBZtZaSrztop8_dZzYx6gsvP2B4nudgxbqlbnw"
+  },
+  {
+    "name": "post-json",
+    "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEfogKhxKYFbO7Pf2GuLtLMyIGOcBkuj7L8xGnM3w-M8JsSQ24hoog7ir0eDEjgOLMYhoHxJ1LZ2S6dSFgBx6a-w",
+    "private_key_pkcs8": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQghm-bRTcfCdvoBU0N-tY_nGtkDNqnNUQJ5ilQUtdCaZWhRANCAAR-iAqHEpgVs7s9_Ya4u0szIgY5wGS6PsvzEaczfD4zwmxJDbiGiiDuKvR4MSOA4sxiGgfEnUtnZLp1IWAHHpr7",
+    "method": "POST",
+    "path_and_query": "/v1/requests/req_9b21/respond",
+    "timestamp": "1766059201",
+    "nonce": "dmVjdG9yLW5vbmNlLTEtcGFkZGluZw",
+    "body": "{\"result\":{\"choice\":\"approve\"}}",
+    "string_to_sign": "hermes-v1\nPOST\n/v1/requests/req_9b21/respond\n1766059201\ndmVjdG9yLW5vbmNlLTEtcGFkZGluZw\nb92f93c98d221af9cbc12debd83be0a8e1ab2325c3af4b6705f8e1572754f5e3",
+    "signature": "MEYCIQDSntHTzyLiQymtUxQQBVCkuNj9SYEoTOxgiA1VtRP3ZwIhANmrZFfrsSURSImP6KO3_-F44bUn7Yf1jNyAyOnP--vH"
+  },
+  {
+    "name": "query-and-unicode",
+    "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEfogKhxKYFbO7Pf2GuLtLMyIGOcBkuj7L8xGnM3w-M8JsSQ24hoog7ir0eDEjgOLMYhoHxJ1LZ2S6dSFgBx6a-w",
+    "private_key_pkcs8": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQghm-bRTcfCdvoBU0N-tY_nGtkDNqnNUQJ5ilQUtdCaZWhRANCAAR-iAqHEpgVs7s9_Ya4u0szIgY5wGS6PsvzEaczfD4zwmxJDbiGiiDuKvR4MSOA4sxiGgfEnUtnZLp1IWAHHpr7",
+    "method": "PUT",
+    "path_and_query": "/v1/devices/dev_vector/push?x=1\u0026y=%20z",
+    "timestamp": "1766059202",
+    "nonce": "dmVjdG9yLW5vbmNlLTItcGFkZGluZw",
+    "body": "{\"transport\":\"unifiedpush\",\"endpoint\":\"https://ntfy.example/upAbc?é\"}",
+    "string_to_sign": "hermes-v1\nPUT\n/v1/devices/dev_vector/push?x=1\u0026y=%20z\n1766059202\ndmVjdG9yLW5vbmNlLTItcGFkZGluZw\n8b3f177b5c7b1b1d6a6b64ada60d466a517c1171806249b8aea1c15f3427ff32",
+    "signature": "MEQCICuzgmALel5D0gZEgNFtHFYfE9z-VpFIEOM3H0SNhW9tAiA0JtmSjtR-qL2_uBOxRah5U-e1RprSh1DQ_yymhppacg"
+  },
+  {
+    "name": "websocket-upgrade",
+    "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEfogKhxKYFbO7Pf2GuLtLMyIGOcBkuj7L8xGnM3w-M8JsSQ24hoog7ir0eDEjgOLMYhoHxJ1LZ2S6dSFgBx6a-w",
+    "private_key_pkcs8": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQghm-bRTcfCdvoBU0N-tY_nGtkDNqnNUQJ5ilQUtdCaZWhRANCAAR-iAqHEpgVs7s9_Ya4u0szIgY5wGS6PsvzEaczfD4zwmxJDbiGiiDuKvR4MSOA4sxiGgfEnUtnZLp1IWAHHpr7",
+    "method": "GET",
+    "path_and_query": "/v1/ws",
+    "timestamp": "1766059203",
+    "nonce": "dmVjdG9yLW5vbmNlLTMtcGFkZGluZw",
+    "body": "",
+    "string_to_sign": "hermes-v1\nGET\n/v1/ws\n1766059203\ndmVjdG9yLW5vbmNlLTMtcGFkZGluZw\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "signature": "MEUCIQCQtUsCaqzjXLTZCCPoszt_UCfDf24Mb3BzbEfAYg2q0AIgfhwy5N35Djl06xfJtRz9ztye_cQ0Irj5uVSwPghcfK0"
+  }
+]

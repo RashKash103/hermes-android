@@ -1,0 +1,27 @@
+# Private working notes
+HANDOFF.md
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+*.iml
+
+# Android / Gradle
+android/.gradle/
+android/**/build/
+android/local.properties
+android/.kotlin/
+android/captures/
+*.apk
+*.aab
+*.keystore
+*.jks
+google-services.json
+
+# Go
+bridge/bin/
+bridge/coverage.out
+*.db
+*.db-wal
+*.db-shm

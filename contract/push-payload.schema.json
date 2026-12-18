@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/RashKash103/hermes-android/contract/push-payload.schema.json",
+  "title": "Hermes bridge push payload",
+  "description": "Sent identically over FCM (as data-only message fields) and UnifiedPush (as the JSON body). Carries IDs only: the app fetches titles and text from the bridge and builds the notification itself.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "kind", "id"],
+  "properties": {
+    "v": {
+      "description": "Payload version. The app ignores payloads with a version it does not know.",
+      "const": 1
+    },
+    "kind": {
+      "description": "question/approval: a pending server request needs the operator. done: a run finished with no foreground client. error: a run failed. delivery: new proactive output in Main. resolved: a pending request was answered elsewhere; clear its notification.",
+      "enum": ["question", "approval", "done", "error", "delivery", "resolved"]
+    },
+    "id": {
+      "description": "Dedupe key, unique per notification event. Also used as the notification tag so updates replace in place.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "request_id": {
+      "description": "Pending request ID, for question, approval and resolved.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "session_id": {
+      "description": "Hermes session ID the event belongs to.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "kind": { "enum": ["question", "approval", "resolved"] } } },
+      "then": { "required": ["request_id"] }
+    },
+    {
+      "if": { "properties": { "kind": { "enum": ["done", "error", "delivery"] } } },
+      "then": { "required": ["session_id"] }
+    }
+  ]
+}

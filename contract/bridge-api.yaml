@@ -1,0 +1,307 @@
+openapi: 3.1.0
+info:
+  title: Hermes Android bridge API
+  version: 1.0.0
+  description: |
+    The only API the Android app talks to. The bridge is a transparent proxy for the
+    Hermes gateway's JSON-RPC WebSocket plus a few REST endpoints for pairing, push and
+    answering pending requests without a socket.
+
+    ## Request signing
+
+    Every endpoint except `POST /v1/pair` and `GET /healthz` requires a signature made
+    with a key that lives in the device's Android Keystore. A paired device registers two
+    ECDSA P-256 public keys:
+
+    - `device_key`: signs every request and the WebSocket upgrade. No user authentication.
+    - `approval_key`: requires a biometric for each use. It must sign any answer to an
+      approval request (`kind: approval`). The bridge rejects approval answers signed with
+      `device_key`, and drops approval answers sent over the WebSocket.
+
+    Headers:
+
+    | Header | Value |
+    | --- | --- |
+    | `Hermes-Device` | Device ID returned by `/v1/pair` |
+    | `Hermes-Key` | `device` or `approval` |
+    | `Hermes-Timestamp` | Unix time in seconds. Must be within 120 s of the bridge clock |
+    | `Hermes-Nonce` | 16 to 64 random bytes, base64url without padding. Single use |
+    | `Hermes-Signature` | ASN.1 DER ECDSA-SHA256 signature, base64url without padding |
+
+    The signed string is these lines joined by `\n`, with no trailing newline:
+
+    ```
+    hermes-v1
+    <HTTP method, upper case>
+    <request path and raw query, exactly as sent, e.g. /v1/ws or /v1/inbox?x=1>
+    <Hermes-Timestamp>
+    <Hermes-Nonce>
+    <lower-case hex SHA-256 of the request body; of the empty string if no body>
+    ```
+
+    Test vectors live in `contract/examples/signing/`.
+servers:
+  - url: https://hermes-bridge.example.internal
+security:
+  - deviceSignature: []
+paths:
+  /healthz:
+    get:
+      summary: Liveness and gateway reachability
+      security: []
+      responses:
+        "200":
+          description: Bridge is up
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, enum: [ok, degraded] }
+                  gateway: { type: string, enum: [connected, disconnected] }
+  /v1/pair:
+    post:
+      summary: Exchange a one-time pairing code for a device registration
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code, name, device_key, approval_key]
+              properties:
+                code: { type: string, description: One-time code from `hermes-android-bridge pair` }
+                name: { type: string, maxLength: 64, description: Human-readable device name }
+                device_key: { $ref: "#/components/schemas/PublicKey" }
+                approval_key: { $ref: "#/components/schemas/PublicKey" }
+      responses:
+        "201":
+          description: Paired
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [device_id]
+                properties:
+                  device_id: { type: string }
+        "400": { $ref: "#/components/responses/Error" }
+        "403":
+          description: Code unknown, expired or already used
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /v1/devices/{id}/push:
+    put:
+      summary: Set the device's single active push transport
+      description: Replaces any previous transport, so a device is never notified twice. A device may only set its own transport.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  additionalProperties: false
+                  required: [transport, token]
+                  properties:
+                    transport: { const: fcm }
+                    token: { type: string, minLength: 1, maxLength: 4096 }
+                - type: object
+                  additionalProperties: false
+                  required: [transport, endpoint]
+                  properties:
+                    transport: { const: unifiedpush }
+                    endpoint: { type: string, format: uri, maxLength: 2048 }
+                - type: object
+                  additionalProperties: false
+                  required: [transport]
+                  properties:
+                    transport: { const: none }
+      responses:
+        "204": { description: Saved }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /v1/devices/self/foreground:
+    put:
+      summary: Report which session, if any, the app shows in the foreground
+      description: The bridge sends no push for this session to this device while it is foreground. Expires after 90 s unless refreshed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                session_id: { type: [string, "null"] }
+      responses:
+        "204": { description: Saved }
+  /v1/ws:
+    get:
+      summary: Proxied Hermes gateway WebSocket
+      description: |
+        Upgrades to a WebSocket. The bridge mints a fresh gateway ticket, connects upstream,
+        sends `client.capabilities` with `server_requests: true` on the app's behalf, and then
+        relays JSON-RPC frames both ways unchanged. The app must not call
+        `client.capabilities` itself. Subprotocol: `hermes-gateway-v1`.
+      responses:
+        "101": { description: Switching protocols }
+        "401": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+  /v1/inbox:
+    get:
+      summary: Pending approval and clarify requests across all threads
+      responses:
+        "200":
+          description: Pending requests, oldest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [requests]
+                properties:
+                  requests:
+                    type: array
+                    items: { $ref: "#/components/schemas/PendingRequest" }
+  /v1/requests/{id}:
+    get:
+      summary: One pending request, for building its notification
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PendingRequest" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/requests/{id}/respond:
+    post:
+      summary: Answer a pending request without opening the socket
+      description: Approval answers must be signed with `Hermes-Key: approval`.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [result]
+              properties:
+                result:
+                  description: The JSON-RPC result sent to the gateway verbatim, shaped as the gateway expects for this request's method.
+      responses:
+        "204": { description: Answer relayed to the gateway }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: Already answered or expired
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /v1/sessions/{id}/summary:
+    get:
+      summary: Title and latest-message preview for building a notification
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Summary
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [session_id]
+                properties:
+                  session_id: { type: string }
+                  title: { type: [string, "null"] }
+                  preview: { type: [string, "null"] }
+                  is_main: { type: boolean }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/main:
+    get:
+      summary: Current session ID behind the Matrix DM
+      responses:
+        "200":
+          description: Main thread
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [session_key, session_id]
+                properties:
+                  session_key: { type: string }
+                  session_id: { type: [string, "null"], description: Null if the DM has no session yet }
+                  previous_session_ids:
+                    type: array
+                    items: { type: string }
+                    description: Earlier sessions behind the same key, newest first, shown as history
+        "503": { $ref: "#/components/responses/Error" }
+  /v1/uploads:
+    post:
+      summary: Upload an attachment
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+                session_id: { type: string }
+      responses:
+        "201":
+          description: Stored
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [upload_id]
+                properties:
+                  upload_id: { type: string }
+        "413": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    deviceSignature:
+      type: apiKey
+      in: header
+      name: Hermes-Signature
+      description: See "Request signing" above.
+  schemas:
+    PublicKey:
+      type: string
+      description: X.509 SubjectPublicKeyInfo DER of an ECDSA P-256 key, base64url without padding
+    PendingRequest:
+      type: object
+      required: [id, kind, session_id, method, params, created_at]
+      properties:
+        id: { type: string, description: The gateway's request ID }
+        kind: { type: string, enum: [approval, question, sudo, secret] }
+        session_id: { type: string }
+        method: { type: string, description: The gateway's server-request method name }
+        params: { description: The gateway's request params, verbatim }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: [string, "null"], format: date-time }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+        message: { type: string }
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
