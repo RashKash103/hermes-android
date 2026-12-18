@@ -1,0 +1,704 @@
+package io.github.rashkash103.hermes.data
+
+import io.github.rashkash103.hermes.core.rpc.GatewayEvent
+import io.github.rashkash103.hermes.core.rpc.bool
+import io.github.rashkash103.hermes.core.rpc.double
+import io.github.rashkash103.hermes.core.rpc.long
+import io.github.rashkash103.hermes.core.rpc.obj
+import io.github.rashkash103.hermes.core.rpc.objects
+import io.github.rashkash103.hermes.core.rpc.string
+import io.github.rashkash103.hermes.core.rpc.strings
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
+/**
+ * Folds a session snapshot and its events into a [Transcript]. Pure: no I/O, time passed in.
+ * Each event's meaning and the source it comes from is in docs/spikes/events.md.
+ */
+object TranscriptReducer {
+  private val cronPrefix = Regex("""^\[Cron delivery: (.+?)]\n""")
+
+  /**
+   * Builds a transcript from a session.create / session.resume snapshot. With display_projection
+   * the gateway sends display_messages (tui_gateway/session_history.py): tool rows carry the name,
+   * a preview and the args but not the output, and assistant rows carry their reasoning. Without
+   * it only user and assistant text can be shown.
+   */
+  fun fromSnapshot(snapshot: JsonObject): Transcript {
+    val sessionId = snapshot.string("session_id").orEmpty()
+    val items = mutableListOf<TranscriptItem>()
+    val display = snapshot["display_messages"] as? JsonArray
+    val rows = if (display != null) snapshot.objects("display_messages") else snapshot.objects("messages")
+    rows.forEachIndexed { index, m ->
+      val rowId = m.long("row_id")
+      val key = "row-" + (rowId?.toString() ?: "d$index")
+      val content = if (display != null) m.string("text").orEmpty() else contentText(m)
+      val meta = m.obj("display_metadata")
+      val reactions = Payloads.reactions(meta?.objects("reactions").orEmpty())
+      when (m.string("role")) {
+        "user" -> items += userRow(key, rowId, content, m.string("display_kind"), meta, reactions)
+        "assistant" -> {
+          val reasoning = m.string("reasoning") ?: m.string("reasoning_content")
+          if (!reasoning.isNullOrBlank()) items += TranscriptItem.Thinking("$key-think", reasoning, streaming = false)
+          if (content.isNotBlank()) items += TranscriptItem.Assistant(key, content, streaming = false, rowId = rowId, reactions = reactions)
+        }
+        "system" -> if (content.isNotBlank()) items += TranscriptItem.Notice(key, content, isError = false)
+        "tool" -> if (display != null) {
+          items += TranscriptItem.Tool(
+            key = "tool-" + (m.string("tool_call_id") ?: "d$index"),
+            name = m.string("name") ?: "tool",
+            summary = m.string("context").orEmpty(),
+            args = m.obj("args"),
+            status = ToolStatus.Succeeded,
+            output = m.string("content"),
+            durationSeconds = null,
+            labels = Payloads.labels(m.objects("labels")),
+          )
+        }
+      }
+      // A turn the gateway refused keeps its failure on the row (session_settlement_recovery.py:171-178).
+      meta?.obj("error_surface")?.let { surface ->
+        items += Payloads.failure("$key-fail", meta.string("error") ?: "That turn failed", surface)
+      }
+    }
+    snapshot.objects("prompts").forEach { p -> promptItem(p)?.let(items::add) }
+    snapshot.obj("pending_connection")?.let { connection(it, null) }?.let(items::add)
+    val info = snapshot.obj("info")
+    val todoState = snapshot.obj("todo_state")
+    return Transcript(
+      sessionId = sessionId,
+      title = info?.string("title"),
+      items = items,
+      running = snapshot.bool("running") ?: false,
+      executionGeneration = snapshot.long("execution_generation") ?: 0,
+      revision = snapshot.long("revision") ?: 0,
+      lastSequence = snapshot.long("last_sequence") ?: 0,
+      replayEpoch = snapshot.string("replay_epoch"),
+      model = info?.let(ModelRoute::from),
+      todos = todoState?.let { Payloads.todos(it.objects("todos"), it.long("revision") ?: 0) }?.takeIf { it.items.isNotEmpty() },
+      usage = Payloads.usage(info?.obj("usage")),
+      cwd = info?.string("cwd")?.takeIf { it.isNotBlank() },
+      branch = info?.string("branch"),
+    )
+  }
+
+  private fun userRow(
+    key: String,
+    rowId: Long?,
+    content: String,
+    kind: String?,
+    meta: JsonObject?,
+    reactions: List<Reaction>,
+  ): TranscriptItem {
+    val cron = cronPrefix.find(content)
+    val shown = meta?.string("display_text")?.takeIf { it.isNotBlank() }
+    return when {
+      kind == "plugin_card" -> {
+        val card = meta?.obj("plugin_card")
+        TranscriptItem.PluginCard(
+          key = "card-${card?.string("plugin_id")}-${card?.string("card_id")}",
+          pluginId = card?.string("plugin_id").orEmpty(),
+          cardId = card?.string("card_id").orEmpty(),
+          text = shown ?: content,
+          directive = card?.obj("directive")?.string("name"),
+          attrs = Payloads.attrs(card?.obj("directive")?.obj("attrs")),
+        )
+      }
+      kind in AUTOMATION_KINDS -> TranscriptItem.Notice(key, shown ?: content, isError = false)
+      kind == "model_switch" || kind == "personality_switch" -> TranscriptItem.Notice(key, shown ?: content, isError = false, tone = NoticeTone.Model)
+      cron != null -> TranscriptItem.ScheduledDelivery(key, cron.groupValues[1], content.substring(cron.range.last + 1))
+      else -> TranscriptItem.User(key, content, rowId = rowId, reactions = reactions, steer = kind == "steer")
+    }
+  }
+
+  /** Shows a message the user just sent until the gateway confirms the turn. */
+  fun localSubmit(t: Transcript, submissionId: String, text: String): Transcript = t.copy(
+    items = t.items + TranscriptItem.User("local-$submissionId", text, pending = true),
+    running = true,
+    suggestion = null,
+  )
+
+  /** Records the user's answer to a question and closes it, before the gateway confirms. */
+  fun answered(t: Transcript, promptId: String, answer: String): Transcript = t.copy(
+    items = t.items.map {
+      if (it is TranscriptItem.Question && it.promptId == promptId) it.copy(open = false, answer = answer) else it
+    },
+  )
+
+  /** Marks a local submission as failed to send. */
+  fun submitFailed(t: Transcript, submissionId: String, reason: String): Transcript = t.copy(
+    items = t.items.filterNot { it.key == "local-$submissionId" } +
+      TranscriptItem.Notice("fail-$submissionId", "Not sent: $reason", isError = true),
+    running = false,
+  )
+
+  /** The screen showed the pane Hermes asked for. */
+  fun revealed(t: Transcript): Transcript = t.copy(reveal = null)
+
+  /** Applies one event. Events already applied (by sequence number) are ignored. */
+  fun apply(t: Transcript, e: GatewayEvent, now: Long = System.currentTimeMillis()): Transcript {
+    // Broadcasts carry session_id "" and belong to GlobalEvents; other sessions' events are not ours.
+    if (e.sessionId != null && e.sessionId != t.sessionId) return t
+    val seq = e.seq
+    if (seq != null && e.replayEpoch == t.replayEpoch && seq <= t.lastSequence) return t
+    val next = reduce(t, e, now)
+    return if (seq != null) next.copy(lastSequence = seq, replayEpoch = e.replayEpoch ?: next.replayEpoch) else next
+  }
+
+  private fun reduce(t: Transcript, e: GatewayEvent, now: Long): Transcript {
+    val p = e.payload
+    val generation = e.executionGeneration ?: t.executionGeneration
+    if (e.type.startsWith("plugin.") && e.type != "plugin.card") {
+      // plugin.<id>.<event>: a plugin's own session event, kept for its card renderer.
+      return t.copy(pluginState = t.pluginState + (e.type.removePrefix("plugin.") to p))
+    }
+    return when (e.type) {
+      // --- The reply ---
+      "message.start" -> start(t, p, generation)
+      "message.delta" -> delta(t, p, generation, now)
+      "message.interim" -> interim(t, p, now)
+      "message.complete" -> complete(t, p, now)
+      "reasoning.delta" -> {
+        val text = p.string("text") ?: return t
+        t.copy(items = appendThinking(t.items, text, now))
+      }
+      "reasoning.available" -> reasoningBlock(t, p.string("text") ?: return t, now)
+      // Not reasoning: the "waiting on the provider" phrase; "" clears it (local_viewer_events.py:43-44).
+      "thinking.delta" -> t.copy(status = p.string("text")?.takeIf { it.isNotBlank() })
+      "agent.step" -> t.copy(step = p.long("iteration")?.toInt())
+
+      // --- Tools ---
+      "tool.generating" -> {
+        val name = p.string("name") ?: return t
+        t.copy(items = finishThinking(t.items, now) + TranscriptItem.Tool("gen-${t.items.size}", name, "", null, ToolStatus.Generating, null, null))
+      }
+      "tool.start" -> toolStart(t, p, now)
+      "tool.progress" -> updateTool(t, toolId(p) ?: return t) {
+        it.copy(progress = ToolProgress(p.double("progress") ?: 0.0, p.double("total"), p.long("percent")?.toInt(), p.string("message")))
+      }
+      "tool.complete" -> toolComplete(t, p)
+      "tool.output_risk" -> updateTool(t, toolId(p) ?: return t) {
+        it.copy(risk = ToolRisk(p.string("risk") ?: "unknown", p.strings("findings"), p.bool("redacted") == true))
+      }
+      "todo.updated" -> todos(t, p.objects("todos"), p.long("revision") ?: 0)
+
+      // --- Prompts ---
+      "approval.request", "clarify.request" -> promptItem(p)?.let { item ->
+        if (t.items.any { it.key == item.key }) t else t.copy(items = finishThinking(t.items, now) + item)
+      } ?: t
+      "approval.settled", "clarify.settled" -> closePrompt(t, p.string("prompt_id") ?: return t)
+      // Legacy sidecar broadcast about its own sessions; only ever ours if the id matches (events.md §2.14).
+      "approval.cancelled" -> if (p.string("session_id") == t.sessionId || p.string("stored_session_id") == t.sessionId) {
+        t.copy(items = t.items.map { if (it is TranscriptItem.Approval && it.open) it.copy(open = false) else it })
+      } else {
+        t
+      }
+      "connection.request" -> connection(p, null)?.let { item ->
+        if (t.items.any { it.key == item.key }) t else t.copy(items = t.items + item)
+      } ?: t
+      "connection.update" -> {
+        val opId = p.string("op_id") ?: return t
+        val index = t.items.indexOfFirst { it is TranscriptItem.Connection && it.opId == opId }
+        val known = t.items.getOrNull(index) as? TranscriptItem.Connection
+        if (known != null && (p.long("seq") ?: 0) <= known.seq) return t
+        val updated = connection(p, known) ?: return t
+        if (index >= 0) t.copy(items = t.items.replaceAt(index, updated)) else t.copy(items = t.items + updated)
+      }
+
+      // --- Agents ---
+      "subagent.spawn_requested", "subagent.start", "subagent.tool", "subagent.progress",
+      "subagent.thinking", "subagent.complete" -> subagent(t, e.type, p)
+      "moa.progress", "moa.reference", "moa.phase", "moa.aggregating" -> moa(t, e.type, p)
+      "background.complete", "btw.complete" -> {
+        val id = p.string("task_id") ?: return t
+        val kind = if (e.type == "btw.complete") SideKind.Btw else SideKind.Background
+        val item = TranscriptItem.SideResult("side-$id", kind, id, p.string("question"), p.string("text").orEmpty())
+        if (t.items.any { it.key == item.key }) t else t.copy(items = t.items + item)
+      }
+
+      // --- Cards and notes ---
+      "plugin.card" -> {
+        val pluginId = p.string("plugin_id") ?: return t
+        val cardId = p.string("card_id") ?: return t
+        val key = "card-$pluginId-$cardId"
+        // A card never changes; a stored copy or an earlier live one wins (plugin-card.ts:26-32).
+        if (t.items.any { it.key == key }) return t
+        val directive = p.obj("directive")
+        t.copy(items = t.items + TranscriptItem.PluginCard(key, pluginId, cardId, p.string("text").orEmpty(), directive?.string("name"), Payloads.attrs(directive?.obj("attrs"))))
+      }
+      "review.summary" -> note(t, p.string("text"), NoticeTone.Memory)
+      "notice" -> note(t, p.string("message"), NoticeTone.Info)
+      "error" -> t.copy(items = t.items + Payloads.failure("err-${t.items.size}", p.string("message") ?: "Something went wrong", p.obj("error_surface")))
+      "agent.print" -> activity(t, p.string("text") ?: return t)
+      "status.update" -> status(t, p.string("kind").orEmpty(), p.string("text").orEmpty())
+      "message.reaction" -> reaction(t, p)
+      "reaction" -> t.copy(vibes = t.vibes + 1)
+      "preview.open" -> {
+        val url = p.string("url") ?: return t
+        if (t.items.any { it is TranscriptItem.Preview && it.url == url && it.open }) return t
+        t.copy(items = t.items + TranscriptItem.Preview("preview-${t.items.size}", url, p.string("label") ?: url))
+      }
+      "preview.close" -> {
+        val url = p.string("url").orEmpty()
+        t.copy(items = t.items.map { if (it is TranscriptItem.Preview && (url.isEmpty() || it.url == url)) it.copy(open = false) else it })
+      }
+      "pane.reveal" -> t.copy(reveal = p.string("pane"))
+
+      // --- Session state ---
+      "session.info" -> t.copy(
+        model = ModelRoute.from(p) ?: t.model,
+        title = p.string("title")?.takeIf { it.isNotBlank() } ?: t.title,
+        revision = p.long("revision") ?: t.revision,
+        executionGeneration = p.long("execution_generation") ?: t.executionGeneration,
+        cwd = p.string("cwd")?.takeIf { it.isNotBlank() } ?: t.cwd,
+        branch = if (p.containsKey("branch")) p.string("branch") else t.branch,
+        usage = Payloads.usage(p.obj("usage")) ?: t.usage,
+      )
+      "session.title" -> t.copy(title = p.string("title") ?: t.title)
+      "session.usage" -> t.copy(usage = Payloads.usage(p.obj("usage")) ?: t.usage)
+      "session.control.update" -> t.copy(control = Payloads.control(p.obj("control")))
+      "session.replay_gap" -> t.copy(replayGap = true)
+      "session.reclaimed" -> if (p.string("session_id") == t.sessionId || p.string("stored_session_id") == t.sessionId) {
+        t.copy(replayGap = true)
+      } else {
+        t
+      }
+      "session.resume_progress" -> t.copy(status = if (p.string("status") == "loading") "Loading history…" else null)
+      "session.tools_changed" -> activity(t, "Hermes' tools for this thread changed.")
+      "prompt.suggestion" -> {
+        val text = p.string("text")?.takeIf { it.isNotBlank() } ?: return t
+        t.copy(suggestion = Suggestion(text, p.string("turn_id") ?: t.turnId.orEmpty()))
+      }
+      "notification.show" -> {
+        val text = p.string("text") ?: return t
+        val key = p.string("key") ?: p.string("id") ?: "n-$now"
+        val n = HermesNotification(key, text, p.string("level") ?: "info", sticky = p.string("kind") != "ttl", ttlMillis = p.long("ttl_ms"), detail = p.string("detail"), shownAt = now)
+        t.copy(notifications = t.notifications.filterNot { it.key == key } + n)
+      }
+      "notification.clear" -> t.copy(notifications = t.notifications.filterNot { it.key == p.string("key") })
+      "agent.terminal.output" -> {
+        val id = p.string("process_id") ?: return t
+        val chunk = p.string("chunk").orEmpty()
+        val old = t.processes[id]
+        val output = ((old?.output ?: "") + chunk).takeLast(ProcessOutput.MAX_OUTPUT)
+        t.copy(processes = t.processes + (id to ProcessOutput(id, output, open = true)))
+      }
+      "terminal.close" -> {
+        val id = p.string("process_id") ?: return t
+        val old = t.processes[id] ?: return t
+        t.copy(processes = t.processes + (id to old.copy(open = false)))
+      }
+      else -> t
+    }
+  }
+
+  // --- The reply -------------------------------------------------------------------------------
+
+  private fun start(t: Transcript, p: JsonObject, generation: Long): Transcript {
+    val turn = p.string("turn_id")
+    // A replayed start for the open turn changes nothing (stream_segments.py).
+    if (turn != null && turn == t.turnId && !t.turnComplete) return t.copy(running = true, executionGeneration = generation)
+    val items = t.items.map { if (it is TranscriptItem.User && it.pending) it.copy(pending = false) else it }.toMutableList()
+    // An automation turn (a finished process, a delegation's result) says what started it.
+    p.string("display_text")?.takeIf { p.string("display_kind") != null && it.isNotBlank() }?.let {
+      items += TranscriptItem.Notice("auto-${turn ?: items.size}", it, isError = false)
+    }
+    return t.copy(
+      running = true,
+      executionGeneration = generation,
+      items = items,
+      turnId = turn ?: t.turnId,
+      turnComplete = false,
+      cursor = turn?.let { StreamCursor(it, 0, 0) },
+      suggestion = null,
+      step = null,
+      status = null,
+    )
+  }
+
+  private fun delta(t: Transcript, p: JsonObject, generation: Long, now: Long): Transcript {
+    val raw = p.string("text")
+    if (raw == null) {
+      // A segment boundary before tool lines: close the visible box (run_turn_runner.py:445-463).
+      return t.copy(items = t.items.map { if (it is TranscriptItem.Assistant && it.streaming) it.copy(streaming = false) else it })
+    }
+    if (raw.isEmpty()) return t
+    val turn = p.string("turn_id") ?: t.turnId ?: "turn"
+    val cursor = t.cursor?.takeIf { it.turnId == turn }
+    val segment = p.long("segment")?.toInt() ?: cursor?.segment ?: 0
+    val offset = p.long("offset")?.toInt()
+    var text: String = raw
+    if (cursor != null) {
+      // A replay sends frames again; keep only the part not seen (segment-identity.ts:33-66).
+      if (segment < cursor.segment) return t
+      if (segment == cursor.segment && offset != null) {
+        if (offset + raw.length <= cursor.end) return t
+        if (offset < cursor.end) text = raw.substring(cursor.end - offset)
+      }
+    }
+    val end = when {
+      offset != null -> offset + raw.length
+      cursor != null && segment == cursor.segment -> cursor.end + raw.length
+      else -> raw.length
+    }
+    return t.copy(
+      running = true,
+      executionGeneration = generation,
+      status = null,
+      cursor = StreamCursor(turn, segment, end),
+      items = appendText(finishThinking(t.items, now), "a-$turn-$segment", text),
+    )
+  }
+
+  /**
+   * message.interim seals the open segment. With already_streamed the text is what the deltas
+   * already showed; otherwise it is new commentary to show (run_turn_runner.py:436-483).
+   */
+  private fun interim(t: Transcript, p: JsonObject, now: Long): Transcript {
+    val turn = p.string("turn_id") ?: t.turnId ?: "turn"
+    val cursor = t.cursor?.takeIf { it.turnId == turn }
+    val segment = p.long("segment")?.toInt() ?: cursor?.segment ?: 0
+    if (cursor != null && segment < cursor.segment) return t // a seal already applied
+    val text = p.string("text").orEmpty()
+    val streamed = p.bool("already_streamed") == true
+    val key = "a-$turn-$segment"
+    val index = t.items.indexOfLast { it is TranscriptItem.Assistant && (it.key == key || it.key.startsWith("$key~")) }
+    var items = finishThinking(t.items, now)
+    if (index >= 0) {
+      val current = items[index] as TranscriptItem.Assistant
+      val fills = text.length > current.text.length && text.startsWith(current.text)
+      val newText = if (text.isNotEmpty() && (!streamed || fills)) text else current.text
+      items = items.replaceAt(index, current.copy(text = newText, streaming = false))
+    } else if (text.isNotEmpty()) {
+      items = items + TranscriptItem.Assistant(key, text, streaming = false)
+    }
+    return t.copy(items = items, cursor = StreamCursor(turn, segment + 1, 0))
+  }
+
+  private fun complete(t: Transcript, p: JsonObject, now: Long): Transcript {
+    val status = p.string("status")
+    val finalText = p.string("text") ?: p.string("content")
+    val reused = p.bool("response_reused") == true
+    val streamingIndex = t.items.indexOfLast { it is TranscriptItem.Assistant && it.streaming }
+    val items = finishThinking(t.items, now).toMutableList()
+    if (streamingIndex >= 0) {
+      val current = items[streamingIndex] as TranscriptItem.Assistant
+      // The final text fills in deltas missed during a reconnect, but only when it
+      // extends what was streamed; across tool calls it may cover several bubbles.
+      items[streamingIndex] = current.copy(
+        text = finalText?.takeIf { it.length > current.text.length && it.startsWith(current.text) } ?: current.text,
+        streaming = false,
+        interrupted = status == "interrupted",
+      )
+    } else if (!finalText.isNullOrEmpty() && !reused && !alreadyShown(items, finalText)) {
+      items += TranscriptItem.Assistant("a-final-${items.size}", finalText, streaming = false, interrupted = status == "interrupted")
+    }
+    for (i in items.indices) {
+      val item = items[i]
+      if (item is TranscriptItem.User && item.pending) items[i] = item.copy(pending = false)
+      if (item is TranscriptItem.Tool && (item.status == ToolStatus.Running || item.status == ToolStatus.Generating)) {
+        items[i] = item.copy(status = ToolStatus.Failed, progress = null)
+      }
+    }
+    assignRowIds(items, p.obj("persisted_turn"))
+    when (status) {
+      "error" -> items += Payloads.failure(
+        "err-${items.size}",
+        p.string("failure_reason")?.let(::failureText) ?: p.string("error") ?: "The run failed",
+        p.obj("error_surface"),
+      )
+      "interrupted" -> if (streamingIndex < 0) items += TranscriptItem.Notice("stop-${items.size}", "Stopped", isError = false)
+    }
+    p.string("warning")?.takeIf { it.isNotBlank() }?.let { items += TranscriptItem.Notice("warn-${items.size}", it, isError = false, tone = NoticeTone.Warning) }
+    p.obj("billing")?.string("message")?.takeIf { it.isNotBlank() }?.let { items += TranscriptItem.Notice("bill-${items.size}", it, isError = false, tone = NoticeTone.Warning) }
+    return t.copy(
+      items = items,
+      running = false,
+      turnComplete = true,
+      compacting = false,
+      status = null,
+      step = null,
+      usage = Payloads.usage(p.obj("usage")) ?: t.usage,
+    )
+  }
+
+  private fun failureText(reason: String) = when (reason) {
+    "disk_full" -> "Hermes couldn't save that reply: its disk is full."
+    else -> reason
+  }
+
+  private fun alreadyShown(items: List<TranscriptItem>, text: String): Boolean {
+    val lastUser = items.indexOfLast { it is TranscriptItem.User }
+    return items.drop(lastUser + 1).any { it is TranscriptItem.Assistant && it.text == text }
+  }
+
+  /** message.complete's persisted_turn is the only live source of stored row ids (events.md §2.3). */
+  private fun assignRowIds(items: MutableList<TranscriptItem>, persisted: JsonObject?) {
+    persisted ?: return
+    persisted.long("user_row_id")?.let { id ->
+      val i = items.indexOfLast { it is TranscriptItem.User && it.rowId == null }
+      if (i >= 0) items[i] = (items[i] as TranscriptItem.User).copy(rowId = id)
+    }
+    persisted.long("final_assistant_row_id")?.let { id ->
+      val i = items.indexOfLast { it is TranscriptItem.Assistant && it.rowId == null }
+      if (i >= 0) items[i] = (items[i] as TranscriptItem.Assistant).copy(rowId = id)
+    }
+  }
+
+  /** A whole reasoning block from a provider that doesn't stream it: replaces the turn's, unless the reply began. */
+  private fun reasoningBlock(t: Transcript, text: String, now: Long): Transcript {
+    val lastUser = t.items.indexOfLast { it is TranscriptItem.User }
+    val index = t.items.indexOfLast { it is TranscriptItem.Thinking }
+    val replyBegan = t.items.drop(lastUser + 1).any { it is TranscriptItem.Assistant }
+    return if (index > lastUser && !replyBegan) {
+      val current = t.items[index] as TranscriptItem.Thinking
+      t.copy(items = t.items.replaceAt(index, current.copy(text = text)))
+    } else {
+      t.copy(items = t.items + TranscriptItem.Thinking("think-${t.items.size}", text, streaming = false, startedAt = now, durationMillis = 0))
+    }
+  }
+
+  // --- Tools -----------------------------------------------------------------------------------
+
+  private fun toolId(p: JsonObject) = p.string("tool_call_id") ?: p.string("tool_id")
+
+  private fun toolStart(t: Transcript, p: JsonObject, now: Long): Transcript {
+    val id = toolId(p) ?: return t
+    if (t.items.any { it.key == "tool-$id" }) return t
+    val tool = TranscriptItem.Tool(
+      key = "tool-$id",
+      name = p.string("tool_name") ?: p.string("name") ?: "tool",
+      summary = p.string("context").orEmpty(),
+      args = p.obj("args"),
+      status = ToolStatus.Running,
+      output = null,
+      durationSeconds = null,
+      labels = Payloads.labels(p.objects("labels")),
+    )
+    // Replace the placeholder from tool.generating, if there is one.
+    val gen = t.items.indexOfLast { it is TranscriptItem.Tool && it.status == ToolStatus.Generating }
+    val items = if (gen >= 0) t.items.replaceAt(gen, tool) else finishThinking(t.items, now) + tool
+    return t.copy(items = items, status = null)
+  }
+
+  private fun toolComplete(t: Transcript, p: JsonObject): Transcript {
+    val id = toolId(p) ?: return t
+    val failed = p.bool("is_error") == true
+    // result is a string, or {output|error, truncated} past 64 KiB (session_tool_events.py:25-30).
+    val result = p.obj("result")
+    val output = p.string("result_text") ?: p.string("result") ?: result?.let { it.string("output") ?: it.string("error") ?: it.toString() }
+    val update = { tool: TranscriptItem.Tool ->
+      tool.copy(
+        status = if (failed) ToolStatus.Failed else ToolStatus.Succeeded,
+        output = output,
+        durationSeconds = p.double("duration_s"),
+        summary = p.string("summary") ?: tool.summary,
+        progress = null,
+        diff = p.string("inline_diff")?.takeIf { it.isNotBlank() },
+        imagePath = p.string("image_path"),
+        labels = Payloads.labels(p.objects("labels")).ifEmpty { tool.labels },
+        truncated = result?.bool("truncated") == true,
+      )
+    }
+    val index = t.items.indexOfFirst { it.key == "tool-$id" }
+    val withTool = if (index >= 0) {
+      t.copy(items = t.items.replaceAt(index, update(t.items[index] as TranscriptItem.Tool)))
+    } else {
+      val tool = TranscriptItem.Tool("tool-$id", p.string("tool_name") ?: p.string("name") ?: "tool", p.string("context").orEmpty(), p.obj("args"), ToolStatus.Running, null, null)
+      t.copy(items = t.items + update(tool))
+    }
+    // Todo tools carry the new snapshot too (local_viewer_events.py:207-232).
+    return if (p["todos"] is JsonArray) todos(withTool, p.objects("todos"), p.long("revision") ?: 0) else withTool
+  }
+
+  private fun updateTool(t: Transcript, id: String, f: (TranscriptItem.Tool) -> TranscriptItem.Tool): Transcript {
+    val index = t.items.indexOfFirst { it.key == "tool-$id" }
+    if (index < 0) return t
+    return t.copy(items = t.items.replaceAt(index, f(t.items[index] as TranscriptItem.Tool)))
+  }
+
+  /** The newest revision wins; {todos:[], revision:0} means none (tool_progress.py:119-132). */
+  private fun todos(t: Transcript, items: List<JsonObject>, revision: Long): Transcript {
+    if (items.isEmpty() && revision == 0L) return t
+    if (t.todos != null && revision < t.todos.revision) return t
+    val list = Payloads.todos(items, revision)
+    return t.copy(todos = list.takeIf { it.items.isNotEmpty() })
+  }
+
+  // --- Prompts ---------------------------------------------------------------------------------
+
+  private fun promptItem(p: JsonObject): TranscriptItem? {
+    val id = p.string("prompt_id") ?: return null
+    val generation = p.long("execution_generation") ?: 0
+    return when (p.string("kind")) {
+      "approval" -> TranscriptItem.Approval(
+        key = "prompt-$id", promptId = id, generation = generation,
+        command = p.string("command").orEmpty(), description = p.string("description").orEmpty(),
+        choices = p.strings("choices").ifEmpty { listOf("once", "deny") }, open = true,
+      )
+      "clarify" -> TranscriptItem.Question(
+        key = "prompt-$id", promptId = id, generation = generation,
+        question = p.string("question").orEmpty(), choices = p.strings("choices"),
+        multiSelect = p.bool("multi_select") ?: false, open = true,
+      )
+      else -> null
+    }
+  }
+
+  private fun closePrompt(t: Transcript, id: String) = t.copy(
+    items = t.items.map {
+      when {
+        it is TranscriptItem.Approval && it.promptId == id -> it.copy(open = false)
+        it is TranscriptItem.Question && it.promptId == id -> it.copy(open = false)
+        else -> it
+      }
+    },
+  )
+
+  private fun connection(p: JsonObject, known: TranscriptItem.Connection?): TranscriptItem.Connection? {
+    val opId = p.string("op_id") ?: known?.opId ?: return null
+    return TranscriptItem.Connection(
+      key = "conn-$opId",
+      opId = opId,
+      seq = p.long("seq") ?: known?.seq ?: 0,
+      deadlineAtMillis = p.double("deadline_at")?.let { (it * 1000).toLong() } ?: known?.deadlineAtMillis,
+      targets = Payloads.connectionTargets(p.objects("targets")).ifEmpty { known?.targets.orEmpty() },
+      settled = p.bool("settled") ?: known?.settled ?: false,
+      settledBy = p.string("settled_by") ?: known?.settledBy,
+    )
+  }
+
+  // --- Agents ----------------------------------------------------------------------------------
+
+  /** Subagents of one delegation share a card; a child nested deeper joins its parent's card. */
+  private fun subagent(t: Transcript, type: String, p: JsonObject): Transcript {
+    val id = Payloads.subagentId(p)
+    var index = t.items.indexOfFirst { it is TranscriptItem.Subagents && it.agents.any { a -> a.id == id } }
+    if (index < 0) {
+      val parent = p.string("parent_id")
+      index = t.items.indexOfFirst { it is TranscriptItem.Subagents && it.agents.any { a -> a.id == parent } }
+    }
+    if (index < 0) {
+      val group = "sub-" + (p.string("delegation_id") ?: t.turnId ?: id)
+      index = t.items.indexOfFirst { it.key == group }
+      if (index < 0) return t.copy(items = t.items + TranscriptItem.Subagents(group, listOf(Payloads.subagent(type, p, null))))
+    }
+    val card = t.items[index] as TranscriptItem.Subagents
+    val known = card.agents.firstOrNull { it.id == id }
+    val updated = Payloads.subagent(type, p, known)
+    val agents = if (known != null) card.agents.map { if (it.id == id) updated else it } else card.agents + updated
+    return t.copy(items = t.items.replaceAt(index, card.copy(agents = agents)))
+  }
+
+  /** One card per MoA iteration: progress, then references, then the aggregator (moa_loop.py). */
+  private fun moa(t: Transcript, type: String, p: JsonObject): Transcript {
+    val lastUser = t.items.indexOfLast { it is TranscriptItem.User }
+    val index = t.items.indexOfLast { it is TranscriptItem.MixtureOfAgents }.takeIf { it > lastUser }
+    val current = index?.let { t.items[it] as TranscriptItem.MixtureOfAgents }?.takeIf { !it.aggregating || type != "moa.progress" }
+    val card = current ?: TranscriptItem.MixtureOfAgents("moa-${t.items.size}", emptyList(), 0, 0)
+    val next = when (type) {
+      "moa.progress" -> card.copy(done = p.long("refs_done")?.toInt() ?: card.done, total = p.long("refs_total")?.toInt() ?: card.total)
+      "moa.reference" -> {
+        val ref = MoaReference(p.string("label") ?: "Reference", p.string("text").orEmpty())
+        val count = p.long("count")?.toInt()
+        card.copy(references = card.references + ref, total = count ?: card.total, done = maxOf(card.done, card.references.size + 1))
+      }
+      "moa.phase" -> card.copy(aggregator = p.string("aggregator") ?: card.aggregator)
+      else -> card.copy(aggregator = p.string("aggregator") ?: card.aggregator, aggregating = true)
+    }
+    return if (current != null && index != null) t.copy(items = t.items.replaceAt(index, next)) else t.copy(items = t.items + next)
+  }
+
+  // --- Notes -----------------------------------------------------------------------------------
+
+  private fun note(t: Transcript, text: String?, tone: NoticeTone): Transcript {
+    if (text.isNullOrBlank()) return t
+    return t.copy(items = t.items + TranscriptItem.Notice("note-${t.items.size}", text, isError = false, tone = tone))
+  }
+
+  /** agent.print lines of a turn collect in one card. */
+  private fun activity(t: Transcript, line: String): Transcript {
+    val key = "act-${t.turnId ?: "none"}"
+    val index = t.items.indexOfFirst { it.key == key }
+    return if (index >= 0) {
+      val card = t.items[index] as TranscriptItem.Activity
+      t.copy(items = t.items.replaceAt(index, card.copy(lines = (card.lines + line).takeLast(MAX_ACTIVITY))))
+    } else {
+      t.copy(items = t.items + TranscriptItem.Activity(key, listOf(line)))
+    }
+  }
+
+  /** status.update kinds (events.md §2.11): compaction toggles, fallbacks get a row, the rest is a status line. */
+  private fun status(t: Transcript, kind: String, text: String): Transcript = when (kind) {
+    "compacting", "compressing" -> t.copy(compacting = true, status = text.ifBlank { "Compacting the conversation…" })
+    "compacted", "ready" -> t.copy(compacting = false, status = null).let { if (text.isNotBlank()) activity(it, text) else it }
+    "fallback" -> note(t, text, NoticeTone.Fallback)
+    "warn", "lifecycle" -> if (text.isNotBlank()) activity(t, text) else t
+    else -> t.copy(status = text.takeIf { it.isNotBlank() })
+  }
+
+  /** message.reaction: by row id, else the newest bubble of that role without one (desktop-bridge.ts:61-124). */
+  private fun reaction(t: Transcript, p: JsonObject): Transcript {
+    val rowId = p.long("row_id")
+    val reactions = Payloads.reactions(p.objects("reactions"))
+    val role = p.string("role")
+    var index = t.items.indexOfFirst {
+      rowId != null && ((it is TranscriptItem.User && it.rowId == rowId) || (it is TranscriptItem.Assistant && it.rowId == rowId))
+    }
+    if (index < 0) {
+      index = t.items.indexOfLast {
+        (role == "user" && it is TranscriptItem.User && it.rowId == null) || (role == "assistant" && it is TranscriptItem.Assistant && it.rowId == null)
+      }
+    }
+    if (index < 0) return t
+    val updated = when (val item = t.items[index]) {
+      is TranscriptItem.User -> item.copy(reactions = reactions, rowId = item.rowId ?: rowId)
+      is TranscriptItem.Assistant -> item.copy(reactions = reactions, rowId = item.rowId ?: rowId)
+      else -> item
+    }
+    return t.copy(items = t.items.replaceAt(index, updated))
+  }
+
+  // --- Helpers ---------------------------------------------------------------------------------
+
+  private fun appendText(items: List<TranscriptItem>, key: String, delta: String): List<TranscriptItem> {
+    val index = items.indexOfLast { it is TranscriptItem.Assistant && (it.key == key || it.key.startsWith("$key~")) }
+    if (index < 0) return items + TranscriptItem.Assistant(key, delta, streaming = true)
+    val current = items[index] as TranscriptItem.Assistant
+    if (index == items.lastIndex) {
+      return items.replaceAt(index, current.copy(text = current.text + delta, streaming = true))
+    }
+    // Something (a tool call, a question) came between: start a new bubble so the reading order matches the run.
+    return items.replaceAt(index, current.copy(streaming = false)) + TranscriptItem.Assistant("$key~${items.size}", delta, streaming = true)
+  }
+
+  private fun appendThinking(items: List<TranscriptItem>, delta: String, now: Long): List<TranscriptItem> {
+    val last = items.lastOrNull()
+    if (last is TranscriptItem.Thinking && last.streaming) {
+      return items.dropLast(1) + last.copy(text = last.text + delta)
+    }
+    return items + TranscriptItem.Thinking("think-${items.size}", delta, streaming = true, startedAt = now)
+  }
+
+  private fun finishThinking(items: List<TranscriptItem>, now: Long): List<TranscriptItem> = items.map {
+    if (it is TranscriptItem.Thinking && it.streaming) {
+      it.copy(streaming = false, durationMillis = it.startedAt?.let { start -> (now - start).coerceAtLeast(0) })
+    } else {
+      it
+    }
+  }
+
+  private fun contentText(m: JsonObject): String {
+    m.string("content")?.let { return it }
+    m.string("text")?.let { return it }
+    // Multi-part content: join the text parts.
+    return m.objects("content").mapNotNull { part -> part.string("text") }.joinToString("\n")
+      .ifEmpty { (m["content"] as? JsonPrimitive)?.content.orEmpty() }
+  }
+
+  private fun <T> List<T>.replaceAt(index: Int, value: T): List<T> = toMutableList().also { it[index] = value }
+
+  private val AUTOMATION_KINDS = setOf("internal_notification", "process_complete", "async_delegation_complete")
+  private const val MAX_ACTIVITY = 200
+}

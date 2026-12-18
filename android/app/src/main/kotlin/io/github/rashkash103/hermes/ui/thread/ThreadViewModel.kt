@@ -128,6 +128,18 @@ class ThreadViewModel @Inject constructor(
     }
   }
 
+  /** Switches to a model a failure card suggested; the provider is the current one when Hermes didn't name one. */
+  fun switchTo(model: String, provider: String?) {
+    val p = provider ?: repository.transcript.value?.model?.provider ?: return
+    switch(model, p, confirm = null)
+  }
+
+  fun respondConnection(opId: String, skip: List<String>, finish: Boolean) = repository.respondConnection(opId, skip, finish)
+
+  fun dismissNotification(key: String) = repository.dismissNotification(key)
+
+  fun revealed() = repository.revealed()
+
   /** Sets this thread's thinking level; null goes back to Hermes' default. */
   fun setEffort(effort: String?) {
     viewModelScope.launch { repository.setReasoningEffort(effort)?.let { notice.value = it } }

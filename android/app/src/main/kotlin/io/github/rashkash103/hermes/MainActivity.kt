@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.rashkash103.hermes.core.auth.SignInManager
+import io.github.rashkash103.hermes.data.GlobalEvents
 import javax.inject.Inject
 import io.github.rashkash103.hermes.ui.AppViewModel
 import io.github.rashkash103.hermes.ui.HermesAppContent
@@ -21,6 +22,9 @@ class MainActivity : ComponentActivity() {
   private val appViewModel: AppViewModel by viewModels()
 
   @Inject lateinit var signIn: SignInManager
+
+  /** Created before the first connection so it sees gateway.ready (Hermes' skin) and every broadcast after. */
+  @Inject lateinit var globalEvents: GlobalEvents
 
   /** A `hermesbridge://pair` link the app was opened with. */
   private var pairingLink by mutableStateOf<String?>(null)

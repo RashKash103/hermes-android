@@ -1,28 +1,35 @@
 package io.github.rashkash103.hermes.data
 
-import io.github.rashkash103.hermes.core.rpc.GatewayEvent
-import io.github.rashkash103.hermes.core.rpc.bool
-import io.github.rashkash103.hermes.core.rpc.double
-import io.github.rashkash103.hermes.core.rpc.long
-import io.github.rashkash103.hermes.core.rpc.obj
-import io.github.rashkash103.hermes.core.rpc.objects
-import io.github.rashkash103.hermes.core.rpc.string
-import io.github.rashkash103.hermes.core.rpc.strings
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 
-/** One row in a thread. */
+/**
+ * One row in a thread. What each gateway event becomes is in [EventCatalog]; the meaning of every
+ * event is in docs/spikes/events.md.
+ */
 sealed interface TranscriptItem {
   val key: String
 
-  data class User(override val key: String, val text: String, val pending: Boolean = false) : TranscriptItem
+  /**
+   * The user's message. [rowId] is the stored row, known from history or message.complete's
+   * persisted_turn; reactions find their bubble by it. [steer] marks words sent while a turn ran.
+   */
+  data class User(
+    override val key: String,
+    val text: String,
+    val pending: Boolean = false,
+    val rowId: Long? = null,
+    val reactions: List<Reaction> = emptyList(),
+    val steer: Boolean = false,
+  ) : TranscriptItem
 
+  /** A run of the reply, one segment between tool calls. */
   data class Assistant(
     override val key: String,
     val text: String,
     val streaming: Boolean,
     val interrupted: Boolean = false,
+    val rowId: Long? = null,
+    val reactions: List<Reaction> = emptyList(),
   ) : TranscriptItem
 
   /**
@@ -45,6 +52,17 @@ sealed interface TranscriptItem {
     val status: ToolStatus,
     val output: String?,
     val durationSeconds: Double?,
+    /** Live progress from an MCP server (tool.progress); cleared when the call ends. */
+    val progress: ToolProgress? = null,
+    /** The edit's unified diff, for file edits. */
+    val diff: String? = null,
+    /** An image the tool made or read, as a path on the Hermes host. */
+    val imagePath: String? = null,
+    /** The inner calls of a tool_call bridge (connectors, MCP). */
+    val labels: List<ToolLabel> = emptyList(),
+    /** Set when Hermes flagged the output as risky (prompt injection, secrets). */
+    val risk: ToolRisk? = null,
+    val truncated: Boolean = false,
   ) : TranscriptItem
 
   data class Approval(
@@ -71,10 +89,195 @@ sealed interface TranscriptItem {
   /** A scheduled job's output mirrored into the thread ("[Cron delivery: <job>]"). */
   data class ScheduledDelivery(override val key: String, val jobName: String, val text: String) : TranscriptItem
 
-  data class Notice(override val key: String, val text: String, val isError: Boolean) : TranscriptItem
+  data class Notice(
+    override val key: String,
+    val text: String,
+    val isError: Boolean,
+    val tone: NoticeTone = if (isError) NoticeTone.Error else NoticeTone.Info,
+  ) : TranscriptItem
+
+  /** A failed turn, with what Hermes knows: retryable, when a limit resets, models to switch to. */
+  data class TurnFailure(
+    override val key: String,
+    val message: String,
+    val code: String? = null,
+    val retryable: Boolean = false,
+    val resetsAtMillis: Long? = null,
+    val billingUrl: String? = null,
+    val suggestions: List<ModelSuggestion> = emptyList(),
+  ) : TranscriptItem
+
+  /** Subagents a delegate_task started, as a tree (subagent.*). */
+  data class Subagents(override val key: String, val agents: List<Subagent>) : TranscriptItem
+
+  /** A Mixture-of-Agents step: reference answers, then the aggregator (moa.*). */
+  data class MixtureOfAgents(
+    override val key: String,
+    val references: List<MoaReference>,
+    val done: Int,
+    val total: Int,
+    val aggregator: String? = null,
+    val aggregating: Boolean = false,
+  ) : TranscriptItem
+
+  /**
+   * A card a plugin posted (plugin.card). Cards never change once posted; a plugin keeps live state
+   * in its own session events ([Transcript.pluginState]). [directive] picks a native renderer.
+   */
+  data class PluginCard(
+    override val key: String,
+    val pluginId: String,
+    val cardId: String,
+    val text: String,
+    val directive: String? = null,
+    val attrs: Map<String, String> = emptyMap(),
+  ) : TranscriptItem
+
+  /** The answer of a /background task or a /btw side question. Never stored in history. */
+  data class SideResult(
+    override val key: String,
+    val kind: SideKind,
+    val taskId: String,
+    val question: String?,
+    val text: String,
+  ) : TranscriptItem
+
+  /** Hermes opened a preview (open_preview); [open] is false once it closed it. */
+  data class Preview(override val key: String, val url: String, val label: String, val open: Boolean = true) : TranscriptItem
+
+  /** A manage_connections operation waiting on the user (connection.request / update). */
+  data class Connection(
+    override val key: String,
+    val opId: String,
+    val seq: Long,
+    val deadlineAtMillis: Long?,
+    val targets: List<ConnectionTarget>,
+    val settled: Boolean = false,
+    val settledBy: String? = null,
+  ) : TranscriptItem
+
+  /** Lines the agent printed during a turn (agent.print): compaction, budget, subagent notes. */
+  data class Activity(override val key: String, val lines: List<String>) : TranscriptItem
 }
 
 enum class ToolStatus { Generating, Running, Succeeded, Failed }
+
+enum class NoticeTone { Info, Error, Warning, Memory, Fallback, Model }
+
+enum class SideKind { Background, Btw }
+
+data class Reaction(val emoji: String, val byAgent: Boolean)
+
+data class ToolProgress(val progress: Double, val total: Double?, val percent: Int?, val message: String?) {
+  /** 0..1 when the server gave a total or percent, else null (indeterminate). */
+  val fraction: Float? get() = when {
+    percent != null -> (percent / 100f).coerceIn(0f, 1f)
+    total != null && total > 0 -> (progress / total).toFloat().coerceIn(0f, 1f)
+    else -> null
+  }
+}
+
+data class ToolLabel(val kind: String, val text: String, val app: String?, val action: String?, val emoji: String?)
+
+data class ToolRisk(val level: String, val findings: List<String>, val redacted: Boolean)
+
+data class ModelSuggestion(val model: String, val label: String, val provider: String?, val note: String?)
+
+data class Subagent(
+  val id: String,
+  val parentId: String?,
+  val goal: String,
+  val index: Int,
+  val count: Int,
+  val status: String,
+  val model: String? = null,
+  /** Tool lines, newest last ("read_file  src/main.kt"). */
+  val tools: List<String> = emptyList(),
+  val thinking: String = "",
+  val summary: String? = null,
+  val durationSeconds: Double? = null,
+  val inputTokens: Long? = null,
+  val outputTokens: Long? = null,
+  val filesRead: List<String> = emptyList(),
+  val filesWritten: List<String> = emptyList(),
+  val childSessionId: String? = null,
+) {
+  val finished: Boolean get() = status in FINISHED
+
+  companion object {
+    val FINISHED = setOf("completed", "failed", "error", "timeout", "interrupted")
+  }
+}
+
+data class MoaReference(val label: String, val text: String)
+
+data class ConnectionTarget(
+  val name: String,
+  val kind: String,
+  val action: String,
+  val state: String,
+  val detail: String? = null,
+  val instructions: String? = null,
+  val connectUrl: String? = null,
+)
+
+/** The session's task list (todo.updated, or the resume snapshot's todo_state). */
+data class TodoList(val items: List<Todo>, val revision: Long) {
+  val done: Int get() = items.count { it.status == "completed" }
+  val active: Todo? get() = items.firstOrNull { it.status == "in_progress" }
+}
+
+data class Todo(val id: String, val content: String, val status: String, val parent: String? = null)
+
+/** The session's goal, loop and heartbeat (session.control.update). */
+data class SessionControl(val goal: Goal?, val loop: Loop?, val heartbeat: Heartbeat?, val revision: String) {
+  val isEmpty: Boolean get() = goal == null && loop == null && heartbeat == null
+}
+
+data class Goal(val title: String, val status: String, val turnsUsed: Int?, val maxTurns: Int?, val subgoals: List<String>, val lastVerdict: String?)
+
+data class Loop(val prompt: String, val status: String, val mode: String?, val intervalSeconds: Long?, val ticksFired: Int?, val nextDueAtMillis: Long?)
+
+data class Heartbeat(val prompt: String, val status: String, val intervalSeconds: Long?, val fireCount: Int?)
+
+/** Token and context use, cumulative for the session (session.usage, message.complete). */
+data class Usage(
+  val model: String?,
+  val input: Long,
+  val output: Long,
+  val reasoning: Long,
+  val total: Long,
+  val calls: Int,
+  val contextUsed: Long?,
+  val contextMax: Long?,
+  val contextPercent: Int?,
+  val cacheHitPercent: Int?,
+  val costUsd: Double?,
+)
+
+/** A keyed notice Hermes asked clients to show (notification.show). */
+data class HermesNotification(
+  val key: String,
+  val text: String,
+  val level: String,
+  val sticky: Boolean,
+  val ttlMillis: Long?,
+  val detail: String?,
+  val shownAt: Long,
+)
+
+/** Output of a background process a turn started (agent.terminal.output), capped at [MAX_OUTPUT] chars. */
+data class ProcessOutput(val id: String, val output: String, val open: Boolean = true) {
+  companion object {
+    const val MAX_OUTPUT = 64 * 1024
+  }
+}
+
+/** Ghost text for the empty composer after a turn (prompt.suggestion). */
+data class Suggestion(val text: String, val turnId: String)
+
+/** Where the open segment of the reply ends, to drop frames a reconnect sends again. */
+data class StreamCursor(val turnId: String, val segment: Int, val end: Int)
 
 /** The live state of one thread, built from a session snapshot and its event stream. */
 data class Transcript(
@@ -87,6 +290,32 @@ data class Transcript(
   val lastSequence: Long = 0,
   val replayEpoch: String? = null,
   val model: ModelRoute? = null,
+  /** The turn message.start opened last, and whether message.complete closed it. */
+  val turnId: String? = null,
+  val turnComplete: Boolean = true,
+  val cursor: StreamCursor? = null,
+  val todos: TodoList? = null,
+  val control: SessionControl? = null,
+  val usage: Usage? = null,
+  /** A short line about what Hermes is doing right now (status.update, the provider-wait phrase). */
+  val status: String? = null,
+  /** Context compaction is under way. */
+  val compacting: Boolean = false,
+  /** The agent loop's step in this turn (agent.step). */
+  val step: Int? = null,
+  val suggestion: Suggestion? = null,
+  val notifications: List<HermesNotification> = emptyList(),
+  val processes: Map<String, ProcessOutput> = emptyMap(),
+  /** Counts affection reactions ("thanks", "<3"), so the screen can float hearts once per event. */
+  val vibes: Int = 0,
+  /** The newest payload of each plugin session event, keyed "plugin_id.event". */
+  val pluginState: Map<String, JsonObject> = emptyMap(),
+  /** Hermes asked to show a pane: "sessions", "terminal", "chat"... (pane.reveal). Consumed by the screen. */
+  val reveal: String? = null,
+  val cwd: String? = null,
+  val branch: String? = null,
+  /** The session's events overflowed the replay buffer; resubscribe for a fresh snapshot. */
+  val replayGap: Boolean = false,
 ) {
   /** The turn's open approval or question, if any. */
   val openPrompt: TranscriptItem? get() = items.lastOrNull {
@@ -97,267 +326,7 @@ data class Transcript(
   val awaitingReply: Boolean get() = running && items.lastOrNull().let {
     it is TranscriptItem.User || it is TranscriptItem.Tool && it.status != ToolStatus.Generating && it.status != ToolStatus.Running
   }
-}
 
-object TranscriptReducer {
-  private val cronPrefix = Regex("""^\[Cron delivery: (.+?)]\n""")
-
-  /**
-   * Builds a transcript from a session.create / session.resume snapshot. With display_projection
-   * the gateway sends display_messages (tui_gateway/session_history.py): tool rows carry the name,
-   * a preview and the args but not the output, and assistant rows carry their reasoning. Without
-   * it only user and assistant text can be shown.
-   */
-  fun fromSnapshot(snapshot: JsonObject): Transcript {
-    val sessionId = snapshot.string("session_id").orEmpty()
-    val items = mutableListOf<TranscriptItem>()
-    val display = snapshot["display_messages"] as? JsonArray
-    val rows = if (display != null) snapshot.objects("display_messages") else snapshot.objects("messages")
-    rows.forEachIndexed { index, m ->
-      val key = "row-" + (m.long("row_id")?.toString() ?: "d$index")
-      val content = if (display != null) m.string("text").orEmpty() else contentText(m)
-      when (m.string("role")) {
-        "user" -> {
-          val cron = cronPrefix.find(content)
-          items += if (cron != null) {
-            TranscriptItem.ScheduledDelivery(key, cron.groupValues[1], content.substring(cron.range.last + 1))
-          } else {
-            TranscriptItem.User(key, content)
-          }
-        }
-        "assistant" -> {
-          val reasoning = m.string("reasoning") ?: m.string("reasoning_content")
-          if (!reasoning.isNullOrBlank()) items += TranscriptItem.Thinking("$key-think", reasoning, streaming = false)
-          if (content.isNotBlank()) items += TranscriptItem.Assistant(key, content, streaming = false)
-        }
-        "tool" -> if (display != null) {
-          items += TranscriptItem.Tool(
-            key = "tool-" + (m.string("tool_call_id") ?: "d$index"),
-            name = m.string("name") ?: "tool",
-            summary = m.string("context").orEmpty(),
-            args = m.obj("args"),
-            status = ToolStatus.Succeeded,
-            output = m.string("content"),
-            durationSeconds = null,
-          )
-        }
-      }
-    }
-    snapshot.objects("prompts").forEach { p -> promptItem(p)?.let(items::add) }
-    return Transcript(
-      sessionId = sessionId,
-      title = snapshot.obj("info")?.string("title"),
-      items = items,
-      running = snapshot.bool("running") ?: false,
-      executionGeneration = snapshot.long("execution_generation") ?: 0,
-      revision = snapshot.long("revision") ?: 0,
-      lastSequence = snapshot.long("last_sequence") ?: 0,
-      replayEpoch = snapshot.string("replay_epoch"),
-      model = snapshot.obj("info")?.let(ModelRoute::from),
-    )
-  }
-
-  /** Shows a message the user just sent until the gateway confirms the turn. */
-  fun localSubmit(t: Transcript, submissionId: String, text: String): Transcript =
-    t.copy(items = t.items + TranscriptItem.User("local-$submissionId", text, pending = true), running = true)
-
-  /** Records the user's answer to a question and closes it, before the gateway confirms. */
-  fun answered(t: Transcript, promptId: String, answer: String): Transcript = t.copy(
-    items = t.items.map {
-      if (it is TranscriptItem.Question && it.promptId == promptId) it.copy(open = false, answer = answer) else it
-    },
-  )
-
-  /** Marks a local submission as failed to send. */
-  fun submitFailed(t: Transcript, submissionId: String, reason: String): Transcript = t.copy(
-    items = t.items.filterNot { it.key == "local-$submissionId" } +
-      TranscriptItem.Notice("fail-$submissionId", "Not sent: $reason", isError = true),
-    running = false,
-  )
-
-  /** Applies one event. Events already applied (by sequence number) are ignored. */
-  fun apply(t: Transcript, e: GatewayEvent, now: Long = System.currentTimeMillis()): Transcript {
-    if (e.sessionId != null && e.sessionId != t.sessionId) return t
-    val seq = e.seq
-    if (seq != null && e.replayEpoch == t.replayEpoch && seq <= t.lastSequence) return t
-    val next = reduce(t, e, now)
-    return if (seq != null) next.copy(lastSequence = seq, replayEpoch = e.replayEpoch ?: next.replayEpoch) else next
-  }
-
-  private fun reduce(t: Transcript, e: GatewayEvent, now: Long): Transcript {
-    val p = e.payload
-    val generation = e.executionGeneration ?: t.executionGeneration
-    return when (e.type) {
-      // Sent after a model, reasoning or other policy change, and with fresh fences for the next one.
-      "session.info" -> t.copy(
-        model = ModelRoute.from(p) ?: t.model,
-        title = p.string("title")?.takeIf { it.isNotBlank() } ?: t.title,
-        revision = p.long("revision") ?: t.revision,
-        executionGeneration = p.long("execution_generation") ?: t.executionGeneration,
-      )
-      "message.start" -> t.copy(
-        running = true,
-        executionGeneration = generation,
-        items = t.items.map { if (it is TranscriptItem.User && it.pending) it.copy(pending = false) else it },
-      )
-      "message.delta" -> {
-        val text = p.string("text") ?: return t
-        val turn = p.string("turn_id") ?: "turn"
-        t.copy(running = true, executionGeneration = generation, items = appendText(finishThinking(t.items, now), "a-$turn", text))
-      }
-      "reasoning.delta" -> {
-        val text = p.string("text") ?: return t
-        t.copy(items = appendThinking(t.items, text, now))
-      }
-      "reasoning.available" -> {
-        val text = p.string("text") ?: return t
-        t.copy(items = t.items + TranscriptItem.Thinking("think-${t.items.size}", text, streaming = false))
-      }
-      "tool.generating" -> {
-        val name = p.string("name") ?: return t
-        t.copy(items = finishThinking(t.items, now) + TranscriptItem.Tool("gen-${t.items.size}", name, "", null, ToolStatus.Generating, null, null))
-      }
-      "tool.start" -> {
-        val id = p.string("tool_call_id") ?: p.string("tool_id") ?: return t
-        val tool = TranscriptItem.Tool(
-          key = "tool-$id",
-          name = p.string("tool_name") ?: p.string("name") ?: "tool",
-          summary = p.string("context").orEmpty(),
-          args = p.obj("args"),
-          status = ToolStatus.Running,
-          output = null,
-          durationSeconds = null,
-        )
-        // Replace the placeholder from tool.generating, if there is one.
-        val gen = t.items.indexOfLast { it is TranscriptItem.Tool && it.status == ToolStatus.Generating }
-        val items = if (gen >= 0) t.items.toMutableList().also { it[gen] = tool } else finishThinking(t.items, now) + tool
-        t.copy(items = items)
-      }
-      "tool.complete" -> {
-        val id = p.string("tool_call_id") ?: p.string("tool_id") ?: return t
-        val failed = p.bool("is_error") == true
-        val output = p.string("result_text") ?: p.string("result") ?: (p["result"] as? JsonObject)?.toString()
-        val update = { tool: TranscriptItem.Tool ->
-          tool.copy(
-            status = if (failed) ToolStatus.Failed else ToolStatus.Succeeded,
-            output = output,
-            durationSeconds = p.double("duration_s"),
-            summary = p.string("summary") ?: tool.summary,
-          )
-        }
-        val index = t.items.indexOfFirst { it.key == "tool-$id" }
-        if (index >= 0) {
-          t.copy(items = t.items.toMutableList().also { it[index] = update(it[index] as TranscriptItem.Tool) })
-        } else {
-          val tool = TranscriptItem.Tool("tool-$id", p.string("tool_name") ?: p.string("name") ?: "tool",
-            p.string("context").orEmpty(), p.obj("args"), ToolStatus.Running, null, null)
-          t.copy(items = t.items + update(tool))
-        }
-      }
-      "approval.request", "clarify.request" -> promptItem(p)?.let { item ->
-        if (t.items.any { it.key == item.key }) t else t.copy(items = finishThinking(t.items, now) + item)
-      } ?: t
-      "approval.settled", "clarify.settled" -> {
-        val id = p.string("prompt_id") ?: return t
-        t.copy(items = t.items.map {
-          when {
-            it is TranscriptItem.Approval && it.promptId == id -> it.copy(open = false)
-            it is TranscriptItem.Question && it.promptId == id -> it.copy(open = false)
-            else -> it
-          }
-        })
-      }
-      "message.complete" -> complete(t, p, now)
-      "session.title" -> t.copy(title = p.string("title") ?: t.title)
-      "error" -> t.copy(items = t.items + TranscriptItem.Notice("err-${t.items.size}", p.string("message") ?: "Error", isError = true))
-      else -> t
-    }
-  }
-
-  private fun complete(t: Transcript, p: JsonObject, now: Long): Transcript {
-    val status = p.string("status")
-    val finalText = p.string("text")
-    val streamingIndex = t.items.indexOfLast { it is TranscriptItem.Assistant && it.streaming }
-    val items = finishThinking(t.items, now).toMutableList()
-    if (streamingIndex >= 0) {
-      val current = items[streamingIndex] as TranscriptItem.Assistant
-      // The final text fills in deltas missed during a reconnect, but only when it
-      // extends what was streamed; across tool calls it may cover several bubbles.
-      items[streamingIndex] = current.copy(
-        text = finalText?.takeIf { it.length > current.text.length && it.startsWith(current.text) } ?: current.text,
-        streaming = false,
-        interrupted = status == "interrupted",
-      )
-    } else if (!finalText.isNullOrEmpty()) {
-      items += TranscriptItem.Assistant("a-final-${items.size}", finalText, streaming = false, interrupted = status == "interrupted")
-    }
-    for (i in items.indices) {
-      val item = items[i]
-      if (item is TranscriptItem.User && item.pending) items[i] = item.copy(pending = false)
-      if (item is TranscriptItem.Tool && (item.status == ToolStatus.Running || item.status == ToolStatus.Generating)) {
-        items[i] = item.copy(status = ToolStatus.Failed)
-      }
-    }
-    if (status == "error") {
-      items += TranscriptItem.Notice("err-${items.size}", p.string("failure_reason") ?: p.string("error") ?: "The run failed", isError = true)
-    } else if (status == "interrupted" && streamingIndex < 0) {
-      items += TranscriptItem.Notice("stop-${items.size}", "Stopped", isError = false)
-    }
-    return t.copy(items = items, running = false)
-  }
-
-  private fun promptItem(p: JsonObject): TranscriptItem? {
-    val id = p.string("prompt_id") ?: return null
-    val generation = p.long("execution_generation") ?: 0
-    return when (p.string("kind")) {
-      "approval" -> TranscriptItem.Approval(
-        key = "prompt-$id", promptId = id, generation = generation,
-        command = p.string("command").orEmpty(), description = p.string("description").orEmpty(),
-        choices = p.strings("choices").ifEmpty { listOf("once", "deny") }, open = true,
-      )
-      "clarify" -> TranscriptItem.Question(
-        key = "prompt-$id", promptId = id, generation = generation,
-        question = p.string("question").orEmpty(), choices = p.strings("choices"),
-        multiSelect = p.bool("multi_select") ?: false, open = true,
-      )
-      else -> null
-    }
-  }
-
-  private fun appendText(items: List<TranscriptItem>, key: String, delta: String): List<TranscriptItem> {
-    val index = items.indexOfLast { it is TranscriptItem.Assistant && (it.key == key || it.key.startsWith("$key~")) }
-    if (index < 0) return items + TranscriptItem.Assistant(key, delta, streaming = true)
-    val current = items[index] as TranscriptItem.Assistant
-    if (index == items.lastIndex) {
-      return items.toMutableList().also { it[index] = current.copy(text = current.text + delta, streaming = true) }
-    }
-    // Something (a tool call, a question) came between segments: start a new bubble so
-    // the reading order matches the run.
-    return items.toMutableList().also { it[index] = current.copy(streaming = false) } +
-      TranscriptItem.Assistant("$key~${items.size}", delta, streaming = true)
-  }
-
-  private fun appendThinking(items: List<TranscriptItem>, delta: String, now: Long): List<TranscriptItem> {
-    val last = items.lastOrNull()
-    if (last is TranscriptItem.Thinking && last.streaming) {
-      return items.dropLast(1) + last.copy(text = last.text + delta)
-    }
-    return items + TranscriptItem.Thinking("think-${items.size}", delta, streaming = true, startedAt = now)
-  }
-
-  private fun finishThinking(items: List<TranscriptItem>, now: Long): List<TranscriptItem> = items.map {
-    if (it is TranscriptItem.Thinking && it.streaming) {
-      it.copy(streaming = false, durationMillis = it.startedAt?.let { start -> (now - start).coerceAtLeast(0) })
-    } else {
-      it
-    }
-  }
-
-  private fun contentText(m: JsonObject): String {
-    m.string("content")?.let { return it }
-    m.string("text")?.let { return it }
-    // Multi-part content: join the text parts.
-    return m.objects("content").mapNotNull { part -> part.string("text") }.joinToString("\n")
-      .ifEmpty { (m["content"] as? JsonPrimitive)?.content.orEmpty() }
-  }
+  /** The suggestion, while it still applies to the newest finished turn. */
+  val liveSuggestion: Suggestion? get() = suggestion?.takeIf { !running && turnComplete && it.turnId == turnId }
 }

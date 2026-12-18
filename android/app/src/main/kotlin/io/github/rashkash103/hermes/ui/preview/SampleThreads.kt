@@ -1,9 +1,26 @@
 package io.github.rashkash103.hermes.ui.preview
 
 import io.github.rashkash103.hermes.core.rpc.GatewayJson
+import io.github.rashkash103.hermes.data.ConnectionTarget
+import io.github.rashkash103.hermes.data.Goal
+import io.github.rashkash103.hermes.data.Heartbeat
+import io.github.rashkash103.hermes.data.MoaReference
+import io.github.rashkash103.hermes.data.ModelSuggestion
+import io.github.rashkash103.hermes.data.NoticeTone
+import io.github.rashkash103.hermes.data.ProcessOutput
+import io.github.rashkash103.hermes.data.Reaction
+import io.github.rashkash103.hermes.data.SessionControl
+import io.github.rashkash103.hermes.data.SideKind
+import io.github.rashkash103.hermes.data.Subagent
+import io.github.rashkash103.hermes.data.Suggestion
+import io.github.rashkash103.hermes.data.Todo
+import io.github.rashkash103.hermes.data.TodoList
+import io.github.rashkash103.hermes.data.ToolLabel
+import io.github.rashkash103.hermes.data.ToolProgress
 import io.github.rashkash103.hermes.data.ToolStatus
 import io.github.rashkash103.hermes.data.Transcript
 import io.github.rashkash103.hermes.data.TranscriptItem
+import io.github.rashkash103.hermes.data.Usage
 import kotlinx.serialization.json.jsonObject
 
 /** Sample threads for previews, UI tests and screenshot tests. */
@@ -63,6 +80,92 @@ object SampleThreads {
       TranscriptItem.Assistant("a2", "Pruning failed: the cache is owned by root.", streaming = false),
       TranscriptItem.ScheduledDelivery("d1", "Morning brief", "Rain from 3pm. Two meetings."),
       TranscriptItem.Notice("n1", "The run failed", isError = true),
+    ),
+  )
+
+  /** Agents at work: a task list, a goal, subagents, a tool with progress and labels. */
+  val agents = Transcript(
+    sessionId = "s3",
+    title = "Release 1.2",
+    running = true,
+    executionGeneration = 4,
+    step = 6,
+    status = "Waiting for the provider",
+    todos = TodoList(
+      listOf(
+        Todo("1", "Bump the version", "completed", null),
+        Todo("2", "Run the test suite", "in_progress", null),
+        Todo("3", "Write release notes", "pending", null),
+      ),
+      revision = 3,
+    ),
+    control = SessionControl(Goal("Ship 1.2 today", "active", 4, 20, emptyList(), null), null, Heartbeat("check CI", "active", 900, 2), "r1"),
+    usage = Usage("opus", 80_000, 9_000, 0, 89_000, 12, 89_000, 200_000, 44, 71, 1.37),
+    processes = mapOf("p1" to ProcessOutput("p1", "> gradle test\nBUILD SUCCESSFUL", open = true)),
+    items = listOf(
+      TranscriptItem.User("u1", "Cut the 1.2 release"),
+      TranscriptItem.Subagents(
+        "sub-d1",
+        listOf(
+          Subagent("a", null, "Check the changelog against merged PRs", 0, 2, "completed", durationSeconds = 8.2, summary = "All 14 PRs listed."),
+          Subagent("b", null, "Run the Android tests", 1, 2, "running", tools = listOf("terminal  ./gradlew test")),
+          Subagent("b1", "b", "Fix the flaky screenshot test", 0, 1, "queued"),
+        ),
+      ),
+      TranscriptItem.Tool(
+        "c1", "github_upload", "Uploading release assets", null, ToolStatus.Running, null, null,
+        progress = ToolProgress(3.0, 5.0, null, "app-release.apk"),
+        labels = listOf(ToolLabel("app", "GitHub · upload asset", "GitHub", "upload asset", null)),
+      ),
+    ),
+  )
+
+  /** Cards Hermes can send: Mixture of Agents, a plugin card, a side answer, a preview, connections, a failure. */
+  val cards = Transcript(
+    sessionId = "s4",
+    title = "Research",
+    items = listOf(
+      TranscriptItem.MixtureOfAgents(
+        "moa-1",
+        listOf(MoaReference("gpt-5", "Use a B-tree."), MoaReference("gemini", "An LSM tree suits writes.")),
+        done = 2, total = 2, aggregator = "opus", aggregating = true,
+      ),
+      TranscriptItem.PluginCard("card-w-1", "wisdom", "1", "**Tip:** you can steer a running turn from the composer.", null, emptyMap()),
+      TranscriptItem.SideResult("side-b1", SideKind.Btw, "b1", "What's the date?", "Friday 18 December."),
+      TranscriptItem.Preview("preview-1", "https://example.com/report", "Report draft"),
+      TranscriptItem.Connection(
+        "conn-o1", "o1", 2, null,
+        listOf(
+          ConnectionTarget("github", "connector", "connect", "pending", null, "Sign in to let Hermes open pull requests.", "https://github.com/login"),
+          ConnectionTarget("linear", "connector", "connect", "connected", null, null, null),
+        ),
+        settled = false, settledBy = null,
+      ),
+      TranscriptItem.TurnFailure(
+        "err-1", "You hit your daily limit.", "usage_limit", retryable = false, resetsAtMillis = null, billingUrl = "https://portal.example/billing",
+        suggestions = listOf(ModelSuggestion("mini", "Mini", "other", "free")),
+      ),
+    ),
+  )
+
+  /** A finished turn with reactions, notes of each tone, a diff and a suggested reply. */
+  val reactions = Transcript(
+    sessionId = "s5",
+    title = "Fix the typo",
+    turnId = "t1",
+    turnComplete = true,
+    suggestion = Suggestion("Open a pull request?", "t1"),
+    items = listOf(
+      TranscriptItem.User("u1", "Fix the typo in the README", rowId = 1, steer = false),
+      TranscriptItem.Tool(
+        "c1", "patch", "README.md", null, ToolStatus.Succeeded, "applied", 0.2,
+        diff = "--- a/README.md\n+++ b/README.md\n@@ -1 +1 @@\n-# Hemres\n+# Hermes",
+      ),
+      TranscriptItem.Notice("n1", "Switched to fake-model-large", isError = false, tone = NoticeTone.Model),
+      TranscriptItem.Notice("n2", "Memory updated", isError = false, tone = NoticeTone.Memory),
+      TranscriptItem.Assistant("a1", "Fixed: **Hemres** → **Hermes**.", streaming = false, rowId = 2, reactions = listOf(Reaction("👍", byAgent = false))),
+      TranscriptItem.User("u2", "thanks!", rowId = 3, reactions = listOf(Reaction("❤️", byAgent = true))),
+      TranscriptItem.Activity("act-t1", listOf("Saved README.md")),
     ),
   )
 

@@ -43,6 +43,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -82,7 +83,7 @@ import java.util.Locale
 @Composable
 fun TranscriptRow(
   item: TranscriptItem,
-  onAnswer: (promptId: String, generation: Long, answer: String) -> Unit,
+  actions: TranscriptActions,
   modifier: Modifier = Modifier,
 ) {
   when (item) {
@@ -90,16 +91,27 @@ fun TranscriptRow(
     is TranscriptItem.Assistant -> AssistantMessage(item, modifier)
     is TranscriptItem.Thinking -> ThinkingBlock(item, modifier)
     is TranscriptItem.Tool -> ToolCard(item, modifier)
-    is TranscriptItem.Question -> QuestionCard(item, onAnswer, modifier)
+    is TranscriptItem.Question -> QuestionCard(item, actions.onAnswer, modifier)
     is TranscriptItem.Approval -> ApprovalCard(item, modifier)
     is TranscriptItem.ScheduledDelivery -> DeliveryCard(item, modifier)
     is TranscriptItem.Notice -> NoticeRow(item, modifier)
+    is TranscriptItem.TurnFailure -> TurnFailureCard(item, actions, modifier)
+    is TranscriptItem.Subagents -> SubagentsCard(item, modifier)
+    is TranscriptItem.MixtureOfAgents -> MixtureCard(item, modifier)
+    is TranscriptItem.PluginCard -> PluginCardView(item, actions.pluginState, modifier)
+    is TranscriptItem.SideResult -> SideResultCard(item, modifier)
+    is TranscriptItem.Preview -> PreviewCard(item, modifier)
+    is TranscriptItem.Connection -> ConnectionCard(item, actions, modifier)
+    is TranscriptItem.Activity -> ActivityCard(item, modifier)
   }
 }
 
 @Composable
 fun UserMessage(item: TranscriptItem.User, modifier: Modifier = Modifier) {
-  Box(modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+  Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+    if (item.steer) {
+      Text("Steered the run", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 2.dp, end = 8.dp))
+    }
     Surface(
       color = MaterialTheme.colorScheme.primaryContainer,
       contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -118,6 +130,7 @@ fun UserMessage(item: TranscriptItem.User, modifier: Modifier = Modifier) {
         )
       }
     }
+    Reactions(item.reactions, alignEnd = true)
   }
 }
 
@@ -136,6 +149,7 @@ fun AssistantMessage(item: TranscriptItem.Assistant, modifier: Modifier = Modifi
         modifier = Modifier.padding(top = 4.dp),
       )
     }
+    Reactions(item.reactions, alignEnd = false)
   }
 }
 
@@ -265,7 +279,7 @@ internal fun formatThinkingDuration(millis: Long): String {
 }
 
 @Composable
-private fun ExpandIcon(expanded: Boolean) {
+internal fun ExpandIcon(expanded: Boolean) {
   val rotation by animateFloatAsState(if (expanded) 180f else 0f, label = "expand")
   Icon(painterResource(R.drawable.ic_expand_more), null, Modifier.size(20.dp).rotate(rotation))
 }
@@ -293,7 +307,7 @@ fun ToolCard(item: TranscriptItem.Tool, modifier: Modifier = Modifier) {
   ) {
     Column(
       Modifier
-        .clickable(enabled = item.output != null, role = Role.Button, onClickLabel = if (expanded) "Hide output" else "Show output") {
+        .clickable(enabled = item.output != null || item.diff != null, role = Role.Button, onClickLabel = if (expanded) "Hide output" else "Show output") {
           expanded = !expanded
         }
         .padding(12.dp)
@@ -353,7 +367,36 @@ fun ToolCard(item: TranscriptItem.Tool, modifier: Modifier = Modifier) {
             )
           }
         }
-        if (item.output != null) ExpandIcon(expanded)
+        if (item.output != null || item.diff != null) ExpandIcon(expanded)
+      }
+      if (item.labels.isNotEmpty() || item.risk != null) {
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+          modifier = Modifier.padding(start = 52.dp, top = 8.dp),
+        ) {
+          item.risk?.let { risk ->
+            ToolChip((if (risk.redacted) "Redacted" else "Risk: ${risk.level}"), colors.errorContainer, colors.onErrorContainer, R.drawable.ic_shield)
+          }
+          item.labels.forEach { label -> ToolChip(listOfNotNull(label.emoji, label.text).joinToString(" "), colors.surfaceContainerHighest, colors.onSurfaceVariant, null) }
+        }
+      }
+      item.progress?.let { progress ->
+        Column(Modifier.padding(start = 52.dp, top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          val fraction = progress.fraction
+          if (fraction != null) {
+            LinearWavyProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth().testTag("tool-progress"))
+          } else {
+            LinearWavyProgressIndicator(Modifier.fillMaxWidth().testTag("tool-progress"))
+          }
+          progress.message?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
+      }
+      item.imagePath?.let {
+        Text("Image saved on the Hermes host: $it", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, modifier = Modifier.padding(start = 52.dp, top = 6.dp))
+      }
+      AnimatedVisibility(expanded && item.diff != null) {
+        DiffView(item.diff.orEmpty(), Modifier.padding(top = 12.dp))
       }
       AnimatedVisibility(expanded && item.output != null) {
         Surface(
@@ -363,7 +406,7 @@ fun ToolCard(item: TranscriptItem.Tool, modifier: Modifier = Modifier) {
         ) {
           SelectionContainer {
             Text(
-              item.output.orEmpty().take(MAX_OUTPUT),
+              item.output.orEmpty().take(MAX_OUTPUT) + if (item.truncated) "\n… (Hermes cut the output short)" else "",
               style = MaterialTheme.typography.bodySmall.merge(CodeStyle),
               modifier = Modifier
                 .heightIn(max = 320.dp)
@@ -371,6 +414,41 @@ fun ToolCard(item: TranscriptItem.Tool, modifier: Modifier = Modifier) {
                 .padding(12.dp),
             )
           }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun ToolChip(text: String, container: Color, content: Color, icon: Int?) {
+  Surface(color = container, contentColor = content, shape = MaterialTheme.shapes.small) {
+    Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+      if (icon != null) Icon(painterResource(icon), null, Modifier.size(14.dp).padding(end = 2.dp))
+      Text(text, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+  }
+}
+
+private val ansi = Regex("\u001B\\[[0-9;]*[A-Za-z]")
+
+/** A unified diff with added and removed lines tinted. Hermes may colour it with ANSI codes; those are dropped. */
+@Composable
+fun DiffView(diff: String, modifier: Modifier = Modifier) {
+  val colors = MaterialTheme.colorScheme
+  val lines = remember(diff) { diff.replace(ansi, "").lines().take(MAX_DIFF_LINES) }
+  Surface(color = colors.surfaceContainerHighest, shape = MaterialTheme.shapes.medium, modifier = modifier.fillMaxWidth().testTag("tool-diff")) {
+    SelectionContainer {
+      Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
+        lines.forEach { line ->
+          val (bg, fg) = when {
+            line.startsWith("+++") || line.startsWith("---") -> Color.Transparent to colors.onSurfaceVariant
+            line.startsWith("+") -> colors.primaryContainer to colors.onPrimaryContainer
+            line.startsWith("-") -> colors.errorContainer to colors.onErrorContainer
+            line.startsWith("@@") -> Color.Transparent to colors.tertiary
+            else -> Color.Transparent to colors.onSurface
+          }
+          Text(line, style = MaterialTheme.typography.bodySmall.merge(CodeStyle), color = fg, softWrap = false, modifier = Modifier.background(bg).padding(horizontal = 12.dp))
         }
       }
     }
@@ -491,28 +569,8 @@ fun DeliveryCard(item: TranscriptItem.ScheduledDelivery, modifier: Modifier = Mo
   }
 }
 
-@Composable
-fun NoticeRow(item: TranscriptItem.Notice, modifier: Modifier = Modifier) {
-  Row(
-    modifier.fillMaxWidth().semantics(mergeDescendants = true) {
-      contentDescription = (if (item.isError) "Error: " else "") + item.text
-    },
-    horizontalArrangement = Arrangement.Center,
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    if (item.isError) {
-      Icon(painterResource(R.drawable.ic_error), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
-    }
-    Text(
-      item.text,
-      style = MaterialTheme.typography.labelLarge,
-      color = if (item.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-      modifier = Modifier.padding(start = 6.dp),
-    )
-  }
-}
-
 private const val MAX_OUTPUT = 20_000
+private const val MAX_DIFF_LINES = 2_000
 
 /** `web_search` → `Web search`. */
 fun humanize(name: String): String =

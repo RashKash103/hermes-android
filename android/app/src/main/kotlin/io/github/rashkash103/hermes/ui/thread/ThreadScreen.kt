@@ -8,6 +8,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -69,6 +72,7 @@ import io.github.rashkash103.hermes.core.rpc.ConnectionState
 import io.github.rashkash103.hermes.data.ModelChoice
 import io.github.rashkash103.hermes.data.Transcript
 import io.github.rashkash103.hermes.data.TranscriptItem
+import io.github.rashkash103.hermes.ui.components.TranscriptActions
 import io.github.rashkash103.hermes.ui.components.TranscriptRow
 
 @Composable
@@ -97,8 +101,22 @@ fun ThreadRoute(
       onCancelConfirm = viewModel::cancelModelConfirm,
       onDismissNotice = viewModel::dismissNotice,
     ),
+    events = ThreadEventActions(
+      onConnection = viewModel::respondConnection,
+      onSwitchModel = viewModel::switchTo,
+      onDismissNotification = viewModel::dismissNotification,
+      onRevealed = viewModel::revealed,
+    ),
   )
 }
+
+/** What the cards and status strip can ask for. */
+data class ThreadEventActions(
+  val onConnection: (opId: String, skip: List<String>, finish: Boolean) -> Unit = { _, _, _ -> },
+  val onSwitchModel: (model: String, provider: String?) -> Unit = { _, _ -> },
+  val onDismissNotification: (String) -> Unit = {},
+  val onRevealed: () -> Unit = {},
+)
 
 /** What the model picker can do. */
 data class ModelActions(
@@ -120,9 +138,24 @@ fun ThreadScreen(
   onUnpair: () -> Unit,
   onBack: (() -> Unit)? = null,
   models: ModelActions = ModelActions(),
+  events: ThreadEventActions = ThreadEventActions(),
   initialSheetOpen: Boolean = false,
+  initialProcessesOpen: Boolean = false,
 ) {
   var sheetOpen by rememberSaveable { mutableStateOf(initialSheetOpen) }
+  var processesOpen by rememberSaveable { mutableStateOf(initialProcessesOpen) }
+  val listState = rememberLazyListState()
+  val transcript = state.transcript
+  // pane.reveal: Hermes asks for a pane; show the phone's closest equivalent once.
+  LaunchedEffect(transcript?.reveal) {
+    when (transcript?.reveal ?: return@LaunchedEffect) {
+      "sessions" -> onBack?.invoke()
+      "terminal" -> processesOpen = true
+      "chat" -> if (listState.layoutInfo.totalItemsCount > 0) listState.animateScrollToItem(listState.layoutInfo.totalItemsCount - 1)
+    }
+    events.onRevealed()
+  }
+  if (processesOpen && transcript != null) ProcessesSheet(transcript.processes.values, onDismiss = { processesOpen = false })
   val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
   val snackbar = remember { SnackbarHostState() }
   LaunchedEffect(state.error) {
@@ -165,6 +198,8 @@ fun ThreadScreen(
         hint = if (state.isMain) "Hermes' reply also goes to your Matrix chat. Your message stays here." else null,
         onSend = onSend,
         onStop = onStop,
+        suggestion = transcript?.liveSuggestion?.text,
+        status = transcript?.takeIf(::hasStatus)?.let { t -> { ThreadStatusStrip(t, onProcesses = { processesOpen = true }) } },
         accessory = if (state.canPickModel && route != null) {
           { ModelPill(route, state.models.busy, onClick = { sheetOpen = true }) }
         } else {
@@ -175,7 +210,7 @@ fun ThreadScreen(
   ) { padding ->
     Column(Modifier.fillMaxSize().padding(padding)) {
       ConnectionBanner(state.connection)
-      val transcript = state.transcript
+      transcript?.let { NotificationBanners(it.notifications, events.onDismissNotification) }
       if (transcript == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
           LoadingIndicator(Modifier.size(64.dp).testTag("thread-loading"))
@@ -183,7 +218,16 @@ fun ThreadScreen(
       } else if (transcript.items.isEmpty() && !transcript.running) {
         EmptyThread()
       } else {
-        TranscriptList(transcript, onAnswer)
+        val actions = TranscriptActions(
+          onAnswer = onAnswer,
+          onConnection = events.onConnection,
+          onSwitchModel = events.onSwitchModel,
+          pluginState = transcript.pluginState,
+        )
+        Box(Modifier.fillMaxSize()) {
+          TranscriptList(transcript, actions, listState)
+          FloatingHearts(transcript.vibes)
+        }
       }
     }
   }
@@ -217,8 +261,9 @@ private fun ThreadTopBar(
           overflow = TextOverflow.Ellipsis,
           style = MaterialTheme.typography.titleLarge,
         )
-        if (state.transcript?.running == true) {
-          Text("Working…", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        val t = state.transcript
+        if (t?.running == true) {
+          Text(workingLabel(t) + "…", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         }
       }
     },
@@ -294,8 +339,7 @@ private fun EmptyThread() {
 }
 
 @Composable
-private fun TranscriptList(transcript: Transcript, onAnswer: (String, Long, String) -> Unit) {
-  val listState = rememberLazyListState()
+private fun TranscriptList(transcript: Transcript, actions: TranscriptActions, listState: LazyListState) {
   val atBottom by remember {
     derivedStateOf {
       val info = listState.layoutInfo
@@ -318,7 +362,7 @@ private fun TranscriptList(transcript: Transcript, onAnswer: (String, Long, Stri
     modifier = Modifier.fillMaxSize().testTag("transcript"),
   ) {
     items(transcript.items, key = { it.key }, contentType = { it::class }) { item ->
-      TranscriptRow(item, onAnswer, Modifier.animateItem())
+      TranscriptRow(item, actions, Modifier.animateItem())
     }
     if (transcript.awaitingReply) {
       item(key = "awaiting") {
@@ -328,7 +372,7 @@ private fun TranscriptList(transcript: Transcript, onAnswer: (String, Long, Stri
           modifier = Modifier.animateItem().testTag("awaiting-reply"),
         ) {
           LoadingIndicator(Modifier.size(32.dp))
-          Text("Working", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+          Text(workingLabel(transcript), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
       }
     }
@@ -342,6 +386,8 @@ fun Composer(
   onSend: (String) -> Unit,
   onStop: () -> Unit,
   hint: String? = null,
+  suggestion: String? = null,
+  status: (@Composable () -> Unit)? = null,
   accessory: (@Composable () -> Unit)? = null,
 ) {
   var text by rememberSaveable { mutableStateOf("") }
@@ -358,8 +404,18 @@ fun Composer(
           modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp).testTag("composer-hint"),
         )
       }
-      if (accessory != null) {
-        Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) { accessory() }
+      if (status != null) {
+        Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) { status() }
+      }
+      if (accessory != null || (suggestion != null && text.isBlank())) {
+        Row(
+          Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp).horizontalScroll(rememberScrollState()),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          accessory?.invoke()
+          if (suggestion != null && text.isBlank()) SuggestionRow(suggestion, onUse = { text = it })
+        }
       }
       Row(
         Modifier

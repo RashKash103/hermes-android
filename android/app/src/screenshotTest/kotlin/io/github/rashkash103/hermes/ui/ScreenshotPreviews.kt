@@ -73,6 +73,21 @@ fun ThreadOffline() = Thread(ThreadUiState(SampleThreads.finished, ConnectionSta
 @PreviewTest
 @PhonePreviews
 @Composable
+fun ThreadAgents() = Thread(ThreadUiState(SampleThreads.agents, ConnectionState.Connected))
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ThreadCards() = Thread(ThreadUiState(SampleThreads.cards, ConnectionState.Connected))
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ThreadReactions() = Thread(ThreadUiState(SampleThreads.reactions, ConnectionState.Connected))
+
+@PreviewTest
+@PhonePreviews
+@Composable
 fun ThreadEmpty() = Thread(ThreadUiState(Transcript("s1"), ConnectionState.Connected))
 
 @PreviewTest

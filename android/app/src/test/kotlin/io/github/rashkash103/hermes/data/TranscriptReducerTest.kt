@@ -35,7 +35,7 @@ class TranscriptReducerTest {
   @Test
   fun snapshotBuildsHistory() {
     assertEquals("Garden", base.title)
-    assertEquals(listOf(User("row-1", "hi"), Assistant("row-2", "hello", streaming = false)), base.items)
+    assertEquals(listOf(User("row-1", "hi", rowId = 1), Assistant("row-2", "hello", streaming = false, rowId = 2)), base.items)
     assertEquals(10, base.lastSequence)
     assertEquals(6, base.executionGeneration)
     assertFalse(base.running)
@@ -58,11 +58,11 @@ class TranscriptReducerTest {
     )
     assertEquals(
       listOf(
-        User("row-1", "list files"),
+        User("row-1", "list files", rowId = 1),
         TranscriptItem.Thinking("row-2-think", "Checking the tree.", streaming = false),
         Tool("tool-call_1", "terminal", "ls -la", obj("""{"command":"ls -la"}"""), ToolStatus.Succeeded, null, null),
         Tool("tool-call_2", "patch", "app.kt", null, ToolStatus.Succeeded, "applied", null),
-        Assistant("row-4", "Two files.", streaming = false),
+        Assistant("row-4", "Two files.", streaming = false, rowId = 4),
       ),
       t.items,
     )
@@ -98,12 +98,12 @@ class TranscriptReducerTest {
       ev("message.delta", """{"text":" you go","turn_id":"t1","segment":0,"offset":4}"""),
     )
     assertFalse((t.items[2] as User).pending)
-    assertEquals(Assistant("a-t1", "Here you go", streaming = true), t.items.last())
+    assertEquals(Assistant("a-t1-0", "Here you go", streaming = true), t.items.last())
     assertTrue(t.running)
     assertEquals(7, t.executionGeneration)
     assertFalse(t.awaitingReply)
     t = t.apply(ev("message.complete", """{"text":"Here you go.","status":"complete","outcome":"completed"}"""))
-    assertEquals(Assistant("a-t1", "Here you go.", streaming = false), t.items.last())
+    assertEquals(Assistant("a-t1-0", "Here you go.", streaming = false), t.items.last())
     assertFalse(t.running)
   }
 
@@ -199,9 +199,7 @@ class TranscriptReducerTest {
       ev("message.complete", """{"text":"","status":"error","failure_reason":"model unavailable"}"""),
     )
     assertEquals(ToolStatus.Failed, (t.items.first { it is Tool } as Tool).status)
-    val notice = t.items.last() as TranscriptItem.Notice
-    assertTrue(notice.isError)
-    assertEquals("model unavailable", notice.text)
+    assertEquals("model unavailable", (t.items.last() as TranscriptItem.TurnFailure).message)
   }
 
   @Test
@@ -268,7 +266,7 @@ class TranscriptReducerTest {
       ev("error", """{"message":"provider down"}""", seq = null),
     )
     assertEquals("Renamed", t.title)
-    assertEquals("provider down", (t.items.last() as TranscriptItem.Notice).text)
+    assertEquals("provider down", (t.items.last() as TranscriptItem.TurnFailure).message)
   }
 
   @Test

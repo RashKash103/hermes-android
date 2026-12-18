@@ -1,5 +1,6 @@
 package io.github.rashkash103.hermes.data
 
+import io.github.rashkash103.hermes.BuildConfig
 import io.github.rashkash103.hermes.core.rpc.ConnectionState
 import io.github.rashkash103.hermes.core.rpc.GatewayConnection
 import io.github.rashkash103.hermes.core.rpc.GatewayEvent
@@ -25,6 +26,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
@@ -89,6 +91,8 @@ class ThreadRepository(
       gateway.events.collect { e ->
         val buffered = synchronized(bufferLock) { buffer?.add(e) != null }
         if (!buffered) _transcript.update { t -> t?.let { TranscriptReducer.apply(it, e) } }
+        // The subscription overflowed (session.replay_gap) or Hermes reclaimed the session: start over.
+        if (_transcript.value?.replayGap == true) scope.launch { resync() }
       }
     }
     scope.launch {
@@ -110,6 +114,21 @@ class ThreadRepository(
     if (gateway.state.value == ConnectionState.Connected) scope.launch { resubscribe() }
   }
 
+  private suspend fun resync() = lock.withLock {
+    val t = _transcript.value ?: return@withLock
+    if (!t.replayGap) return@withLock
+    try {
+      adopt(gateway.call("session.resume", resumeParams(t.sessionId)).jsonObject)
+    } catch (e: RpcException) {
+      _error.value = e.describe()
+    } catch (e: Exception) {
+      // Offline: the next connect resubscribes.
+    }
+  }
+
+  /** The screen opened the pane Hermes asked for (pane.reveal). */
+  fun revealed() = _transcript.update { it?.let(TranscriptReducer::revealed) }
+
   private suspend fun resubscribe() = lock.withLock {
     _error.value = null
     val current = _transcript.value
@@ -118,7 +137,7 @@ class ThreadRepository(
       if (current != null) {
         catchUp(current)
       } else if (wantNew) {
-        val snapshot = gateway.call("session.create", buildJsonObject { put("source", "gui") }).jsonObject
+        val snapshot = gateway.call("session.create", createParams()).jsonObject
         wantNew = false
         adopt(snapshot, created = true)
       } else {
@@ -128,7 +147,7 @@ class ThreadRepository(
         } catch (e: RpcException) {
           if (e.reason != "not_found") throw e
           // The remembered thread was deleted elsewhere: start a fresh one.
-          adopt(gateway.call("session.create", buildJsonObject { put("source", "gui") }).jsonObject, created = true)
+          adopt(gateway.call("session.create", createParams()).jsonObject, created = true)
         }
       }
     } catch (e: RpcException) {
@@ -260,6 +279,38 @@ class ThreadRepository(
   }
 
   /**
+   * Answers a connections card: skip [skip] (target names), then Continue when [finish]. The bridge
+   * lets the phone do only these; Hermes then sends connection.update with the new state.
+   */
+  fun respondConnection(opId: String, skip: List<String>, finish: Boolean) {
+    val t = _transcript.value ?: return
+    scope.launch {
+      runCatching {
+        gateway.call(
+          "connection.respond",
+          buildJsonObject {
+            put("op_id", opId)
+            put("owner", buildJsonObject { put("type", "session"); put("session_id", t.sessionId) })
+            put(
+              "result",
+              buildJsonObject {
+                if (skip.isNotEmpty()) {
+                  put("targets", JsonArray(skip.map { name -> buildJsonObject { put("name", name); put("status", "skipped") } }))
+                }
+                if (finish) put("settled_by", "continue")
+              },
+            )
+          },
+        )
+      }.onFailure { e -> _error.value = (e as? RpcException)?.describe() ?: "Couldn't reach Hermes." }
+    }
+  }
+
+  /** Hides a Hermes notification on this phone. */
+  fun dismissNotification(key: String) =
+    _transcript.update { t -> t?.copy(notifications = t.notifications.filterNot { it.key == key }) }
+
+  /**
    * The models this thread can switch to (model.options). explicit_only hides providers Hermes found
    * on its own, as the desktop picker does. Null when there's no thread or the call fails.
    */
@@ -375,6 +426,22 @@ class ThreadRepository(
   fun clearError() {
     _error.value = null
   }
+}
+
+/**
+ * A new thread: source gui, so it streams reasoning and gets the desktop tools the app maps to the
+ * phone (previews, reactions, panes); the client label says it is this app (gateway/session_client.py).
+ */
+internal fun createParams() = buildJsonObject {
+  put("source", "gui")
+  put(
+    "client",
+    buildJsonObject {
+      put("name", "hermes-android")
+      put("version", BuildConfig.VERSION_NAME)
+      put("kind", "mobile")
+    },
+  )
 }
 
 /** Asks for Hermes' display rows, so tool cards and reasoning come back with the history. */

@@ -1,0 +1,297 @@
+package io.github.rashkash103.hermes.ui.thread
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import io.github.rashkash103.hermes.R
+import io.github.rashkash103.hermes.data.HermesNotification
+import io.github.rashkash103.hermes.data.ProcessOutput
+import io.github.rashkash103.hermes.data.SessionControl
+import io.github.rashkash103.hermes.data.TodoList
+import io.github.rashkash103.hermes.data.Transcript
+import io.github.rashkash103.hermes.data.Usage
+import io.github.rashkash103.hermes.ui.theme.CodeStyle
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
+import kotlin.random.Random
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** What Hermes is doing while a turn runs: the status line, step and provider-wait phrase. */
+internal fun workingLabel(t: Transcript): String = when {
+  t.compacting -> t.status ?: "Compacting the conversation…"
+  t.status != null -> t.status
+  t.step != null && t.step > 1 -> "Working · step ${t.step}"
+  else -> "Working"
+}
+
+/** Whether [ThreadStatusStrip] has anything to show. */
+internal fun hasStatus(t: Transcript): Boolean =
+  t.todos != null || t.control != null || t.processes.isNotEmpty() || t.usage?.contextPercent != null
+
+/**
+ * The strip above the composer: the task list, goal / loop / heartbeat, background processes and
+ * the context meter. Each part shows only when Hermes has something to say.
+ */
+@Composable
+fun ThreadStatusStrip(t: Transcript, onProcesses: () -> Unit, modifier: Modifier = Modifier) {
+  Column(modifier.fillMaxWidth().animateContentSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    t.todos?.let { TodoStrip(it) }
+    val chips = controlChips(t.control) + listOfNotNull(
+      t.processes.values.count { it.open }.takeIf { it > 0 }?.let { n -> Chip(R.drawable.ic_terminal, if (n == 1) "1 process" else "$n processes", onProcesses) },
+      t.processes.takeIf { it.isNotEmpty() && it.values.none { p -> p.open } }?.let { Chip(R.drawable.ic_terminal, "Output", onProcesses) },
+      t.usage?.let(::usageChip),
+    )
+    if (chips.isNotEmpty()) {
+      Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        chips.forEach { c ->
+          AssistChip(
+            onClick = { c.onClick?.invoke() },
+            enabled = true,
+            label = { Text(c.text, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            leadingIcon = { Icon(painterResource(c.icon), null, Modifier.size(18.dp)) },
+            modifier = Modifier.testTag("status-chip"),
+          )
+        }
+      }
+    }
+  }
+}
+
+private data class Chip(val icon: Int, val text: String, val onClick: (() -> Unit)? = null)
+
+private fun controlChips(c: SessionControl?): List<Chip> {
+  c ?: return emptyList()
+  return listOfNotNull(
+    c.goal?.let { g ->
+      val turns = if (g.turnsUsed != null && g.maxTurns != null) " · ${g.turnsUsed}/${g.maxTurns}" else ""
+      Chip(R.drawable.ic_flag, (if (g.status == "active") "" else "${g.status.replaceFirstChar { it.uppercase() }}: ") + g.title + turns)
+    },
+    c.loop?.let { l -> Chip(R.drawable.ic_repeat, "Loop" + (l.intervalSeconds?.let { " every ${interval(it)}" } ?: "") + (if (l.status != "active") " · ${l.status}" else "")) },
+    c.heartbeat?.let { h -> Chip(R.drawable.ic_monitor_heart, "Heartbeat" + (h.intervalSeconds?.let { " every ${interval(it)}" } ?: "") + (if (h.status != "active") " · ${h.status}" else "")) },
+  )
+}
+
+private fun interval(seconds: Long) = when {
+  seconds % 3600 == 0L -> "${seconds / 3600} h"
+  seconds % 60 == 0L -> "${seconds / 60} min"
+  else -> "$seconds s"
+}
+
+private fun usageChip(u: Usage): Chip? {
+  val percent = u.contextPercent ?: return null
+  val cost = u.costUsd?.takeIf { it > 0 }?.let { " · $" + String.format(java.util.Locale.US, "%.2f", it) }.orEmpty()
+  return Chip(R.drawable.ic_data_usage, "Context $percent%$cost")
+}
+
+/** The agent's task list: progress, the active task, and the whole list on tap. */
+@Composable
+fun TodoStrip(todos: TodoList, modifier: Modifier = Modifier) {
+  var open by rememberSaveable { mutableStateOf(false) }
+  Surface(
+    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    shape = MaterialTheme.shapes.large,
+    modifier = modifier.fillMaxWidth().testTag("todo-strip"),
+  ) {
+    Column(
+      Modifier.clickable(role = Role.Button, onClickLabel = if (open) "Hide tasks" else "Show tasks") { open = !open }.padding(12.dp).animateContentSize(),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(painterResource(R.drawable.ic_checklist), null, Modifier.size(18.dp))
+        Text(
+          todos.active?.content ?: "Tasks",
+          style = MaterialTheme.typography.labelLarge,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.weight(1f),
+        )
+        Text("${todos.done}/${todos.items.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+      }
+      LinearWavyProgressIndicator(progress = { todos.done.toFloat() / todos.items.size.coerceAtLeast(1) }, modifier = Modifier.fillMaxWidth())
+      AnimatedVisibility(open) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          todos.items.forEach { todo ->
+            Row(
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              modifier = Modifier.padding(start = if (todo.parent != null) 20.dp else 0.dp),
+            ) {
+              Icon(
+                painterResource(
+                  when (todo.status) {
+                    "completed" -> R.drawable.ic_check_circle
+                    "in_progress" -> R.drawable.ic_pending
+                    "cancelled" -> R.drawable.ic_cancel
+                    else -> R.drawable.ic_radio_button_unchecked
+                  },
+                ),
+                todo.status.replace('_', ' '),
+                Modifier.size(16.dp),
+                tint = if (todo.status == "in_progress") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+              Text(
+                todo.content,
+                style = MaterialTheme.typography.bodySmall,
+                textDecoration = if (todo.status == "completed" || todo.status == "cancelled") TextDecoration.LineThrough else null,
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+/** A reply Hermes suggests for the finished turn. Tapping puts it in the composer. */
+@Composable
+fun SuggestionRow(text: String, onUse: (String) -> Unit, modifier: Modifier = Modifier) {
+  SuggestionChip(
+    onClick = { onUse(text) },
+    label = { Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+    icon = { Icon(painterResource(R.drawable.ic_lightbulb), null, Modifier.size(18.dp)) },
+    modifier = modifier.testTag("suggestion"),
+  )
+}
+
+/** Hermes' notifications: sticky ones stay until cleared or dismissed; timed ones go by themselves. */
+@Composable
+fun NotificationBanners(notifications: List<HermesNotification>, onDismiss: (String) -> Unit, modifier: Modifier = Modifier) {
+  Column(modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) {
+    notifications.forEach { n ->
+      LaunchedEffect(n.key, n.shownAt) {
+        if (!n.sticky) {
+          delay(n.ttlMillis ?: 6_000)
+          onDismiss(n.key)
+        }
+      }
+      val colors = MaterialTheme.colorScheme
+      val (bg, fg, icon) = when (n.level) {
+        "error" -> Triple(colors.errorContainer, colors.onErrorContainer, R.drawable.ic_error)
+        "warn", "warning" -> Triple(colors.tertiaryContainer, colors.onTertiaryContainer, R.drawable.ic_warning)
+        "success" -> Triple(colors.primaryContainer, colors.onPrimaryContainer, R.drawable.ic_check_circle)
+        else -> Triple(colors.secondaryContainer, colors.onSecondaryContainer, R.drawable.ic_notifications)
+      }
+      Surface(color = bg, contentColor = fg, modifier = Modifier.fillMaxWidth().testTag("notification")) {
+        Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+          Icon(painterResource(icon), null, Modifier.size(20.dp))
+          Column(Modifier.weight(1f)) {
+            Text(n.text, style = MaterialTheme.typography.bodyMedium)
+            n.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+          }
+          IconButton(onClick = { onDismiss(n.key) }) { Icon(painterResource(R.drawable.ic_close), "Dismiss") }
+        }
+      }
+    }
+  }
+}
+
+/** Output of the background processes Hermes started, newest last. */
+@Composable
+fun ProcessesSheet(processes: Collection<ProcessOutput>, onDismiss: () -> Unit) {
+  ModalBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.testTag("processes-sheet")) {
+    Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+      Text("Processes", style = MaterialTheme.typography.titleLarge)
+      if (processes.isEmpty()) Text("No output yet.", style = MaterialTheme.typography.bodyMedium)
+      processes.forEach { p ->
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (p.open) LoadingIndicator(Modifier.size(20.dp)) else Icon(painterResource(R.drawable.ic_check_circle), "Finished", Modifier.size(20.dp))
+            Text(p.id, style = MaterialTheme.typography.labelLarge.merge(CodeStyle))
+          }
+          Surface(color = MaterialTheme.colorScheme.surfaceContainerHighest, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
+            SelectionContainer {
+              Text(
+                p.output.takeLast(8_000).ifEmpty { " " },
+                style = MaterialTheme.typography.bodySmall.merge(CodeStyle),
+                modifier = Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState(), reverseScrolling = true).horizontalScroll(rememberScrollState()).padding(12.dp),
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+/** Hearts that float up when the user's thanks gets a reaction ("reaction" events). */
+@Composable
+fun FloatingHearts(vibes: Int, modifier: Modifier = Modifier) {
+  val hearts = remember { mutableStateListOf<Int>() }
+  var seen by remember { mutableIntStateOf(vibes) }
+  LaunchedEffect(vibes) {
+    if (vibes > seen) repeat(5) { hearts += vibes * 10 + it }
+    seen = vibes
+  }
+  Box(modifier.fillMaxSize().semantics { if (hearts.isNotEmpty()) contentDescription = "Hermes sent hearts" }, contentAlignment = Alignment.BottomEnd) {
+    hearts.toList().forEach { id ->
+      key(id) {
+        val rise = remember { Animatable(0f) }
+        val drift = remember { Random(id).nextInt(-40, 40) }
+        LaunchedEffect(Unit) {
+          launch { rise.animateTo(1f, tween(1_600 + (id % 5) * 150)) }.join()
+          hearts.remove(id)
+        }
+        Icon(
+          painterResource(R.drawable.ic_favorite),
+          null,
+          tint = MaterialTheme.colorScheme.error,
+          modifier = Modifier
+            .padding(end = 48.dp, bottom = 120.dp)
+            .offset { IntOffset((drift * density).roundToInt(), (-320 * rise.value * density).roundToInt()) }
+            .graphicsLayer { alpha = 1f - rise.value; scaleX = 0.8f + rise.value; scaleY = 0.8f + rise.value }
+            .size(28.dp),
+        )
+      }
+    }
+  }
+}

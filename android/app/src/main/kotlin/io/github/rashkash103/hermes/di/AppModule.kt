@@ -17,6 +17,7 @@ import io.github.rashkash103.hermes.core.signing.RequestAuthenticator
 import io.github.rashkash103.hermes.core.signing.RequestSigner
 import io.github.rashkash103.hermes.data.ConnectionGateway
 import io.github.rashkash103.hermes.data.Gateway
+import io.github.rashkash103.hermes.data.GlobalEvents
 import io.github.rashkash103.hermes.data.SettingsStore
 import io.github.rashkash103.hermes.data.ThreadListRepository
 import io.github.rashkash103.hermes.data.ThreadRepository
@@ -97,6 +98,10 @@ object AppModule {
   @Provides
   @Singleton
   fun gateway(connection: GatewayConnection): Gateway = ConnectionGateway(connection)
+
+  @Provides
+  @Singleton
+  fun globalEvents(gateway: Gateway, @AppScope scope: CoroutineScope) = GlobalEvents(gateway, scope)
 
   @Provides
   @Singleton
