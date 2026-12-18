@@ -30,7 +30,8 @@ golangci-lint run ./...
 ./gradlew lintFossDebug
 ```
 
-- **Unit tests**: the JSON-RPC engine, the transcript reducer, the thread repository (with a
+- **Unit tests**: sign-in (methods, the OIDC flow against a mock provider, token refresh and
+  sealed storage), the JSON-RPC engine, the transcript reducer, the thread repository (with a
   scripted gateway: buffering during catch-up, replay after reconnect, missing threads), the
   signing scheme against the shared vectors, the bridge client against MockWebServer, and the
   WebSocket connection against a mock gateway (signed upgrade, hello fallback, heartbeat,
@@ -67,3 +68,13 @@ The fake gateway reacts to keywords in the prompt:
 
 Restarting the bridge exercises the app's reconnect and replay; restarting fake-hermes drops its
 sessions, which exercises the missing-thread path.
+
+### With a sign-in
+
+Run the bridge with `HERMES_BRIDGE_AUTH=basic` and `HERMES_BRIDGE_HTPASSWD_FILE` pointing at a
+`user:bcrypt-hash` line, and add `&auth=basic` to the pairing link (`hermes-android-bridge pair`
+prints the full link with it). The app asks for the username and password before pairing; a wrong
+one shows "The bridge didn't accept that sign-in". Changing the password and restarting the bridge
+sends the paired app to "Sign in again". OIDC is covered by unit tests against a mock provider
+(`OidcClientTest`, `SignInManagerTest`, and `userauth` on the bridge); on a device it needs a real
+provider with the redirect URI `io.github.rashkash103.hermes:/oauth2redirect`.

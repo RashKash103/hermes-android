@@ -238,6 +238,7 @@ func pair(ctx context.Context, cfg *config.Config, out io.Writer) error {
 		if method.Type != "none" {
 			fmt.Fprintf(out, "Sign-in: %s %s\n", method.Type, method.Issuer)
 		}
+		fmt.Fprintf(out, "Link:   %s\n", uri)
 		return nil
 	})
 }

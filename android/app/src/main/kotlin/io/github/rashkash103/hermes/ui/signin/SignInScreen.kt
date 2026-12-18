@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -45,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -106,7 +108,7 @@ fun ReSignInRoute(onUnpair: () -> Unit, viewModel: SignInViewModel = hiltViewMod
   SignInRoute(
     method = method,
     title = "Sign in again",
-    subtitle = "Your sign-in to the bridge has expired. Sign in to pick up where you left off.",
+    subtitle = "The bridge no longer accepts your sign-in. Sign in again to pick up where you left off.",
     secondaryLabel = "Unpair",
     onSecondary = onUnpair,
     onSignedIn = { null },
@@ -185,6 +187,7 @@ private fun TokenForm(busy: Boolean, onToken: (String) -> Unit) {
       singleLine = true,
       visualTransformation = PasswordVisualTransformation(),
       keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+      keyboardActions = KeyboardActions(onDone = { if (!busy) onToken(token) }),
       modifier = Modifier.fillMaxWidth().testTag("signin-token"),
     )
     SubmitButton(busy) { onToken(token) }
@@ -213,6 +216,7 @@ private fun PasswordForm(busy: Boolean, onPassword: (String, String) -> Unit) {
       singleLine = true,
       visualTransformation = PasswordVisualTransformation(),
       keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+      keyboardActions = KeyboardActions(onDone = { if (!busy) onPassword(user, password) }),
       modifier = Modifier.fillMaxWidth().testTag("signin-password"),
     )
     SubmitButton(busy) { onPassword(user, password) }
@@ -225,10 +229,17 @@ private fun ColumnScopeEnd(content: @Composable () -> Unit) =
 
 @Composable
 private fun SubmitButton(busy: Boolean, onClick: () -> Unit) = ColumnScopeEnd {
+  val focus = LocalFocusManager.current
   if (busy) {
     LoadingIndicator(Modifier.size(40.dp).testTag("signin-busy"))
   } else {
-    Button(onClick = onClick, modifier = Modifier.testTag("signin-submit")) { Text("Sign in") }
+    Button(
+      onClick = {
+        focus.clearFocus()
+        onClick()
+      },
+      modifier = Modifier.testTag("signin-submit"),
+    ) { Text("Sign in") }
   }
 }
 
@@ -362,7 +373,7 @@ private fun SignInScaffold(title: String, subtitle: String, error: String?, cont
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
       ) {
-        content()
+        // Above the form, so the keyboard never hides it.
         error?.let {
           Card(
             colors = CardDefaults.cardColors(
@@ -374,6 +385,7 @@ private fun SignInScaffold(title: String, subtitle: String, error: String?, cont
             Text(it, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
           }
         }
+        content()
       }
     }
   }

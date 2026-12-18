@@ -24,7 +24,7 @@ func TestCLI(t *testing.T) {
 		t.Fatalf("version %q", got)
 	}
 	out := runOK("pair")
-	if !strings.Contains(out, "Code:") || !strings.Contains(out, "█") || !strings.Contains(out, "https://hermes.vpn.example") {
+	if !strings.Contains(out, "Code:") || !strings.Contains(out, "█") || !strings.Contains(out, "https://hermes.vpn.example") || !strings.Contains(out, "Link:   hermesbridge://pair?") {
 		t.Fatalf("pair output:\n%s", out)
 	}
 	if out := runOK("devices"); !strings.HasPrefix(out, "ID") {

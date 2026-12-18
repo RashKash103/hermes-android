@@ -34,8 +34,10 @@ and the small bridge that connects it to the agent's gateway.
 
 - The Hermes gateway never leaves the pod. Only the bridge talks to it, over loopback, with
   single-use tickets from the control socket.
-- The bridge should only be reachable over a VPN or through an ingress that requires client
-  certificates.
+- The bridge is reachable only over a VPN, or through a reverse proxy with a sign-in: OpenID
+  Connect (Authentik, Keycloak, …), a shared token, or a username and password, the same
+  methods the Hermes web app offers. The bridge checks the sign-in too and ties each phone to
+  the user who paired it ([deploy.md](docs/deploy.md#network-and-sign-in)).
 - Each phone holds two P-256 keys in the Android Keystore. Every request is signed with the
   device key; approvals are signed with a second key that needs a fingerprint or face unlock
   for each use. The bridge refuses approvals sent any other way and logs every one.
