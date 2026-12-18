@@ -250,8 +250,11 @@ fun ThreadScreen(
         onStop = onStop,
         suggestion = transcript?.liveSuggestion?.text,
         status = transcript?.takeIf(::hasStatus)?.let { t -> { ThreadStatusStrip(t, onProcesses = { processesOpen = true }) } },
-        accessory = if (state.canPickModel && route != null) {
-          { ModelPill(route, state.models.busy, onClick = { sheetOpen = true }) }
+        accessory = if ((state.canPickModel && route != null) || transcript?.usage?.contextPercent != null) {
+          {
+            if (state.canPickModel && route != null) ModelPill(route, state.models.busy, onClick = { sheetOpen = true })
+            transcript?.usage?.let { ContextMeter(it) }
+          }
         } else {
           null
         },

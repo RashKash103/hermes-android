@@ -28,6 +28,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
@@ -100,15 +101,15 @@ val LocalThinkingStyle = staticCompositionLocalOf { ThinkingStyle() }
 
 /** Whether [ThreadStatusStrip] has anything to show. */
 internal fun hasStatus(t: Transcript): Boolean =
-  visibleTodos(t) != null || t.control != null || t.processes.isNotEmpty() || t.usage?.contextPercent != null
+  visibleTodos(t) != null || t.control != null || t.processes.isNotEmpty()
 
 /** The task list, until the turn that finished it is over: a done list has nothing left to say. */
 internal fun visibleTodos(t: Transcript): TodoList? =
   t.todos?.takeUnless { list -> !t.running && list.items.all { it.status == "completed" || it.status == "cancelled" } }
 
 /**
- * The strip above the composer: the task list, goal / loop / heartbeat, background processes and
- * the context meter. Each part shows only when Hermes has something to say.
+ * The strip above the composer: the task list, goal / loop / heartbeat and background processes.
+ * Each part shows only when Hermes has something to say. The context meter sits by the model chip.
  */
 @Composable
 fun ThreadStatusStrip(t: Transcript, onProcesses: () -> Unit, modifier: Modifier = Modifier) {
@@ -117,7 +118,6 @@ fun ThreadStatusStrip(t: Transcript, onProcesses: () -> Unit, modifier: Modifier
     val chips = controlChips(t.control) + listOfNotNull(
       t.processes.values.count { it.open }.takeIf { it > 0 }?.let { n -> Chip(R.drawable.ic_terminal, if (n == 1) "1 process" else "$n processes", onProcesses) },
       t.processes.takeIf { it.isNotEmpty() && it.values.none { p -> p.open } }?.let { Chip(R.drawable.ic_terminal, "Output", onProcesses) },
-      t.usage?.let(::usageChip),
     )
     if (chips.isNotEmpty()) {
       Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -155,10 +155,33 @@ private fun interval(seconds: Long) = when {
   else -> "$seconds s"
 }
 
-private fun usageChip(u: Usage): Chip? {
-  val percent = u.contextPercent ?: return null
+/** How full the context window is, as a ring and a percentage, plus the cost so far when Hermes knows it. */
+@Composable
+fun ContextMeter(u: Usage, modifier: Modifier = Modifier) {
+  val percent = u.contextPercent ?: return
   val cost = u.costUsd?.takeIf { it > 0 }?.let { " · $" + String.format(java.util.Locale.US, "%.2f", it) }.orEmpty()
-  return Chip(R.drawable.ic_data_usage, "Context $percent%$cost")
+  Surface(
+    shape = MaterialTheme.shapes.extraLarge,
+    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    modifier = modifier.testTag("context-meter").semantics(mergeDescendants = true) {
+      contentDescription = "Context $percent% used$cost"
+    },
+  ) {
+    Row(
+      Modifier.padding(horizontal = 10.dp).height(32.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      CircularProgressIndicator(
+        progress = { percent.coerceIn(0, 100) / 100f },
+        modifier = Modifier.size(16.dp),
+        strokeWidth = 2.5.dp,
+        trackColor = MaterialTheme.colorScheme.outlineVariant,
+      )
+      Text("$percent%$cost", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+    }
+  }
 }
 
 /** The agent's task list: progress, the active task, and the whole list on tap. */

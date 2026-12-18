@@ -2,6 +2,7 @@ package io.github.rashkash103.hermes.ui
 
 import io.github.rashkash103.hermes.ui.threads.MoveToFolderContent
 import io.github.rashkash103.hermes.ui.threads.FolderDialog
+import io.github.rashkash103.hermes.data.Usage
 import io.github.rashkash103.hermes.data.Folder
 import android.content.res.Configuration.UI_MODE_NIGHT_YES
 import androidx.compose.runtime.Composable
@@ -223,7 +224,10 @@ fun ThreadMain() = Thread(ThreadUiState(SampleThreads.finished, ConnectionState.
 @Composable
 fun ThreadThinking() = Thread(ThreadUiState(SampleThreads.thinking, ConnectionState.Connected))
 
-private val withModels = SampleThreads.finished.copy(model = ModelRoute("claude-sonnet-5-5", "anthropic", "high"))
+private val withModels = SampleThreads.finished.copy(
+  model = ModelRoute("claude-sonnet-5-5", "anthropic", "high"),
+  usage = Usage("claude-sonnet-5-5", 52_000, 3_000, 0, 55_000, 4, 55_000, 200_000, 27, null, 0.42),
+)
 
 @PreviewTest
 @PhonePreviews
