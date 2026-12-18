@@ -150,6 +150,17 @@ class GatewayConnection(
     }
   }
 
+  /**
+   * The bridge's `error` code from a refused upgrade. Only a body with a Content-Length is read, and
+   * only that many bytes: on an upgrade OkHttp's body can be the raw connection, and asking for more
+   * than was sent waits until the server closes it, which a keep-alive server or proxy never does.
+   */
+  private fun errorCode(r: Response): String? {
+    val length = r.header("Content-Length")?.toLongOrNull() ?: return null
+    if (length !in 1..MAX_ERROR_BODY) return null
+    return runCatching { GatewayJson.parseToJsonElement(r.peekBody(length).string()).jsonObject.string("error") }.getOrNull()
+  }
+
   private sealed interface Outcome {
     data object Unauthorized : Outcome
     data object SignInRejected : Outcome
@@ -192,9 +203,7 @@ class GatewayConnection(
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
           val code = response?.code
-          val error = response?.let { r ->
-            runCatching { GatewayJson.parseToJsonElement(r.peekBody(4096).string()).jsonObject.string("error") }.getOrNull()
-          }
+          val error = response?.let(::errorCode)
           val outcome = when {
             code != null && isSignInRejection(code, error) -> Outcome.SignInRejected
             code == 401 -> Outcome.Unauthorized
@@ -259,6 +268,7 @@ class GatewayConnection(
 
   companion object {
     const val SUBPROTOCOL = "hermes-gateway-v1"
+    private const val MAX_ERROR_BODY = 4096L
 
     fun backoff(attempt: Int): Duration =
       (500.milliseconds * (1 shl (attempt - 1).coerceIn(0, 6))).coerceAtMost(30.seconds)
