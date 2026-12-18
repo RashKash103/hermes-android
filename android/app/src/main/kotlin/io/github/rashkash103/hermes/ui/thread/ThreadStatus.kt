@@ -1,5 +1,12 @@
 package io.github.rashkash103.hermes.ui.thread
 
+import android.os.SystemClock
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
@@ -62,6 +69,7 @@ import io.github.rashkash103.hermes.data.TodoList
 import io.github.rashkash103.hermes.data.ThinkingPhrase
 import io.github.rashkash103.hermes.data.ThinkingStyle
 import io.github.rashkash103.hermes.data.Transcript
+import io.github.rashkash103.hermes.data.TranscriptItem
 import io.github.rashkash103.hermes.data.Usage
 import io.github.rashkash103.hermes.ui.theme.CodeStyle
 import androidx.compose.ui.unit.IntOffset
@@ -72,12 +80,20 @@ import kotlinx.coroutines.launch
 
 /** What Hermes is doing while a turn runs: the status line, step and provider-wait phrase. */
 internal fun workingLabel(t: Transcript, style: ThinkingStyle = ThinkingStyle()): String = when {
+  waitingOnYou(t) != null -> waitingOnYou(t)!!
   t.compacting -> t.status ?: "Compacting the conversation"
   t.status != null -> t.status
   style.words && t.thinking != null -> ThinkingPhrase.parse(t.thinking)?.label(style.faces) ?: "Working"
   t.step != null && t.step > 1 -> "Working · step ${t.step}"
   else -> "Working"
 }.trimEnd('.', '…', ' ')
+
+/** What Hermes is waiting for from the person, if the turn is paused on them. */
+internal fun waitingOnYou(t: Transcript): String? = when (val prompt = t.openPrompt) {
+  is TranscriptItem.Approval -> "Waiting for your approval"
+  is TranscriptItem.Question -> "Waiting for your answer"
+  else -> if (prompt == null && t.items.any { it is TranscriptItem.Connection && !it.settled }) "Waiting for you to sign in" else null
+}
 
 /** The phone's [ThinkingStyle], provided at the root from the settings. */
 val LocalThinkingStyle = staticCompositionLocalOf { ThinkingStyle() }
@@ -311,4 +327,63 @@ fun FloatingHearts(vibes: Int, modifier: Modifier = Modifier) {
       }
     }
   }
+}
+
+/**
+ * The line at the end of the chat while Hermes works, as in Claude Code: a loading shape, Hermes'
+ * thinking words ("Forging…") swapping in as each model call starts, and the time the turn has run.
+ */
+@Composable
+internal fun WorkingRow(t: Transcript, modifier: Modifier = Modifier) {
+  val label = workingLabel(t, LocalThinkingStyle.current) + "…"
+  var seconds by remember(t.turnId) { mutableIntStateOf(0) }
+  LaunchedEffect(t.turnId) {
+    val start = SystemClock.elapsedRealtime()
+    while (true) {
+      delay(1_000)
+      seconds = ((SystemClock.elapsedRealtime() - start) / 1_000).toInt()
+    }
+  }
+  Row(
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    modifier = modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+  ) {
+    val waiting = waitingOnYou(t) != null
+    if (waiting) {
+      // Hermes is paused on the person: nothing is spinning.
+      Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+        Icon(painterResource(R.drawable.ic_pending), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+      }
+    } else {
+      LoadingIndicator(Modifier.size(32.dp))
+    }
+    val motion = MaterialTheme.motionScheme
+    AnimatedContent(
+      targetState = label,
+      transitionSpec = {
+        (slideInVertically(motion.defaultSpatialSpec()) { it / 2 } + fadeIn(motion.defaultEffectsSpec()))
+          .togetherWith(slideOutVertically(motion.fastSpatialSpec()) { -it / 2 } + fadeOut(motion.fastEffectsSpec()))
+      },
+      label = "thinking words",
+    ) { text ->
+      Text(
+        text,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        style = MaterialTheme.typography.labelLarge,
+        color = if (waiting) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+      )
+    }
+    if (!waiting) elapsedLabel(seconds)?.let {
+      Text("· $it", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+  }
+}
+
+/** "12s", "1m 05s"; nothing for the first few seconds, when a count only flickers. */
+internal fun elapsedLabel(seconds: Int): String? = when {
+  seconds < 3 -> null
+  seconds < 60 -> "${seconds}s"
+  else -> "${seconds / 60}m ${(seconds % 60).toString().padStart(2, '0')}s"
 }

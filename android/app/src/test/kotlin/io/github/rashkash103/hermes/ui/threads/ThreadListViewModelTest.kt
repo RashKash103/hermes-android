@@ -52,4 +52,5 @@ class ThreadListViewModelTest {
     assertEquals(before + 1, gw.calls.count { it.first == "session.list" })
     assertEquals(listOf("b", "a"), vm.state.value.threads.map { it.id })
   }
+
 }

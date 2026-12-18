@@ -58,4 +58,11 @@ class ThreadStatusTest {
     assertNull(ThinkingPhrase.parse(""))
     assertNull(ThinkingPhrase.parse("..."))
   }
+
+  @Test
+  fun elapsedTimeAppearsAfterAFewSeconds() {
+    assertNull(elapsedLabel(2))
+    assertEquals("12s", elapsedLabel(12))
+    assertEquals("1m 05s", elapsedLabel(65))
+  }
 }

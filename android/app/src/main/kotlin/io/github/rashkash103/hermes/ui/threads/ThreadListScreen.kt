@@ -70,7 +70,9 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.rashkash103.hermes.R
 import io.github.rashkash103.hermes.ui.components.HermesBanners
+import io.github.rashkash103.hermes.data.ThinkingPhrase
 import io.github.rashkash103.hermes.data.ThreadSummary
+import io.github.rashkash103.hermes.ui.thread.LocalThinkingStyle
 import io.github.rashkash103.hermes.ui.thread.ConnectionBanner
 import java.time.Instant
 import java.time.ZoneId
@@ -187,7 +189,7 @@ fun ThreadListScreen(
           val main = state.main
           if (main != null && !state.searching) {
             item(key = "main") {
-              MainCard(main, now, onClick = { onOpen(main, true) }, modifier = Modifier.padding(bottom = 16.dp).animateItem())
+              MainCard(main, now, state.global.thinking[main.id], onClick = { onOpen(main, true) }, modifier = Modifier.padding(bottom = 16.dp).animateItem())
             }
           }
           when {
@@ -213,6 +215,7 @@ fun ThreadListScreen(
                 ThreadRow(
                   thread = thread,
                   now = now,
+                  thinking = state.global.thinking[thread.id],
                   shape = segmentShape(index, state.threads.size),
                   onClick = { onOpen(thread, false) },
                   modifier = Modifier.animateItem(),
@@ -278,7 +281,7 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit, modifier
 
 /** The Matrix DM, pinned above the other threads. */
 @Composable
-private fun MainCard(main: ThreadSummary, now: Instant, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun MainCard(main: ThreadSummary, now: Instant, thinking: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
   val colors = MaterialTheme.colorScheme
   Surface(
     color = colors.primaryContainer,
@@ -312,14 +315,14 @@ private fun MainCard(main: ThreadSummary, now: Instant, onClick: () -> Unit, mod
           Spacer(Modifier.height(8.dp))
           Text(snippet, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        if (main.running) WorkingLabel(Modifier.padding(top = 8.dp))
+        if (main.running) WorkingLabel(thinking, Modifier.padding(top = 8.dp))
       }
     }
   }
 }
 
 @Composable
-private fun ThreadRow(thread: ThreadSummary, now: Instant, shape: Shape, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun ThreadRow(thread: ThreadSummary, now: Instant, thinking: String?, shape: Shape, onClick: () -> Unit, modifier: Modifier = Modifier) {
   val colors = MaterialTheme.colorScheme
   Surface(
     shape = shape,
@@ -333,7 +336,7 @@ private fun ThreadRow(thread: ThreadSummary, now: Instant, shape: Shape, onClick
       supportingContent = {
         val snippet = thread.lastReply.ifBlank { if (thread.title.isNullOrBlank()) "" else thread.preview }
         if (thread.running) {
-          WorkingLabel()
+          WorkingLabel(thinking)
         } else if (snippet.isNotBlank()) {
           Text(snippet, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
@@ -359,10 +362,12 @@ private fun Badge(thread: ThreadSummary) {
 }
 
 @Composable
-private fun WorkingLabel(modifier: Modifier = Modifier) {
+private fun WorkingLabel(thinking: String?, modifier: Modifier = Modifier) {
+  val style = LocalThinkingStyle.current
+  val label = thinking?.takeIf { style.words }?.let { ThinkingPhrase.parse(it)?.label(style.faces) }?.trimEnd('.', '…', ' ') ?: "Working"
   Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
     LoadingIndicator(Modifier.size(20.dp))
-    Text("Working…", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+    Text("$label…", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
   }
 }
 

@@ -78,4 +78,22 @@ class HermesColorsTest {
     withTimeout(5_000) { while (next.state.value.skin == null) kotlinx.coroutines.delay(10) }
     assertEquals("#aa3322", next.state.value.skin?.accent(dark = false))
   }
+
+  @Test
+  fun globalEventsKeepsEachRunningThreadsThinkingPhrase() = runBlocking {
+    val gw = ThreadRepositoryTest.FakeGateway()
+    val global = GlobalEvents(gw, scope, settings)
+    withTimeout(5_000) { while (gw.events.subscriptionCount.value == 0) kotlinx.coroutines.delay(10) }
+    fun ev(type: String, sid: String, json: String = "{}") =
+      GatewayEvent(type, sid, GatewayJson.parseToJsonElement(json).jsonObject, 1, null, null)
+
+    gw.events.emit(ev("thinking.delta", "a", """{"text":"(⚔) forging..."}"""))
+    gw.events.emit(ev("thinking.delta", "b", """{"text":"(◔_◔) musing..."}"""))
+    withTimeout(5_000) { while (global.state.value.thinking.size < 2) kotlinx.coroutines.delay(10) }
+    assertEquals("(⚔) forging...", global.state.value.thinking["a"])
+
+    gw.events.emit(ev("thinking.delta", "a", """{"text":""}"""))
+    gw.events.emit(ev("message.complete", "b"))
+    withTimeout(5_000) { while (global.state.value.thinking.isNotEmpty()) kotlinx.coroutines.delay(10) }
+  }
 }

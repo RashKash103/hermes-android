@@ -261,14 +261,6 @@ private fun ThreadTopBar(
           overflow = TextOverflow.Ellipsis,
           style = MaterialTheme.typography.titleLarge,
         )
-        val t = state.transcript
-        if (t?.running == true) {
-          Text(
-            workingLabel(t, LocalThinkingStyle.current) + "…",
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-        }
       }
     },
     actions = {
@@ -352,7 +344,7 @@ private fun TranscriptList(transcript: Transcript, actions: TranscriptActions, l
     }
   }
   val lastItem = transcript.items.lastOrNull()
-  val followKey = Triple(transcript.items.size, (lastItem as? TranscriptItem.Assistant)?.text?.length, transcript.awaitingReply)
+  val followKey = Triple(transcript.items.size, (lastItem as? TranscriptItem.Assistant)?.text?.length, transcript.running)
   // Follow the stream while the reader is at the bottom; leave them alone if they scrolled up.
   LaunchedEffect(followKey) {
     val count = listState.layoutInfo.totalItemsCount
@@ -368,16 +360,9 @@ private fun TranscriptList(transcript: Transcript, actions: TranscriptActions, l
     items(transcript.items, key = { it.key }, contentType = { it::class }) { item ->
       TranscriptRow(item, actions, Modifier.animateItem())
     }
-    if (transcript.awaitingReply) {
-      item(key = "awaiting") {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          modifier = Modifier.animateItem().testTag("awaiting-reply"),
-        ) {
-          LoadingIndicator(Modifier.size(32.dp))
-          Text(workingLabel(transcript, LocalThinkingStyle.current) + "…", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+    if (transcript.running) {
+      item(key = "working") {
+        WorkingRow(transcript, Modifier.animateItem().testTag("awaiting-reply"))
       }
     }
   }

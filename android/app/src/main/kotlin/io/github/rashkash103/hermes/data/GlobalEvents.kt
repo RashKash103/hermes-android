@@ -59,6 +59,8 @@ data class HermesDisplay(val running: Boolean, val heldByHuman: Boolean)
 /** App-wide state from Hermes' broadcasts (events with no session). See [EventCatalog]. */
 data class GlobalState(
   val skin: HermesSkin? = null,
+  /** Hermes' last thinking phrase per running session this phone hears from, for the thread list. */
+  val thinking: Map<String, String> = emptyMap(),
   val setupError: String? = null,
   /** A browser check Nous Portal wants before the free tier works: the URL to open. */
   val challengeUrl: String? = null,
@@ -83,7 +85,11 @@ class GlobalEvents(private val gateway: Gateway, scope: CoroutineScope, private 
     }
     scope.launch {
       gateway.events.collect { e ->
-        if (!e.sessionId.isNullOrEmpty()) return@collect
+        val sid = e.sessionId
+        if (!sid.isNullOrEmpty()) {
+          if (e.type in THINKING_SIGNALS) _state.update { thinking(it, sid, e) }
+          return@collect
+        }
         val before = _state.value.skin
         _state.update { reduce(it, e) }
         _state.value.skin?.takeIf { it != before }?.let { settings?.cacheSkin(it) }
@@ -96,6 +102,14 @@ class GlobalEvents(private val gateway: Gateway, scope: CoroutineScope, private 
   fun dismissSetupError() = _state.update { it.copy(setupError = null) }
 
   companion object {
+    /** The phrase comes with thinking.delta and goes when the turn does. */
+    val THINKING_SIGNALS = setOf("thinking.delta", "message.start", "message.complete")
+
+    fun thinking(s: GlobalState, sessionId: String, e: GatewayEvent): GlobalState {
+      val text = e.payload.string("text")?.takeIf { e.type == "thinking.delta" && it.isNotBlank() }
+      return s.copy(thinking = if (text != null) s.thinking + (sessionId to text) else s.thinking - sessionId)
+    }
+
     fun reduce(s: GlobalState, e: GatewayEvent): GlobalState {
       val p = e.payload
       if (e.type.startsWith("plugin.") && e.type.count { it == '.' } >= 2 && e.type != "plugin.card") {

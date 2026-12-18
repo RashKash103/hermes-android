@@ -245,8 +245,9 @@ class GatewayConnection(
         ws.close(1002, "handshake failed")
         return Outcome.Failed("handshake failed")
       }
-      _state.value = ConnectionState.Connected
+      // Count first: whoever sees Connected must also see this socket counted.
       _connectedCount.value++
+      _state.value = ConnectionState.Connected
       val pinger = scope.launch {
         while (isActive) {
           delay(heartbeat)
