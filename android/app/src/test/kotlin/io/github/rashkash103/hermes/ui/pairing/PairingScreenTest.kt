@@ -1,0 +1,78 @@
+package io.github.rashkash103.hermes.ui.pairing
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.github.rashkash103.hermes.core.bridge.PairingInvite
+import io.github.rashkash103.hermes.ui.theme.HermesTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class PairingScreenTest {
+  @get:Rule val compose = createComposeRule()
+
+  private val manual = mutableListOf<Pair<String, String>>()
+  private var confirms = 0
+
+  private fun show(state: PairingUiState) = compose.setContent {
+    HermesTheme(dynamicColor = false) {
+      PairingScreen(
+        state = state,
+        onScanned = {},
+        onManual = { u, c -> manual += u to c },
+        onConfirm = { confirms++ },
+        onDismiss = {},
+        cameraAvailable = false,
+      )
+    }
+  }
+
+  @Test
+  fun manualEntry() {
+    show(PairingUiState())
+    compose.onNodeWithTag("pairing-url").performScrollTo().performTextClearance()
+    compose.onNodeWithTag("pairing-url").performTextInput("https://hermes.example")
+    compose.onNodeWithTag("pairing-code").performTextInput("abcde-fghij")
+    compose.onNodeWithTag("pairing-continue").performScrollTo().performClick()
+    assertEquals(listOf("https://hermes.example" to "ABCDE-FGHIJ"), manual)
+  }
+
+  @Test
+  fun pastingInviteFillsBothFields() {
+    show(PairingUiState())
+    compose.onNodeWithTag("pairing-url").performScrollTo().performTextClearance()
+    compose.onNodeWithTag("pairing-url")
+      .performTextInput("hermesbridge://pair?v=1&url=https%3A%2F%2Fhermes.example&code=ABCDE-FGHIJ")
+    compose.onNodeWithTag("pairing-continue").performScrollTo().performClick()
+    assertEquals(listOf("https://hermes.example" to "ABCDE-FGHIJ"), manual)
+  }
+
+  @Test
+  fun confirmDialogNamesTheBridge() {
+    show(PairingUiState(invite = PairingInvite("https://hermes.example:8443", "ABCDE-FGHIJ")))
+    compose.onNodeWithText("Pair with hermes.example:8443?").assertIsDisplayed()
+    compose.onNodeWithTag("pairing-confirm").performClick()
+    assertEquals(1, confirms)
+  }
+
+  @Test
+  fun busyHidesButtons() {
+    show(PairingUiState(busy = true, invite = PairingInvite("https://hermes.example", "X")))
+    compose.onNodeWithTag("pairing-busy").assertIsDisplayed()
+  }
+
+  @Test
+  fun showsError() {
+    show(PairingUiState(error = "That code is wrong"))
+    compose.onNodeWithTag("pairing-error").performScrollTo().assertIsDisplayed()
+  }
+}

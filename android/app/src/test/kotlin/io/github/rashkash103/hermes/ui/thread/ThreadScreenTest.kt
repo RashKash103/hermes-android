@@ -1,0 +1,129 @@
+package io.github.rashkash103.hermes.ui.thread
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.github.rashkash103.hermes.core.rpc.ConnectionState
+import io.github.rashkash103.hermes.data.Transcript
+import io.github.rashkash103.hermes.ui.Fixtures
+import io.github.rashkash103.hermes.ui.theme.HermesTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class ThreadScreenTest {
+  @get:Rule val compose = createComposeRule()
+
+  private val sent = mutableListOf<String>()
+  private val answers = mutableListOf<String>()
+  private var stops = 0
+  private var newThreads = 0
+
+  private fun show(state: ThreadUiState) = compose.setContent {
+    HermesTheme(dynamicColor = false) {
+      ThreadScreen(
+        state = state,
+        onSend = { sent += it },
+        onStop = { stops++ },
+        onAnswer = { id, _, a -> answers += "$id=$a" },
+        onNewThread = { newThreads++ },
+        onDismissError = {},
+        onUnpair = {},
+      )
+    }
+  }
+
+  private fun scrollTo(tag: String) {
+    compose.onNodeWithTag("transcript").performScrollToNode(hasTestTag(tag))
+  }
+
+  @Test
+  fun showsTranscript() {
+    show(ThreadUiState(Fixtures.finished, ConnectionState.Connected))
+    compose.onNodeWithText("Clean up the build cache").assertIsDisplayed()
+    compose.onNodeWithText("Free some disk space on the build box").assertIsDisplayed()
+    compose.onNodeWithText("du -sh /var/cache/build").assertIsDisplayed()
+  }
+
+  @Test
+  fun sendsMessage() {
+    show(ThreadUiState(Fixtures.finished, ConnectionState.Connected))
+    compose.onNodeWithTag("composer-send").assertIsNotEnabled()
+    compose.onNodeWithTag("composer-input").performTextInput("Try again with sudo")
+    compose.onNodeWithTag("composer-send").assertIsEnabled().performClick()
+    assertEquals(listOf("Try again with sudo"), sent)
+  }
+
+  @Test
+  fun stopWhileRunning() {
+    show(ThreadUiState(Fixtures.running, ConnectionState.Connected))
+    compose.onNodeWithTag("composer-stop").performClick()
+    assertEquals(1, stops)
+  }
+
+  @Test
+  fun typingWhileRunningOffersSend() {
+    show(ThreadUiState(Fixtures.running, ConnectionState.Connected))
+    compose.onNodeWithTag("composer-input").performTextInput("also check /tmp")
+    compose.onNodeWithTag("composer-send").assertIsDisplayed()
+  }
+
+  @Test
+  fun cannotSendWhileOffline() {
+    show(ThreadUiState(Fixtures.finished, ConnectionState.Waiting(kotlin.time.Duration.ZERO, "x")))
+    compose.onNodeWithTag("connection-banner").assertIsDisplayed()
+    compose.onNodeWithTag("composer-input").performTextInput("hello")
+    compose.onNodeWithTag("composer-send").assertIsNotEnabled()
+  }
+
+  @Test
+  fun answersQuestionWithChoice() {
+    show(ThreadUiState(Fixtures.question, ConnectionState.Connected))
+    scrollTo("question-card")
+    compose.onNodeWithText("Also clear the Docker image cache?").assertIsDisplayed()
+    compose.onNodeWithText("Yes").performClick()
+    assertEquals(listOf("q1=Yes"), answers)
+  }
+
+  @Test
+  fun answersQuestionWithText() {
+    show(ThreadUiState(Fixtures.question, ConnectionState.Connected))
+    scrollTo("question-card")
+    compose.onNodeWithTag("question-answer").performTextInput("Only dangling images")
+    compose.onNodeWithText("Answer").performClick()
+    assertEquals(listOf("q1=Only dangling images"), answers)
+  }
+
+  @Test
+  fun approvalShowsExactCommand() {
+    show(ThreadUiState(Fixtures.approval, ConnectionState.Connected))
+    scrollTo("approval-card")
+    compose.onNodeWithTag("approval-card").assertIsDisplayed()
+    compose.onNodeWithText("rm -rf /var/cache/build/*").assertIsDisplayed()
+  }
+
+  @Test
+  fun loadingAndEmptyStates() {
+    show(ThreadUiState(null, ConnectionState.Connecting(1)))
+    compose.onNodeWithTag("thread-loading").assertIsDisplayed()
+  }
+
+  @Test
+  fun emptyThreadPrompt() {
+    show(ThreadUiState(Transcript("s1"), ConnectionState.Connected))
+    compose.onNodeWithText("What should Hermes do?").assertIsDisplayed()
+    compose.onNodeWithTag("new-thread").performClick()
+    assertTrue(newThreads == 1)
+  }
+}
