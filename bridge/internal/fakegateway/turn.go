@@ -207,6 +207,9 @@ func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen in
 	if strings.Contains(text, "/slow") {
 		delay = 200 * time.Millisecond
 	}
+	s.mu.Lock()
+	userRow := sess.nextRow // submit stored the user's row just before this turn
+	s.mu.Unlock()
 	s.publish(sess, "message.start", map[string]any{"turn_id": turnID})
 	var reply strings.Builder
 	var reasoning string // stored on the next assistant row, as Hermes does
@@ -214,11 +217,18 @@ func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen in
 
 	finish := func() {
 		s.mu.Lock()
+		rows := []int64{userRow}
+		persisted := map[string]any{"complete": status == "complete", "user_row_id": userRow}
 		if status == "complete" || reply.Len() > 0 || reasoning != "" {
 			sess.appendRow(message{Role: "assistant", Content: reply.String(), Reasoning: reasoning})
+			rows = append(rows, sess.nextRow)
+			persisted["final_assistant_row_id"] = sess.nextRow
 		}
+		persisted["row_ids"] = rows
+		// content, admission_id and outcome are the authority's additions to the contract
+		// (gateway/session_authority.py:1217).
 		payload := map[string]any{"text": reply.String(), "content": reply.String(), "admission_id": sess.admission,
-			"outcome": outcome, "status": status}
+			"outcome": outcome, "status": status, "persisted_turn": persisted}
 		if status == "error" {
 			payload["failure_reason"] = "fake failure"
 		}
@@ -329,6 +339,10 @@ func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen in
 		s.mu.Unlock()
 		reasoning = ""
 	}
+	if strings.Contains(text, "/events") && !s.demoEvents(ctx, sess, turnID, userRow, delay) {
+		cancelled()
+		return
+	}
 	if strings.Contains(text, "/fail") {
 		status, outcome = "error", "failed"
 		finish()
@@ -354,4 +368,7 @@ func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen in
 		return
 	}
 	finish()
+	if strings.Contains(text, "/events") {
+		s.publish(sess, "prompt.suggestion", map[string]any{"text": "Publish the release?", "turn_id": turnID})
+	}
 }

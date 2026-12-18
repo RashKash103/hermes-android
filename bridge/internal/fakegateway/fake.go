@@ -63,6 +63,8 @@ type Server struct {
 	sessions map[string]*session
 	order    []string // session ids, creation order
 	conns    map[*conn]struct{}
+	// broadcasts records global events sent, for tests.
+	broadcasts []map[string]any
 	// PeerAllowed simulates the SO_PEERCRED same-user check. Default: allowed.
 	peerAllowed bool
 	// Received records every frame clients sent, for assertions.

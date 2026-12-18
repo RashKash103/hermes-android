@@ -75,6 +75,7 @@ refuses messages that begin with `/`, because a messaging session would run them
 | `/sudo` | Sends a `sudo` server request |
 | `/slow` | Streams a long reply slowly, so Stop can be tried |
 | `/fail` | Ends the turn with an error |
+| `/events` | Sends every event a phone can receive (subagents, todos, cards, previews, reactions, notifications...) with contract-shaped payloads, then suggests a reply |
 
 Restarting the bridge exercises the app's reconnect and replay; restarting fake-hermes drops its
 sessions, which exercises the missing-thread path.
