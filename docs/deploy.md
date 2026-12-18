@@ -91,7 +91,7 @@ The bridge checks the credential itself, and pins each phone to the user who pai
 OIDC check needs only the issuer's public keys, which the bridge fetches from
 `{issuer}/.well-known/openid-configuration`; it holds no client secret.
 
-### Authentik and Traefik forward auth
+### OIDC with Authentik (or any OpenID Connect provider)
 
 1. In Authentik, create an **OAuth2/OpenID provider** for the app:
    - Client type **Public**.
@@ -99,12 +99,9 @@ OIDC check needs only the issuer's public keys, which the bridge fetches from
    - Scopes `openid`, `profile` and `offline_access`, so the app stays signed in.
    - Bind it to an application that only you can use.
    The issuer is `https://<authentik>/application/o/<application slug>/`.
-2. In the **proxy provider** behind the Traefik middleware, add that OAuth2 provider under the
-   trusted/federated OIDC providers, so the outpost accepts the app's bearer token instead of
-   redirecting it to a login page. Keep it from overwriting the request's `Authorization`
-   header (leave "Send HTTP-Basic Authentication" off), so the bridge sees the token too.
-3. Route a hostname to the bridge Service on port 8080 through the forward-auth middleware.
-4. Set on the bridge:
+2. Route a hostname to the bridge Service on port 8080. No auth middleware is needed: the
+   bridge checks the token itself, as the Hermes web app does with `dashboard.oauth`.
+3. Set on the bridge:
 
    ```yaml
    - name: HERMES_BRIDGE_PUBLIC_URL
@@ -117,9 +114,15 @@ OIDC check needs only the issuer's public keys, which the bridge fetches from
      value: <client id from step 1>
    ```
 
-5. NetworkPolicy: allow ingress to port 8080 from Traefik only, and egress to the issuer over
-   HTTPS. If the issuer's hostname resolves inside the cluster, that egress goes to Traefik or
-   the Authentik Service rather than the public internet.
+4. NetworkPolicy: allow ingress to port 8080 from the reverse proxy only, and egress to the
+   issuer over HTTPS. If the issuer's hostname resolves inside the cluster, that egress goes to
+   the proxy or the Authentik Service rather than the public internet.
+
+**Optional: forward auth as well.** If the proxy also runs forward auth (for example an
+Authentik proxy outpost), it must accept the app's bearer token rather than redirect to a
+login page: add the app's OAuth2 provider to the proxy provider's trusted OIDC providers, and
+keep the outpost from replacing the `Authorization` header (leave "Send HTTP-Basic
+Authentication" off). If it only accepts access tokens, set `HERMES_BRIDGE_OIDC_BEARER=access_token`.
 
 The pairing code carries the sign-in method, so the app signs in before its first request
 even when the proxy answers everything else with a login redirect.
