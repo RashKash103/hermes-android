@@ -102,8 +102,17 @@ class GatewayConnectionTest {
   private fun awaitState(predicate: (ConnectionState) -> Boolean) = runBlocking {
     // On timeout, say where it got stuck: CI runners are slower and this has flaked there.
     withTimeoutOrNull(10.seconds) { connection.state.first(predicate) }
-      ?: throw AssertionError("still ${connection.state.value} after 10 s; the server saw ${server.requestCount} request(s)")
+      ?: throw AssertionError(
+        "still ${connection.state.value} after 10 s; the server saw ${server.requestCount} request(s)\n" + threadDump(),
+      )
   }
+
+  /** Stacks of the threads that touch OkHttp or the connection, to see what is blocked. */
+  private fun threadDump(): String = Thread.getAllStackTraces().entries
+    .filter { (_, stack) -> stack.any { it.className.startsWith("okhttp3") || it.className.contains("GatewayConnection") || it.className.startsWith("mockwebserver3") } }
+    .joinToString("\n\n") { (thread, stack) ->
+      "${thread.name} ${thread.state}\n" + stack.take(40).joinToString("\n") { "  at $it" }
+    }
 
   @Test
   fun connectsWithSignedUpgradeAndHello() {
