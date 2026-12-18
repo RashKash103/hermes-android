@@ -12,6 +12,11 @@ import androidx.compose.runtime.setValue
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.rashkash103.hermes.core.auth.SignInManager
 import io.github.rashkash103.hermes.data.GlobalEvents
+import io.github.rashkash103.hermes.data.SettingsStore
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.graphics.Color
+import androidx.core.graphics.toColorInt
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import javax.inject.Inject
 import io.github.rashkash103.hermes.ui.AppViewModel
 import io.github.rashkash103.hermes.ui.HermesAppContent
@@ -26,6 +31,8 @@ class MainActivity : ComponentActivity() {
   /** Created before the first connection so it sees gateway.ready (Hermes' skin) and every broadcast after. */
   @Inject lateinit var globalEvents: GlobalEvents
 
+  @Inject lateinit var settings: SettingsStore
+
   /** A `hermesbridge://pair` link the app was opened with. */
   private var pairingLink by mutableStateOf<String?>(null)
 
@@ -37,7 +44,11 @@ class MainActivity : ComponentActivity() {
       deliverSignInRedirect(intent)
     }
     setContent {
-      HermesTheme {
+      val useHermesColors by settings.useHermesColors.collectAsStateWithLifecycle(initialValue = false)
+      val global by globalEvents.state.collectAsStateWithLifecycle()
+      val dark = isSystemInDarkTheme()
+      val seed = global.skin?.takeIf { useHermesColors }?.accent(dark)?.let { Color(it.toColorInt()) }
+      HermesTheme(darkTheme = dark, seed = seed) {
         HermesAppContent(appViewModel, pairingLink)
       }
     }

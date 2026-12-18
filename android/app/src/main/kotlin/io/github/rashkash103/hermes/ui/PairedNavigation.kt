@@ -7,12 +7,16 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
+import io.github.rashkash103.hermes.ui.settings.SettingsRoute
 import io.github.rashkash103.hermes.ui.thread.ThreadRoute
 import io.github.rashkash103.hermes.ui.threads.ThreadListRoute
 import kotlinx.serialization.Serializable
 
 @Serializable
 data object ThreadsKey : NavKey
+
+@Serializable
+data object SettingsKey : NavKey
 
 /** A thread; [sessionId] null starts a new one. */
 @Serializable
@@ -36,7 +40,11 @@ fun PairedNavigation(onUnpair: () -> Unit) {
           onOpen = { thread, isMain -> backStack.add(ThreadKey(thread.id, isMain)) },
           onNewThread = { backStack.add(ThreadKey(null)) },
           onUnpair = onUnpair,
+          onSettings = { backStack.add(SettingsKey) },
         )
+      }
+      entry<SettingsKey> {
+        SettingsRoute(onBack = { backStack.removeLastOrNull() }, onUnpair = onUnpair)
       }
       entry<ThreadKey> { key ->
         ThreadRoute(

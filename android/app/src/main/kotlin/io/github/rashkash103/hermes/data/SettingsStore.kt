@@ -3,6 +3,7 @@ package io.github.rashkash103.hermes.data
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -47,13 +48,31 @@ class SettingsStore(private val store: DataStore<Preferences>) {
     }
   }
 
+  /** Colour the app from Hermes' skin instead of the wallpaper (Material You). Off by default. */
+  val useHermesColors: Flow<Boolean> = store.data.map { it[USE_HERMES_COLORS] ?: false }
+
+  suspend fun setUseHermesColors(on: Boolean) {
+    store.edit { it[USE_HERMES_COLORS] = on }
+  }
+
+  /** The last skin Hermes sent, so its colours are there before the gateway connects. */
+  val cachedSkin: Flow<HermesSkin?> = store.data.map { p -> p[SKIN]?.let(HermesSkin::decode) }
+
+  suspend fun cacheSkin(skin: HermesSkin) {
+    store.edit { it[SKIN] = skin.encode() }
+  }
+
   suspend fun setLastSession(id: String) {
     store.edit { it[LAST_SESSION] = id }
   }
 
-  /** Forgets the pairing and everything tied to it. */
+  /** Forgets the pairing and everything tied to it. The colour choice belongs to the phone, so it stays. */
   suspend fun clear() {
-    store.edit { it.clear() }
+    store.edit {
+      val colors = it[USE_HERMES_COLORS]
+      it.clear()
+      if (colors != null) it[USE_HERMES_COLORS] = colors
+    }
   }
 
   private companion object {
@@ -62,5 +81,7 @@ class SettingsStore(private val store: DataStore<Preferences>) {
     val LAST_SESSION = stringPreferencesKey("last_session_id")
     val AUTH_METHOD = stringPreferencesKey("auth_method")
     val AUTH_CREDENTIAL = stringPreferencesKey("auth_credential")
+    val USE_HERMES_COLORS = booleanPreferencesKey("use_hermes_colors")
+    val SKIN = stringPreferencesKey("hermes_skin")
   }
 }

@@ -6,6 +6,8 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.rashkash103.hermes.core.rpc.ConnectionState
 import io.github.rashkash103.hermes.core.rpc.RpcException
 import io.github.rashkash103.hermes.data.Gateway
+import io.github.rashkash103.hermes.data.GlobalEvents
+import io.github.rashkash103.hermes.data.GlobalState
 import io.github.rashkash103.hermes.data.ThreadListRepository
 import io.github.rashkash103.hermes.data.ThreadSummary
 import javax.inject.Inject
@@ -30,6 +32,7 @@ data class ThreadListUiState(
   val nextCursor: String? = null,
   val error: String? = null,
   val connection: ConnectionState = ConnectionState.Idle,
+  val global: GlobalState = GlobalState(),
 ) {
   val searching: Boolean get() = query.isNotBlank()
 }
@@ -39,6 +42,7 @@ data class ThreadListUiState(
 class ThreadListViewModel @Inject constructor(
   private val repository: ThreadListRepository,
   private val gateway: Gateway,
+  private val global: GlobalEvents? = null,
 ) : ViewModel() {
   private val _state = MutableStateFlow(ThreadListUiState())
   val state: StateFlow<ThreadListUiState> = _state.asStateFlow()
@@ -47,6 +51,7 @@ class ThreadListViewModel @Inject constructor(
 
   init {
     viewModelScope.launch { gateway.state.collect { c -> _state.update { it.copy(connection = c) } } }
+    global?.let { g -> viewModelScope.launch { g.state.collect { s -> _state.update { it.copy(global = s) } } } }
     // Each new socket: the list may have changed while the app was away.
     viewModelScope.launch { gateway.connectedCount.collect { if (it > 0) load(showRefresh = false) } }
     // Hermes broadcasts sessions.changed and projects.changed when state.db or projects.db moves,
@@ -87,6 +92,10 @@ class ThreadListViewModel @Inject constructor(
       }
     }
   }
+
+  fun dismissSetupError() = global?.dismissSetupError()
+
+  fun dismissChallenge() = global?.dismissChallenge()
 
   fun dismissError() = _state.update { it.copy(error = null) }
 

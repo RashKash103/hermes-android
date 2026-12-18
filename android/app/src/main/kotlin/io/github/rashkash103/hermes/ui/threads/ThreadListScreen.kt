@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.rashkash103.hermes.R
+import io.github.rashkash103.hermes.ui.components.HermesBanners
 import io.github.rashkash103.hermes.data.ThreadSummary
 import io.github.rashkash103.hermes.ui.thread.ConnectionBanner
 import java.time.Instant
@@ -82,6 +83,7 @@ fun ThreadListRoute(
   onOpen: (ThreadSummary, isMain: Boolean) -> Unit,
   onNewThread: () -> Unit,
   onUnpair: () -> Unit,
+  onSettings: () -> Unit = {},
   viewModel: ThreadListViewModel = hiltViewModel(),
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
@@ -97,6 +99,9 @@ fun ThreadListRoute(
     onNewThread = onNewThread,
     onDismissError = viewModel::dismissError,
     onUnpair = onUnpair,
+    onSettings = onSettings,
+    onDismissSetup = viewModel::dismissSetupError,
+    onDismissChallenge = viewModel::dismissChallenge,
   )
 }
 
@@ -111,6 +116,9 @@ fun ThreadListScreen(
   onNewThread: () -> Unit,
   onDismissError: () -> Unit,
   onUnpair: () -> Unit,
+  onSettings: () -> Unit = {},
+  onDismissSetup: () -> Unit = {},
+  onDismissChallenge: () -> Unit = {},
 ) {
   val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
   val listState = rememberLazyListState()
@@ -135,7 +143,7 @@ fun ThreadListScreen(
     topBar = {
       LargeFlexibleTopAppBar(
         title = { Text("Threads") },
-        actions = { OverflowMenu(onUnpair) },
+        actions = { OverflowMenu(onSettings, onUnpair) },
         scrollBehavior = scrollBehavior,
       )
     },
@@ -152,6 +160,7 @@ fun ThreadListScreen(
   ) { padding ->
     Column(Modifier.fillMaxSize().padding(padding)) {
       ConnectionBanner(state.connection)
+      HermesBanners(state.global, onDismissSetup, onDismissChallenge)
       val pullState = rememberPullToRefreshState()
       PullToRefreshBox(
         isRefreshing = state.refreshing,
@@ -219,13 +228,17 @@ fun ThreadListScreen(
 }
 
 @Composable
-private fun OverflowMenu(onUnpair: () -> Unit) {
+private fun OverflowMenu(onSettings: () -> Unit, onUnpair: () -> Unit) {
   var open by remember { mutableStateOf(false) }
   Box {
     IconButton(onClick = { open = true }) {
       Icon(painterResource(R.drawable.ic_more_vert), contentDescription = "More options")
     }
     DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+      DropdownMenuItem(text = { Text("Settings") }, modifier = Modifier.testTag("menu-settings"), onClick = {
+        open = false
+        onSettings()
+      })
       DropdownMenuItem(text = { Text("Unpair this phone") }, onClick = {
         open = false
         onUnpair()

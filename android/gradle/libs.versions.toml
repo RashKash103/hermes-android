@@ -23,6 +23,7 @@ coroutines = "1.11.0"
 serialization = "1.13.0"
 okhttp = "5.5.1"
 markdown = "0.46.0"
+materialKolor = "5.0.1"
 zxing = "3.5.4"
 firebaseMessaging = "26.0.3"
 unifiedPush = "3.3.6"
@@ -32,6 +33,7 @@ turbine = "1.2.1"
 screenshotEngine = "0.0.1-alpha18"
 
 [libraries]
+material-kolor = { module = "com.materialkolor:material-kolor", version.ref = "materialKolor" }
 androidx-browser = { module = "androidx.browser:browser", version.ref = "androidxBrowser" }
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "androidxCore" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidxActivity" }

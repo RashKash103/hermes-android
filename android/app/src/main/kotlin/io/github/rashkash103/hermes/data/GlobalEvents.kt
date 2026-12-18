@@ -4,7 +4,12 @@ import io.github.rashkash103.hermes.core.rpc.GatewayEvent
 import io.github.rashkash103.hermes.core.rpc.bool
 import io.github.rashkash103.hermes.core.rpc.obj
 import io.github.rashkash103.hermes.core.rpc.string
+import io.github.rashkash103.hermes.core.rpc.GatewayJson
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,7 +25,24 @@ data class HermesSkin(val name: String, val colors: Map<String, String>, val lig
     return sets.firstNotNullOfOrNull { set -> ACCENT_KEYS.firstNotNullOfOrNull { set[it] } }?.takeIf { HEX.matches(it) }
   }
 
+  /** Name and the two accents, which is all the theme needs; kept in settings between launches. */
+  fun encode(): String = GatewayJson.encodeToString(
+    JsonObject.serializer(),
+    buildJsonObject {
+      put("name", name)
+      accent(false)?.let { put("light", it) }
+      accent(true)?.let { put("dark", it) }
+    },
+  )
+
   companion object {
+    fun decode(s: String): HermesSkin? = runCatching {
+      val o = GatewayJson.parseToJsonElement(s).jsonObject
+      val light = listOfNotNull(o.string("light")?.let { "primary" to it }).toMap()
+      val dark = listOfNotNull(o.string("dark")?.let { "primary" to it }).toMap()
+      HermesSkin(o.string("name") ?: return null, emptyMap(), light, dark)
+    }.getOrNull()
+
     private val ACCENT_KEYS = listOf("primary", "accent", "brand", "banner_title", "ui_accent")
     private val HEX = Regex("#[0-9a-fA-F]{6}")
 
@@ -51,12 +73,22 @@ data class GlobalState(
   val pluginBroadcasts: Map<String, JsonObject> = emptyMap(),
 )
 
-class GlobalEvents(private val gateway: Gateway, scope: CoroutineScope) {
+class GlobalEvents(private val gateway: Gateway, scope: CoroutineScope, private val settings: SettingsStore? = null) {
   private val _state = MutableStateFlow(GlobalState())
   val state: StateFlow<GlobalState> = _state.asStateFlow()
 
   init {
-    scope.launch { gateway.events.collect { e -> if (e.sessionId.isNullOrEmpty()) _state.update { reduce(it, e) } } }
+    scope.launch {
+      settings?.cachedSkin?.first()?.let { cached -> _state.update { if (it.skin == null) it.copy(skin = cached) else it } }
+    }
+    scope.launch {
+      gateway.events.collect { e ->
+        if (!e.sessionId.isNullOrEmpty()) return@collect
+        val before = _state.value.skin
+        _state.update { reduce(it, e) }
+        _state.value.skin?.takeIf { it != before }?.let { settings?.cacheSkin(it) }
+      }
+    }
   }
 
   fun dismissChallenge() = _state.update { it.copy(challengeUrl = null, challengeMessage = null) }

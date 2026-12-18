@@ -148,6 +148,7 @@ dependencies {
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.okhttp)
   implementation(libs.markdown.renderer.m3)
+  implementation(libs.material.kolor)
 
   implementation(libs.androidx.camera.camera2)
   implementation(libs.androidx.camera.lifecycle)

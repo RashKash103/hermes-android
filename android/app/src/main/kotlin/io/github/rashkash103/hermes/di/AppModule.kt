@@ -101,7 +101,7 @@ object AppModule {
 
   @Provides
   @Singleton
-  fun globalEvents(gateway: Gateway, @AppScope scope: CoroutineScope) = GlobalEvents(gateway, scope)
+  fun globalEvents(gateway: Gateway, @AppScope scope: CoroutineScope, settings: SettingsStore) = GlobalEvents(gateway, scope, settings)
 
   @Provides
   @Singleton

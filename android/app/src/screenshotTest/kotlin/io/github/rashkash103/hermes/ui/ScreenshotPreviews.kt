@@ -7,7 +7,12 @@ import com.android.tools.screenshot.PreviewTest
 import io.github.rashkash103.hermes.core.auth.AuthMethod
 import io.github.rashkash103.hermes.core.bridge.PairingInvite
 import io.github.rashkash103.hermes.core.rpc.ConnectionState
+import io.github.rashkash103.hermes.data.GlobalState
+import io.github.rashkash103.hermes.data.HermesDisplay
+import io.github.rashkash103.hermes.data.HermesSkin
 import io.github.rashkash103.hermes.data.Transcript
+import io.github.rashkash103.hermes.ui.settings.SettingsScreen
+import io.github.rashkash103.hermes.ui.settings.SettingsUiState
 import io.github.rashkash103.hermes.ui.pairing.PairingScreen
 import io.github.rashkash103.hermes.ui.pairing.PairingUiState
 import io.github.rashkash103.hermes.ui.preview.SampleThreads
@@ -151,6 +156,47 @@ private fun Threads(state: ThreadListUiState) = HermesTheme(dynamicColor = false
     state, now, onQueryChange = {}, onRefresh = {}, onLoadMore = {}, onOpen = { _, _ -> }, onNewThread = {},
     onDismissError = {}, onUnpair = {},
   )
+}
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ThreadListBanners() = Threads(
+  ThreadListUiState(
+    sampleMain, sampleThreads, loading = false, connection = ConnectionState.Connected,
+    global = GlobalState(
+      setupError = "no model provider is configured",
+      challengeUrl = "https://portal.example/check",
+      display = HermesDisplay(running = true, heldByHuman = false),
+    ),
+  ),
+)
+
+private val aresSkin = HermesSkin("ares", mapOf("primary" to "#C0392B"), emptyMap(), mapOf("primary" to "#FF8A80"))
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun Settings() = HermesTheme(dynamicColor = false) {
+  SettingsScreen(SettingsUiState(useHermesColors = true, skin = aresSkin, bridgeUrl = "https://hermes-bridge.example.com"), {}, {}, {})
+}
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun SettingsNoSkin() = HermesTheme(dynamicColor = false) {
+  SettingsScreen(SettingsUiState(bridgeUrl = "https://hermes-bridge.example.com"), {}, {}, {})
+}
+
+/** The running thread in the colours of Hermes' "ares" skin. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ThreadHermesColors() {
+  val dark = androidx.compose.foundation.isSystemInDarkTheme()
+  HermesTheme(dynamicColor = false, seed = androidx.compose.ui.graphics.Color(android.graphics.Color.parseColor(aresSkin.accent(dark)))) {
+    ThreadScreen(ThreadUiState(SampleThreads.agents, ConnectionState.Connected), onSend = {}, onStop = {}, onAnswer = { _, _, _ -> }, onNewThread = {}, onDismissError = {}, onUnpair = {}, onBack = {})
+  }
 }
 
 @PreviewTest

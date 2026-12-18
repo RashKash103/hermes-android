@@ -3,6 +3,8 @@ package io.github.rashkash103.hermes.ui.theme
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialExpressiveTheme
+import com.materialkolor.PaletteStyle
+import com.materialkolor.dynamicColorScheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
@@ -75,11 +77,14 @@ val CodeStyle = TextStyle(fontFamily = FontFamily.Monospace)
 fun HermesTheme(
   darkTheme: Boolean = isSystemInDarkTheme(),
   dynamicColor: Boolean = true,
+  /** Hermes' skin accent: when set, the scheme is built from it instead of the wallpaper. */
+  seed: Color? = null,
   content: @Composable () -> Unit,
 ) {
   // Previews and screenshot tests use the fixed scheme so their output is stable.
   val useDynamic = dynamicColor && !LocalInspectionMode.current
   val colorScheme = when {
+    seed != null -> dynamicColorScheme(seedColor = seed, isDark = darkTheme, style = PaletteStyle.Fidelity)
     useDynamic && darkTheme -> dynamicDarkColorScheme(LocalContext.current)
     useDynamic -> dynamicLightColorScheme(LocalContext.current)
     darkTheme -> Dark
