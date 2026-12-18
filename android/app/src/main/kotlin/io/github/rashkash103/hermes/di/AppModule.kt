@@ -18,6 +18,7 @@ import io.github.rashkash103.hermes.core.signing.RequestSigner
 import io.github.rashkash103.hermes.data.ConnectionGateway
 import io.github.rashkash103.hermes.data.Gateway
 import io.github.rashkash103.hermes.data.SettingsStore
+import io.github.rashkash103.hermes.data.ThreadListRepository
 import io.github.rashkash103.hermes.data.ThreadRepository
 import java.util.concurrent.TimeUnit
 import javax.inject.Qualifier
@@ -96,6 +97,11 @@ object AppModule {
   @Provides
   @Singleton
   fun gateway(connection: GatewayConnection): Gateway = ConnectionGateway(connection)
+
+  @Provides
+  @Singleton
+  fun threadList(gateway: Gateway, settings: SettingsStore, bridge: BridgeApi) =
+    ThreadListRepository(gateway) { settings.currentCredentials()?.let { bridge.main(it)?.sessionId } }
 
   @Provides
   @Singleton

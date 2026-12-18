@@ -61,6 +61,14 @@ data class UriParts(val scheme: String?, val host: String?, val query: Map<Strin
 
 class BridgeException(val status: Int, val error: String, override val message: String) : IOException(message)
 
+/** The Matrix DM's current Hermes session, and the sessions it replaced after a /new. */
+@Serializable
+data class MainThread(
+  @SerialName("session_key") val sessionKey: String,
+  @SerialName("session_id") val sessionId: String,
+  @SerialName("previous_session_ids") val previousSessionIds: List<String> = emptyList(),
+)
+
 /**
  * Whether a response means the sign-in was refused rather than the device signature: the bridge's
  * own sign-in errors, a proxy's bare 401, or a proxy redirecting to its login page.
@@ -124,6 +132,13 @@ class BridgeApi(
   /** Sets the device's push transport. */
   suspend fun setPush(creds: BridgeCredentials, body: JsonObject) =
     signed(creds, "PUT", "/v1/devices/${creds.deviceId}/push", body)
+
+  /** The Main thread, or null when the bridge has none (no Matrix DM yet, or not configured). */
+  suspend fun main(creds: BridgeCredentials): MainThread? = try {
+    GatewayJson.decodeFromString<MainThread>(signed(creds, "GET", "/v1/main", null))
+  } catch (e: BridgeException) {
+    if (e.status == 404) null else throw e
+  }
 
   private suspend fun signed(creds: BridgeCredentials, method: String, path: String, json: JsonObject?): String =
     withContext(Dispatchers.IO) {

@@ -71,7 +71,14 @@ import io.github.rashkash103.hermes.data.TranscriptItem
 import io.github.rashkash103.hermes.ui.components.TranscriptRow
 
 @Composable
-fun ThreadRoute(onUnpair: () -> Unit, viewModel: ThreadViewModel = hiltViewModel()) {
+fun ThreadRoute(
+  sessionId: String?,
+  isMain: Boolean,
+  onBack: () -> Unit,
+  onUnpair: () -> Unit,
+  viewModel: ThreadViewModel = hiltViewModel(),
+) {
+  LaunchedEffect(Unit) { viewModel.start(sessionId, isMain) }
   val state by viewModel.state.collectAsStateWithLifecycle()
   ThreadScreen(
     state = state,
@@ -81,6 +88,7 @@ fun ThreadRoute(onUnpair: () -> Unit, viewModel: ThreadViewModel = hiltViewModel
     onNewThread = viewModel::newThread,
     onDismissError = viewModel::dismissError,
     onUnpair = onUnpair,
+    onBack = onBack,
   )
 }
 
@@ -93,6 +101,7 @@ fun ThreadScreen(
   onNewThread: () -> Unit,
   onDismissError: () -> Unit,
   onUnpair: () -> Unit,
+  onBack: (() -> Unit)? = null,
 ) {
   val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
   val snackbar = remember { SnackbarHostState() }
@@ -106,13 +115,14 @@ fun ThreadScreen(
   Scaffold(
     modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
     topBar = {
-      ThreadTopBar(state, scrollBehavior, onNewThread, onUnpair)
+      ThreadTopBar(state, scrollBehavior, onNewThread, onUnpair, onBack)
     },
     snackbarHost = { SnackbarHost(snackbar) },
     bottomBar = {
       Composer(
         enabled = state.canSend,
         running = state.transcript?.running == true,
+        hint = if (state.isMain) "Hermes' reply also goes to your Matrix chat. Your message stays here." else null,
         onSend = onSend,
         onStop = onStop,
       )
@@ -140,13 +150,24 @@ private fun ThreadTopBar(
   scrollBehavior: androidx.compose.material3.TopAppBarScrollBehavior,
   onNewThread: () -> Unit,
   onUnpair: () -> Unit,
+  onBack: (() -> Unit)?,
 ) {
   var menu by remember { mutableStateOf(false) }
   TopAppBar(
+    navigationIcon = {
+      if (onBack != null) {
+        IconButton(onClick = onBack, modifier = Modifier.testTag("thread-back")) {
+          Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Threads")
+        }
+      }
+    },
     title = {
       Column {
         Text(
-          state.transcript?.title?.takeIf { it.isNotBlank() } ?: "New thread",
+          when {
+            state.isMain -> "Main"
+            else -> state.transcript?.title?.takeIf { it.isNotBlank() } ?: "New thread"
+          },
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
           style = MaterialTheme.typography.titleLarge,
@@ -177,7 +198,7 @@ private fun ThreadTopBar(
 }
 
 @Composable
-private fun ConnectionBanner(connection: ConnectionState) {
+internal fun ConnectionBanner(connection: ConnectionState) {
   val text = when (connection) {
     ConnectionState.Connected -> null
     ConnectionState.Idle -> null
@@ -270,55 +291,63 @@ private fun TranscriptList(transcript: Transcript, onAnswer: (String, Long, Stri
 }
 
 @Composable
-fun Composer(enabled: Boolean, running: Boolean, onSend: (String) -> Unit, onStop: () -> Unit) {
+fun Composer(enabled: Boolean, running: Boolean, onSend: (String) -> Unit, onStop: () -> Unit, hint: String? = null) {
   var text by rememberSaveable { mutableStateOf("") }
   Surface(
     color = MaterialTheme.colorScheme.surface,
     modifier = Modifier.fillMaxWidth(),
   ) {
-    Row(
-      Modifier
-        .navigationBarsPadding()
-        .imePadding()
-        .padding(horizontal = 12.dp, vertical = 8.dp),
-      verticalAlignment = Alignment.Bottom,
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      TextField(
-        value = text,
-        onValueChange = { text = it },
-        placeholder = { Text(if (running) "Hermes is working…" else "Message Hermes") },
-        maxLines = 6,
-        shape = MaterialTheme.shapes.extraLarge,
-        colors = TextFieldDefaults.colors(
-          focusedIndicatorColor = Color.Transparent,
-          unfocusedIndicatorColor = Color.Transparent,
-          disabledIndicatorColor = Color.Transparent,
-          focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-          unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ),
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-        modifier = Modifier.weight(1f).widthIn(min = 0.dp).testTag("composer-input"),
-      )
-      val showStop = running && text.isBlank()
-      AnimatedContent(targetState = showStop, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "send-stop") { stop ->
-        FilledIconButton(
-          onClick = {
-            if (stop) {
-              onStop()
-            } else {
-              onSend(text)
-              text = ""
-            }
-          },
-          enabled = enabled && (stop || text.isNotBlank()),
-          shapes = IconButtonDefaults.shapes(),
-          modifier = Modifier.size(56.dp).testTag(if (stop) "composer-stop" else "composer-send"),
-        ) {
-          Icon(
-            painterResource(if (stop) R.drawable.ic_stop_filled else R.drawable.ic_arrow_upward),
-            contentDescription = if (stop) "Stop" else "Send",
-          )
+    Column(Modifier.navigationBarsPadding().imePadding()) {
+      if (hint != null) {
+        Text(
+          hint,
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp).testTag("composer-hint"),
+        )
+      }
+      Row(
+        Modifier
+          .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        TextField(
+          value = text,
+          onValueChange = { text = it },
+          placeholder = { Text(if (running) "Hermes is working…" else "Message Hermes") },
+          maxLines = 6,
+          shape = MaterialTheme.shapes.extraLarge,
+          colors = TextFieldDefaults.colors(
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            disabledIndicatorColor = Color.Transparent,
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+          ),
+          keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+          modifier = Modifier.weight(1f).widthIn(min = 0.dp).testTag("composer-input"),
+        )
+        val showStop = running && text.isBlank()
+        AnimatedContent(targetState = showStop, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "send-stop") { stop ->
+          FilledIconButton(
+            onClick = {
+              if (stop) {
+                onStop()
+              } else {
+                onSend(text)
+                text = ""
+              }
+            },
+            enabled = enabled && (stop || text.isNotBlank()),
+            shapes = IconButtonDefaults.shapes(),
+            modifier = Modifier.size(56.dp).testTag(if (stop) "composer-stop" else "composer-send"),
+          ) {
+            Icon(
+              painterResource(if (stop) R.drawable.ic_stop_filled else R.drawable.ic_arrow_upward),
+              contentDescription = if (stop) "Stop" else "Send",
+            )
+          }
         }
       }
     }

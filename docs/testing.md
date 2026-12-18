@@ -54,6 +54,11 @@ adb shell am start -a android.intent.action.VIEW \
   -d "'hermesbridge://pair?v=1&url=http%3A%2F%2F10.0.2.2%3A18080&code=<code>'"
 ```
 
+The fake gateway starts with two threads. One is a Matrix DM, and it writes
+`sessions/sessions.json` for it, so a bridge whose `HERMES_HOME` is the fake's `-dir` pins it as
+Main. History comes back through `display_projection`, so a reopened thread keeps its tool and
+thinking cards (tool output is left out, as Hermes leaves it out).
+
 The fake gateway reacts to keywords in the prompt:
 
 | Keyword | Behaviour |

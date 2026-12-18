@@ -17,6 +17,10 @@ import io.github.rashkash103.hermes.ui.signin.SignInUiState
 import io.github.rashkash103.hermes.ui.theme.HermesTheme
 import io.github.rashkash103.hermes.ui.thread.ThreadScreen
 import io.github.rashkash103.hermes.ui.thread.ThreadUiState
+import io.github.rashkash103.hermes.ui.threads.ThreadListScreen
+import io.github.rashkash103.hermes.ui.threads.ThreadListUiState
+import io.github.rashkash103.hermes.data.ThreadSummary
+import java.time.Instant
 import kotlin.time.Duration.Companion.seconds
 
 /** Light and dark, phone sized. */
@@ -26,7 +30,7 @@ annotation class PhonePreviews
 
 @Composable
 private fun Thread(state: ThreadUiState) = HermesTheme(dynamicColor = false) {
-  ThreadScreen(state, onSend = {}, onStop = {}, onAnswer = { _, _, _ -> }, onNewThread = {}, onDismissError = {}, onUnpair = {})
+  ThreadScreen(state, onSend = {}, onStop = {}, onAnswer = { _, _, _ -> }, onNewThread = {}, onDismissError = {}, onUnpair = {}, onBack = {})
 }
 
 @Composable
@@ -107,3 +111,37 @@ fun SignInPassword() = SignIn(SignInUiState(method = AuthMethod.Basic, error = "
 @PhonePreviews
 @Composable
 fun SignInChooseMethod() = HermesTheme(dynamicColor = false) { ChooseMethodScreen("hermes-bridge.example.com", {}, {}) }
+
+private val now = Instant.parse("2026-12-18T12:00:00Z")
+private fun ago(minutes: Long) = (now.epochSecond - minutes * 60).toDouble()
+
+private val sampleMain = ThreadSummary("dm", null, "good morning", "Your 10:00 with Sam moved to 10:30. Rain after 3pm.", ago(4), running = false, source = "matrix")
+private val sampleThreads = listOf(
+  ThreadSummary("s2", null, "Draft release notes for 1.4", "", ago(5), running = true, source = "gui"),
+  ThreadSummary("s1", "Clean the build cache", "the runner disk is full", "Freed 18 GB from /var/cache/build.", ago(42), running = false, source = "gui"),
+  ThreadSummary("s3", "Garden plan", "plan the raised beds", "Here's a layout for three 4×8 beds.", ago(60 * 26), running = false, source = "cli"),
+  ThreadSummary("s4", "Flight options to Lisbon", "find flights in March", "Three nonstop options under 600 EUR.", ago(60 * 24 * 12), running = false, source = "gui"),
+)
+
+@Composable
+private fun Threads(state: ThreadListUiState) = HermesTheme(dynamicColor = false) {
+  ThreadListScreen(
+    state, now, onQueryChange = {}, onRefresh = {}, onLoadMore = {}, onOpen = { _, _ -> }, onNewThread = {},
+    onDismissError = {}, onUnpair = {},
+  )
+}
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ThreadList() = Threads(ThreadListUiState(sampleMain, sampleThreads, loading = false, connection = ConnectionState.Connected))
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ThreadListNoMatches() = Threads(ThreadListUiState(null, emptyList(), query = "invoice", loading = false, connection = ConnectionState.Connected))
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ThreadMain() = Thread(ThreadUiState(SampleThreads.finished, ConnectionState.Connected, isMain = true))
