@@ -1,0 +1,331 @@
+package fakegateway
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"time"
+)
+
+func (s *Server) submit(c *conn, id, text, submissionID string) (any, *rpcError) {
+	s.mu.Lock()
+	sess := s.sessions[id]
+	if sess == nil || sess.deleted {
+		s.mu.Unlock()
+		return nil, refusal("not_found", nil)
+	}
+	if _, ok := sess.subs[c]; !ok {
+		s.mu.Unlock()
+		return nil, refusal("permission_denied", map[string]any{"detail": "SUBSCRIPTION_REQUIRED"})
+	}
+	if submissionID == "" {
+		s.mu.Unlock()
+		return nil, refusal("invalid_params", map[string]any{"fields": []string{"submission_id"}})
+	}
+	if sess.running {
+		// Busy sessions steer by default.
+		sess.steers = append(sess.steers, text)
+		s.mu.Unlock()
+		return map[string]any{"admission_id": fmtID("adm"), "ref": map[string]any{"profile_id": s.ProfileID, "session_id": id},
+			"sequence": sess.seq, "status": "queued", "outcome": nil, "authority_epoch": 3, "execution_generation": sess.generation}, nil
+	}
+	sess.generation++
+	sess.running = true
+	sess.admission = fmtID("adm")
+	ctx, cancel := context.WithCancel(context.Background())
+	sess.cancelTurn = cancel
+	sess.appendMessage("user", text)
+	receipt := map[string]any{"admission_id": sess.admission, "ref": map[string]any{"profile_id": s.ProfileID, "session_id": id},
+		"sequence": sess.seq, "status": "queued", "outcome": nil, "authority_epoch": 3, "execution_generation": nil}
+	gen := sess.generation
+	s.mu.Unlock()
+	go s.runTurn(ctx, sess, text, gen)
+	return receipt, nil
+}
+
+func (s *Server) interrupt(id string, generation int64) (any, *rpcError) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess := s.sessions[id]
+	if sess == nil {
+		return nil, refusal("not_found", nil)
+	}
+	if generation != sess.generation {
+		return nil, refusal("stale_generation", map[string]any{"execution_generation": sess.generation})
+	}
+	state := "idle"
+	if sess.running && sess.cancelTurn != nil {
+		sess.cancelTurn()
+		state = "running"
+	}
+	return map[string]any{"ref": map[string]any{"profile_id": s.ProfileID, "session_id": id}, "instance_id": s.InstanceID,
+		"authority_epoch": 3, "revision": sess.revision, "execution_generation": sess.generation, "execution_state": state}, nil
+}
+
+func (s *Server) steer(id string, generation int64, text string) (any, *rpcError) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess := s.sessions[id]
+	if sess == nil {
+		return nil, refusal("not_found", nil)
+	}
+	if !sess.running {
+		return nil, refusal("steer_unavailable", nil)
+	}
+	if generation != sess.generation {
+		return nil, refusal("stale_generation", map[string]any{"execution_generation": sess.generation})
+	}
+	sess.steers = append(sess.steers, text)
+	return map[string]any{"status": "queued", "text": text, "execution_generation": generation, "authority_epoch": 3}, nil
+}
+
+func (s *Server) respondPrompt(id, promptID string, generation int64, kind, answer string) (any, *rpcError) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess := s.sessions[id]
+	if sess == nil {
+		return nil, refusal("not_found", nil)
+	}
+	p := sess.prompts[promptID]
+	if p == nil {
+		return map[string]any{"status": "already_resolved", "prompt_id": promptID}, nil
+	}
+	if p.kind != kind {
+		return nil, refusal("invalid_params", map[string]any{"fields": []string{"prompt_id"}})
+	}
+	if generation != p.generation {
+		return nil, refusal("stale_generation", map[string]any{"execution_generation": p.generation})
+	}
+	if kind == "approval" {
+		choices, _ := p.payload["choices"].([]string)
+		valid := false
+		for _, c := range choices {
+			valid = valid || c == answer
+		}
+		if !valid {
+			return nil, refusal("invalid_params", map[string]any{"fields": []string{"choice"}})
+		}
+	}
+	delete(sess.prompts, promptID)
+	p.answer <- answer
+	s.publishLocked(sess, kind+".settled", map[string]any{"prompt_id": promptID, "execution_generation": generation})
+	return map[string]any{"status": "resolved", "prompt_id": promptID}, nil
+}
+
+// ask publishes an approval or clarify event and waits for an answer.
+func (s *Server) ask(ctx context.Context, sess *session, gen int64, kind string, payload map[string]any) (string, bool) {
+	id := fmtID(kind)
+	payload["kind"] = kind
+	payload["prompt_id"] = id
+	payload["execution_generation"] = gen
+	payload["timeout_s"] = int(s.opts.PromptTimeout.Seconds())
+	p := &prompt{kind: kind, payload: payload, generation: gen, answer: make(chan string, 1)}
+	s.mu.Lock()
+	sess.prompts[id] = p
+	s.publishLocked(sess, kind+".request", payload)
+	s.mu.Unlock()
+	timer := time.NewTimer(s.opts.PromptTimeout)
+	defer timer.Stop()
+	select {
+	case a := <-p.answer:
+		return a, true
+	case <-timer.C:
+	case <-ctx.Done():
+	}
+	s.mu.Lock()
+	if _, open := sess.prompts[id]; open {
+		delete(sess.prompts, id)
+		s.publishLocked(sess, kind+".settled", map[string]any{"prompt_id": id, "execution_generation": gen})
+	}
+	s.mu.Unlock()
+	return "", false
+}
+
+// serverRequest sends a true JSON-RPC request (sudo, secret) to subscribers.
+// Like Hermes, it fails immediately when nobody is attached.
+func (s *Server) serverRequest(ctx context.Context, sess *session, method string, params map[string]any) (json.RawMessage, bool) {
+	s.mu.Lock()
+	if len(sess.subs) == 0 {
+		s.mu.Unlock()
+		return nil, false
+	}
+	r := &serverRequest{id: "srq-" + randomHex(6), method: method, params: params, sessionID: sess.id, answer: make(chan json.RawMessage, 1)}
+	params["session_id"] = sess.id
+	sess.srqs[r.id] = r
+	frame := map[string]any{"jsonrpc": "2.0", "id": r.id, "method": method, "params": params}
+	for c := range sess.subs {
+		c.send(frame)
+	}
+	s.mu.Unlock()
+	timer := time.NewTimer(120 * time.Second)
+	defer timer.Stop()
+	var result json.RawMessage
+	ok := false
+	reason := "timeout"
+	select {
+	case result = <-r.answer:
+		ok, reason = result != nil, "resolved"
+	case <-timer.C:
+	case <-ctx.Done():
+		reason = "interrupted"
+	}
+	s.mu.Lock()
+	delete(sess.srqs, r.id)
+	cancel := map[string]any{"jsonrpc": "2.0", "method": "event", "params": map[string]any{
+		"type": "request.cancel", "session_id": sess.id, "payload": map[string]any{"id": r.id, "method": method, "reason": reason}}}
+	for c := range sess.subs {
+		c.send(cancel)
+	}
+	s.mu.Unlock()
+	return result, ok
+}
+
+func (s *Server) answerServerRequest(rawID json.RawMessage, result json.RawMessage, rpcErr json.RawMessage) {
+	var id string
+	if json.Unmarshal(rawID, &id) != nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, sess := range s.sessions {
+		if r := sess.srqs[id]; r != nil {
+			delete(sess.srqs, id)
+			if len(rpcErr) > 0 {
+				r.answer <- nil
+			} else {
+				r.answer <- result
+			}
+			return
+		}
+	}
+}
+
+func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen int64) {
+	turnID := fmtID("turn")
+	delay := s.opts.DeltaDelay
+	if strings.Contains(text, "/slow") {
+		delay = 200 * time.Millisecond
+	}
+	s.publish(sess, "message.start", map[string]any{"turn_id": turnID})
+	var reply strings.Builder
+	status, outcome := "complete", "completed"
+
+	finish := func() {
+		s.mu.Lock()
+		if status == "complete" || reply.Len() > 0 {
+			sess.appendMessage("assistant", reply.String())
+		}
+		payload := map[string]any{"text": reply.String(), "content": reply.String(), "admission_id": sess.admission,
+			"outcome": outcome, "status": status}
+		if status == "error" {
+			payload["failure_reason"] = "fake failure"
+		}
+		s.publishLocked(sess, "message.complete", payload)
+		sess.running = false
+		sess.cancelTurn = nil
+		s.mu.Unlock()
+	}
+	stream := func(words string) bool {
+		segment := 0
+		for i, w := range strings.Fields(words) {
+			if i > 0 {
+				w = " " + w
+			}
+			select {
+			case <-ctx.Done():
+				return false
+			case <-time.After(delay):
+			}
+			s.publish(sess, "message.delta", map[string]any{"text": w, "turn_id": turnID, "segment": segment, "offset": reply.Len()})
+			reply.WriteString(w)
+		}
+		return true
+	}
+	cancelled := func() {
+		status, outcome = "interrupted", "cancelled"
+		finish()
+	}
+
+	if strings.Contains(text, "/think") {
+		for _, w := range []string{"Considering", " the", " request…"} {
+			s.publish(sess, "reasoning.delta", map[string]any{"text": w})
+		}
+	}
+	if strings.Contains(text, "/clarify") {
+		answer, ok := s.ask(ctx, sess, gen, "clarify", map[string]any{"question": "Which branch?", "choices": []string{"main", "dev"}, "multi_select": false})
+		if ctx.Err() != nil {
+			cancelled()
+			return
+		}
+		if !ok || answer == "" {
+			answer = "(no answer)"
+		}
+		if !stream("Using branch " + answer + ".") {
+			cancelled()
+			return
+		}
+	}
+	if strings.Contains(text, "/sudo") {
+		res, ok := s.serverRequest(ctx, sess, "sudo", map[string]any{"command": "apt install cowsay"})
+		var v struct {
+			Value string `json:"value"`
+		}
+		_ = json.Unmarshal(res, &v)
+		msg := "Sudo was skipped."
+		if ok && v.Value != "" {
+			msg = "Sudo password received."
+		}
+		if !stream(msg) {
+			cancelled()
+			return
+		}
+	}
+	if strings.Contains(text, "/tool") || strings.Contains(text, "/approve") {
+		approved := true
+		if strings.Contains(text, "/approve") {
+			choice, ok := s.ask(ctx, sess, gen, "approval", map[string]any{"command": "rm -rf build", "description": "recursive delete",
+				"choices": []string{"once", "deny", "session", "always"}})
+			if ctx.Err() != nil {
+				cancelled()
+				return
+			}
+			approved = ok && choice != "deny"
+		}
+		args := map[string]any{"command": "ls -la"}
+		start := map[string]any{"tool_id": "call_1", "name": "terminal", "context": "ls -la", "tool_call_id": "call_1", "tool_name": "terminal", "args": args}
+		s.publish(sess, "tool.generating", map[string]any{"name": "terminal"})
+		s.publish(sess, "tool.start", start)
+		complete := map[string]any{}
+		for k, v := range start {
+			complete[k] = v
+		}
+		complete["duration_s"] = 0.04
+		if approved {
+			complete["is_error"], complete["result"] = false, "total 0\ndrwxr-xr-x 2 hermes hermes 40 Dec 18 12:00 ."
+		} else {
+			complete["is_error"], complete["result"] = true, "BLOCKED: denied by user"
+		}
+		s.publish(sess, "tool.complete", complete)
+	}
+	if strings.Contains(text, "/fail") {
+		status, outcome = "error", "failed"
+		finish()
+		return
+	}
+	body := "You said: " + strings.TrimSpace(text)
+	s.mu.Lock()
+	steers := sess.steers
+	sess.steers = nil
+	s.mu.Unlock()
+	if len(steers) > 0 {
+		body += " (steered: " + strings.Join(steers, "; ") + ")"
+	}
+	if reply.Len() > 0 {
+		body = " " + body
+	}
+	if !stream(body) {
+		cancelled()
+		return
+	}
+	finish()
+}

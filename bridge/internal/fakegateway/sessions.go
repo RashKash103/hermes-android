@@ -1,0 +1,367 @@
+package fakegateway
+
+import (
+	"context"
+	"encoding/json"
+	"sort"
+	"strings"
+	"time"
+)
+
+const ringSize = 512
+
+type message struct {
+	Role      string  `json:"role"`
+	Content   string  `json:"content"`
+	RowID     int64   `json:"row_id"`
+	Timestamp float64 `json:"timestamp"`
+}
+
+type event struct {
+	params map[string]any
+	seq    int64
+}
+
+type prompt struct {
+	kind       string // approval or clarify
+	payload    map[string]any
+	generation int64
+	answer     chan string
+}
+
+type serverRequest struct {
+	id        string
+	method    string
+	params    map[string]any
+	sessionID string
+	answer    chan json.RawMessage
+}
+
+type session struct {
+	id         string
+	title      string
+	source     string
+	startedAt  float64
+	lastActive float64
+	messages   []message
+	nextRow    int64
+	events     []event
+	seq        int64
+	epoch      string
+	revision   int64
+	generation int64
+	running    bool
+	cancelTurn context.CancelFunc
+	admission  string
+	steers     []string
+	prompts    map[string]*prompt
+	srqs       map[string]*serverRequest
+	subs       map[*conn]string // conn -> subscription id
+	deleted    bool
+}
+
+func (s *Server) newSession(source, title string) *session {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := float64(time.Now().UnixMilli()) / 1000
+	sess := &session{
+		id: time.Now().UTC().Format("20060102_150405_") + randomHex(4), title: title, source: source,
+		startedAt: now, lastActive: now, epoch: randomHex(8), revision: 1,
+		prompts: map[string]*prompt{}, srqs: map[string]*serverRequest{}, subs: map[*conn]string{},
+	}
+	s.sessions[sess.id] = sess
+	s.order = append(s.order, sess.id)
+	return sess
+}
+
+// CreateSession adds a session directly, e.g. to stand in for a Matrix DM.
+func (s *Server) CreateSession(source, title string, history ...string) string {
+	sess := s.newSession(source, title)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, text := range history {
+		role := "user"
+		if i%2 == 1 {
+			role = "assistant"
+		}
+		sess.appendMessage(role, text)
+	}
+	return sess.id
+}
+
+func (sess *session) appendMessage(role, content string) {
+	sess.nextRow++
+	now := float64(time.Now().UnixMilli()) / 1000
+	sess.messages = append(sess.messages, message{Role: role, Content: content, RowID: sess.nextRow, Timestamp: now})
+	sess.lastActive = now
+}
+
+func (s *Server) subscribe(c *conn, id string) (any, *rpcError) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess := s.sessions[id]
+	if sess == nil || sess.deleted {
+		return nil, refusal("not_found", nil)
+	}
+	sub, ok := sess.subs[c]
+	if !ok {
+		sub = fmtID("sub")
+		sess.subs[c] = sub
+	}
+	return s.snapshotLocked(sess, sub), nil
+}
+
+func (s *Server) snapshotLocked(sess *session, sub string) map[string]any {
+	prompts := []any{}
+	for _, p := range sess.prompts {
+		prompts = append(prompts, p.payload)
+	}
+	return map[string]any{
+		"session_id": sess.id, "stored_session_id": sess.id,
+		"messages": append([]message{}, sess.messages...), "messages_omitted": nil, "display_messages": nil,
+		"message_count": len(sess.messages), "running": sess.running, "authority_epoch": 3,
+		"replay_epoch": sess.epoch, "last_sequence": sess.seq, "subscription_id": sub,
+		"revision": sess.revision, "execution_generation": sess.generation,
+		"pending": []any{}, "queue_held": nil, "prompts": prompts,
+		"info":          map[string]any{"desktop_protocol": "hermes-gateway-v1", "source": sess.source, "model": "fake-model", "title": sess.title},
+		"open_requests": s.openRequestsLocked(sess.id),
+	}
+}
+
+type sessionListParams struct {
+	Scope  string `json:"scope"`
+	Limit  int    `json:"limit"`
+	Picker bool   `json:"picker"`
+	Query  string `json:"query"`
+	Cursor string `json:"cursor"`
+}
+
+func (s *Server) listSessions(p sessionListParams) map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var list []*session
+	for _, id := range s.order {
+		sess := s.sessions[id]
+		if sess.deleted {
+			continue
+		}
+		if p.Query != "" && !strings.Contains(strings.ToLower(sess.title+" "+lastText(sess)), strings.ToLower(p.Query)) {
+			continue
+		}
+		list = append(list, sess)
+	}
+	sort.SliceStable(list, func(i, j int) bool { return list[i].lastActive > list[j].lastActive })
+	limit := p.Limit
+	if limit <= 0 || limit > 200 {
+		limit = 200
+	}
+	start := 0
+	if p.Cursor != "" {
+		for i, sess := range list {
+			if sess.id == p.Cursor {
+				start = i
+			}
+		}
+	}
+	var next any
+	end := min(start+limit, len(list))
+	if end < len(list) {
+		next = list[end].id
+	}
+	rows := []map[string]any{}
+	for _, sess := range list[start:end] {
+		row := map[string]any{
+			"session_id": sess.id, "id": sess.id, "title": nullable(sess.title), "source": sess.source,
+			"started_at": sess.startedAt, "message_count": len(sess.messages), "running": sess.running, "model": "fake-model",
+		}
+		if p.Picker {
+			row["preview"] = firstUserText(sess)
+			row["last_reply"] = lastText(sess)
+			row["last_active_at"] = sess.lastActive
+			row["pinned"] = false
+		}
+		rows = append(rows, row)
+	}
+	out := map[string]any{"sessions": rows, "scope": p.Scope}
+	if p.Scope == "stored" {
+		out["next_cursor"] = next
+	}
+	return out
+}
+
+func (s *Server) activeList() map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows := []map[string]any{}
+	for _, id := range s.order {
+		sess := s.sessions[id]
+		if sess.deleted {
+			continue
+		}
+		status := "idle"
+		if len(sess.prompts) > 0 {
+			status = "waiting"
+		} else if sess.running {
+			status = "working"
+		}
+		rows = append(rows, map[string]any{"id": sess.id, "title": sess.title, "status": status, "source": sess.source,
+			"message_count": len(sess.messages), "last_active": sess.lastActive, "started_at": sess.startedAt,
+			"preview": firstUserText(sess), "model": "fake-model", "current": false, "session_key": nil})
+	}
+	return map[string]any{"sessions": rows}
+}
+
+func nullable(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+func firstUserText(sess *session) string {
+	for _, m := range sess.messages {
+		if m.Role == "user" {
+			return m.Content
+		}
+	}
+	return ""
+}
+
+func lastText(sess *session) string {
+	if len(sess.messages) == 0 {
+		return ""
+	}
+	return sess.messages[len(sess.messages)-1].Content
+}
+
+func (s *Server) transcript(id string, limit int, order string) (any, *rpcError) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess := s.sessions[id]
+	if sess == nil || sess.deleted {
+		return nil, refusal("not_found", nil)
+	}
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	msgs := sess.messages
+	if order == "latest" && len(msgs) > limit {
+		msgs = msgs[len(msgs)-limit:]
+	} else if len(msgs) > limit {
+		msgs = msgs[:limit]
+	}
+	rows := []map[string]any{}
+	for _, m := range msgs {
+		rows = append(rows, map[string]any{"role": m.Role, "content": m.Content, "row_id": m.RowID, "timestamp": m.Timestamp, "row_kind": "message"})
+	}
+	return map[string]any{"session_id": id, "rows": rows, "next_cursor": nil, "reset": false}, nil
+}
+
+// publishLocked stamps an event, adds it to the replay ring and fans it out.
+func (s *Server) publishLocked(sess *session, typ string, payload map[string]any) {
+	sess.seq++
+	params := map[string]any{"type": typ, "session_id": sess.id, "payload": payload, "replay_epoch": sess.epoch, "seq": sess.seq}
+	if sess.running {
+		params["authority_epoch"] = 3
+		params["execution_generation"] = sess.generation
+		params["admission_id"] = sess.admission
+	}
+	sess.events = append(sess.events, event{params: params, seq: sess.seq})
+	if len(sess.events) > ringSize {
+		sess.events = sess.events[len(sess.events)-ringSize:]
+	}
+	frame := map[string]any{"jsonrpc": "2.0", "method": "event", "params": params}
+	for c := range sess.subs {
+		c.send(frame)
+	}
+}
+
+func (s *Server) publish(sess *session, typ string, payload map[string]any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.publishLocked(sess, typ, payload)
+}
+
+func (s *Server) eventsSince(id string, last int64, epoch string) map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess := s.sessions[id]
+	out := map[string]any{"events": []any{}, "truncated": false, "snapshot_required": false, "count": 0, "open_requests": []any{}}
+	if sess == nil {
+		out["session_id"] = id
+		out["error"] = "not_found"
+		return out
+	}
+	out["session_id"] = id
+	out["latest_seq"], out["last_sequence"] = sess.seq, sess.seq
+	out["epoch"], out["replay_epoch"] = sess.epoch, sess.epoch
+	oldest := sess.seq + 1
+	if len(sess.events) > 0 {
+		oldest = sess.events[0].seq
+	}
+	if (epoch != "" && epoch != sess.epoch) || last > sess.seq || last+1 < oldest {
+		out["truncated"], out["snapshot_required"] = true, true
+		return out
+	}
+	events := []any{}
+	for _, e := range sess.events {
+		if e.seq > last {
+			events = append(events, e.params)
+		}
+	}
+	out["events"], out["count"] = events, len(events)
+	out["open_requests"] = s.openRequestsLocked(id)
+	return out
+}
+
+func (s *Server) openRequests(sessionID string) []any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.openRequestsLocked(sessionID)
+}
+
+func (s *Server) openRequestsLocked(sessionID string) []any {
+	out := []any{}
+	for _, sess := range s.sessions {
+		if sessionID != "" && sess.id != sessionID {
+			continue
+		}
+		for _, r := range sess.srqs {
+			out = append(out, map[string]any{"id": r.id, "method": r.method, "params": r.params})
+		}
+	}
+	return out
+}
+
+func (s *Server) mutate(id string, expectedRevision int64, op string, payload json.RawMessage) (any, *rpcError) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess := s.sessions[id]
+	if sess == nil || sess.deleted {
+		return nil, refusal("not_found", nil)
+	}
+	if expectedRevision != sess.revision {
+		return nil, refusal("stale_revision", map[string]any{"revision": sess.revision})
+	}
+	switch op {
+	case "rename":
+		var p struct {
+			Title string `json:"title"`
+		}
+		if err := json.Unmarshal(payload, &p); err != nil || strings.TrimSpace(p.Title) == "" {
+			return nil, refusal("invalid_params", map[string]any{"fields": []string{"payload.title"}})
+		}
+		sess.title = p.Title
+		sess.revision++
+		s.publishLocked(sess, "session.title", map[string]any{"session_id": sess.id, "title": sess.title})
+	case "delete":
+		if sess.running {
+			return nil, refusal("session_busy", nil)
+		}
+		sess.deleted = true
+		sess.revision++
+	default:
+		return nil, refusal("unsupported_control", nil)
+	}
+	return map[string]any{"session_id": id, "revision": sess.revision, "operation": op, "applied": true}, nil
+}
