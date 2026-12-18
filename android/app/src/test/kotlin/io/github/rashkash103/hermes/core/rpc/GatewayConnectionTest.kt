@@ -1,5 +1,6 @@
 package io.github.rashkash103.hermes.core.rpc
 
+import io.github.rashkash103.hermes.core.auth.FakeAuth
 import io.github.rashkash103.hermes.core.bridge.BridgeCredentials
 import io.github.rashkash103.hermes.core.signing.KeyKind
 import io.github.rashkash103.hermes.core.signing.RequestAuthenticator
@@ -37,6 +38,7 @@ class GatewayConnectionTest {
   private val signer = SoftwareSigner().apply { ensureKeys() }
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
   private lateinit var connection: GatewayConnection
+  private var auth = FakeAuth(listOf("Bearer t1", "Bearer t2"), renews = true)
 
   /** Frames each fake gateway socket received, across reconnects. */
   private val received = CopyOnWriteArrayList<String>()
@@ -72,11 +74,16 @@ class GatewayConnectionTest {
   @Before
   fun setUp() {
     server.start()
+    connect()
+  }
+
+  private fun connect() {
     val creds = BridgeCredentials(server.url("/").toString().trimEnd('/'), "dev_test")
     connection = GatewayConnection(
       client = OkHttpClient.Builder().readTimeout(0, TimeUnit.SECONDS).build(),
       credentials = { creds },
       authenticator = RequestAuthenticator(signer),
+      auth = auth,
       scope = scope,
       appVersion = "test",
       heartbeat = 200.milliseconds,
@@ -103,6 +110,7 @@ class GatewayConnectionTest {
 
     val upgrade = server.takeRequest()
     assertEquals("/v1/ws", upgrade.url.encodedPath)
+    assertEquals("Bearer t1", upgrade.headers["Authorization"])
     assertEquals(GatewayConnection.SUBPROTOCOL, upgrade.headers["Sec-WebSocket-Protocol"])
     val toSign = SigningScheme.stringToSign(
       "GET", "/v1/ws", upgrade.headers[SigningScheme.HEADER_TIMESTAMP]!!, upgrade.headers[SigningScheme.HEADER_NONCE]!!, ByteArray(0),
@@ -178,5 +186,35 @@ class GatewayConnectionTest {
     assertEquals(1.seconds, GatewayConnection.backoff(2))
     assertEquals(4.seconds, GatewayConnection.backoff(4))
     assertEquals(30.seconds, GatewayConnection.backoff(20))
+  }
+
+  @Test
+  fun renewsARefusedSignInAndReconnectsAtOnce() {
+    server.enqueue(MockResponse.Builder().code(401).body("""{"error":"sign_in_rejected"}""").build())
+    server.enqueue(MockResponse.Builder().webSocketUpgrade(gateway()).build())
+    connection.start()
+    awaitState { it == ConnectionState.Connected }
+    assertEquals("Bearer t1", server.takeRequest().headers["Authorization"])
+    assertEquals("Bearer t2", server.takeRequest().headers["Authorization"])
+  }
+
+  @Test
+  fun stopsWhenTheSignInCannotBeRenewed() {
+    connection.stop()
+    auth = FakeAuth(listOf("Bearer t1"), renews = false)
+    connect()
+    server.enqueue(MockResponse.Builder().code(302).setHeader("Location", "https://auth.example/").build())
+    connection.start()
+    awaitState { it == ConnectionState.SignInRequired }
+    assertEquals(1, server.requestCount)
+  }
+
+  @Test
+  fun stopsWhenTheRenewedSignInIsRefusedToo() {
+    repeat(2) { server.enqueue(MockResponse.Builder().code(401).body("""{"error":"sign_in_rejected"}""").build()) }
+    connection.start()
+    awaitState { it == ConnectionState.SignInRequired }
+    assertEquals(2, server.requestCount)
+    assertTrue(auth.refusedCalled)
   }
 }

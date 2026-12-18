@@ -1,6 +1,7 @@
 package io.github.rashkash103.hermes.core.bridge
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.github.rashkash103.hermes.core.auth.AuthMethod
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -14,6 +15,17 @@ class PairingInviteTest {
   fun parsesBridgeQrUri() {
     val invite = PairingInvite.parse("hermesbridge://pair?v=1&url=https%3A%2F%2Fhermes.example.ts.net%2F&code=abcde-fghij")
     assertEquals(PairingInvite("https://hermes.example.ts.net", "ABCDE-FGHIJ"), invite)
+  }
+
+  @Test
+  fun carriesTheSignInMethod() {
+    val invite = PairingInvite.parse(
+      "hermesbridge://pair?v=1&url=https%3A%2F%2Fbridge.example&code=X&auth=oidc" +
+        "&issuer=https%3A%2F%2Fauth.example%2Fapplication%2Fo%2Fhermes%2F&client_id=app&scopes=openid+offline_access&bearer=id_token",
+    )!!
+    assertEquals(AuthMethod.Oidc("https://auth.example/application/o/hermes", "app", listOf("openid", "offline_access")), invite.auth)
+    assertEquals(AuthMethod.Token, PairingInvite.parse("hermesbridge://pair?v=1&url=https%3A%2F%2Fb.example&code=X&auth=token")!!.auth)
+    assertNull(PairingInvite.parse("hermesbridge://pair?v=1&url=https%3A%2F%2Fb.example&code=X")!!.auth)
   }
 
   @Test

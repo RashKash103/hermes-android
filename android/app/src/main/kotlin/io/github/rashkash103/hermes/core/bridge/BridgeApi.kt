@@ -1,6 +1,9 @@
 package io.github.rashkash103.hermes.core.bridge
 
 import androidx.core.net.toUri
+import io.github.rashkash103.hermes.core.auth.AuthMethod
+import io.github.rashkash103.hermes.core.auth.AuthorizationSource
+import io.github.rashkash103.hermes.core.auth.SignInRequiredException
 import io.github.rashkash103.hermes.core.rpc.GatewayJson
 import io.github.rashkash103.hermes.core.signing.KeyKind
 import io.github.rashkash103.hermes.core.signing.RequestAuthenticator
@@ -22,8 +25,11 @@ import okhttp3.RequestBody.Companion.toRequestBody
 /** Where the bridge is and who this device is. */
 data class BridgeCredentials(val bridgeUrl: String, val deviceId: String)
 
-/** The contents of a pairing QR code: `hermesbridge://pair?v=1&url=…&code=…`. */
-data class PairingInvite(val bridgeUrl: String, val code: String) {
+/**
+ * The contents of a pairing QR code: `hermesbridge://pair?v=1&url=…&code=…`, plus the bridge's
+ * sign-in method when it asks for one. [auth] is null when the code doesn't say (typed codes).
+ */
+data class PairingInvite(val bridgeUrl: String, val code: String, val auth: AuthMethod? = null) {
   companion object {
     /** Parses a scanned or pasted invite. Returns null if it is not one. */
     fun parse(text: String, uriParser: (String) -> UriParts? = ::androidUri): PairingInvite? {
@@ -31,7 +37,7 @@ data class PairingInvite(val bridgeUrl: String, val code: String) {
       if (parts.scheme != "hermesbridge" || parts.host != "pair" || parts.query["v"] != "1") return null
       val url = parts.query["url"]?.takeIf(::isBridgeUrl) ?: return null
       val code = parts.query["code"]?.takeIf { it.isNotBlank() } ?: return null
-      return PairingInvite(url.trimEnd('/'), code.trim().uppercase())
+      return PairingInvite(url.trimEnd('/'), code.trim().uppercase(), AuthMethod.fromInvite(parts.query))
     }
 
     /** https, or http only for the emulator's host loopback and localhost during development. */
@@ -55,12 +61,23 @@ data class UriParts(val scheme: String?, val host: String?, val query: Map<Strin
 
 class BridgeException(val status: Int, val error: String, override val message: String) : IOException(message)
 
+/**
+ * Whether a response means the sign-in was refused rather than the device signature: the bridge's
+ * own sign-in errors, a proxy's bare 401, or a proxy redirecting to its login page.
+ */
+internal fun isSignInRejection(code: Int, errorCode: String?): Boolean =
+  code in 300..399 || (code == 401 && errorCode != "unauthorized")
+
 /** The bridge's REST endpoints (contract/bridge-api.yaml). */
 class BridgeApi(
-  private val client: OkHttpClient,
+  client: OkHttpClient,
   private val signer: RequestSigner,
   private val authenticator: RequestAuthenticator,
+  private val auth: AuthorizationSource,
 ) {
+  // A proxy's redirect to its login page must surface as a refusal, not be followed.
+  private val client = client.newBuilder().followRedirects(false).followSslRedirects(false).build()
+
   @Serializable
   private data class PairResponse(@SerialName("device_id") val deviceId: String)
 
@@ -76,15 +93,28 @@ class BridgeApi(
       put("device_key", SigningScheme.encode(signer.publicKey(KeyKind.Device)))
       put("approval_key", SigningScheme.encode(signer.publicKey(KeyKind.Approval)))
     }.toString()
-    val request = Request.Builder()
-      .url(invite.bridgeUrl + "/v1/pair")
-      .post(body.toRequestBody(JSON))
-      .build()
-    client.newCall(request).execute().use { response ->
-      val text = response.body.string()
-      if (response.code != 201) throw parseError(response.code, text)
-      GatewayJson.decodeFromString<PairResponse>(text).deviceId
+    val (code, text) = execute { authorization ->
+      Request.Builder()
+        .url(invite.bridgeUrl + "/v1/pair")
+        .post(body.toRequestBody(JSON))
+        .apply { authorization?.let { header("Authorization", it) } }
+        .build()
     }
+    if (code != 201) throw parseError(code, text)
+    GatewayJson.decodeFromString<PairResponse>(text).deviceId
+  }
+
+  /**
+   * Asks the bridge which sign-in it wants. Null when something else answered, such as a proxy
+   * that requires a sign-in before anything reaches the bridge.
+   */
+  suspend fun authMethod(bridgeUrl: String): AuthMethod? = withContext(Dispatchers.IO) {
+    val request = Request.Builder().url(bridgeUrl.trimEnd('/') + "/v1/auth").get().build()
+    runCatching {
+      client.newCall(request).execute().use { response ->
+        if (response.code != 200) null else AuthMethod.fromJson(response.body.string())
+      }
+    }.getOrElse { if (it is IOException) throw it else null }
   }
 
   /** Reports the session shown in the foreground, or null when none is. */
@@ -98,18 +128,35 @@ class BridgeApi(
   private suspend fun signed(creds: BridgeCredentials, method: String, path: String, json: JsonObject?): String =
     withContext(Dispatchers.IO) {
       val bytes = json?.toString()?.toByteArray() ?: ByteArray(0)
-      val headers = authenticator.headers(creds.deviceId, method, path, bytes)
-      val request = Request.Builder()
-        .url(creds.bridgeUrl + path)
-        .method(method, if (json == null && method == "GET") null else bytes.toRequestBody(JSON))
-        .apply { headers.forEach { (k, v) -> header(k, v) } }
-        .build()
-      client.newCall(request).execute().use { response ->
-        val text = response.body.string()
-        if (!response.isSuccessful) throw parseError(response.code, text)
-        text
+      val (code, text) = execute { authorization ->
+        // Signed afresh on a retry: each signature's nonce is single use.
+        val headers = authenticator.headers(creds.deviceId, method, path, bytes)
+        Request.Builder()
+          .url(creds.bridgeUrl + path)
+          .method(method, if (json == null && method == "GET") null else bytes.toRequestBody(JSON))
+          .apply { headers.forEach { (k, v) -> header(k, v) } }
+          .apply { authorization?.let { header("Authorization", it) } }
+          .build()
       }
+      if (code !in 200..299) throw parseError(code, text)
+      text
     }
+
+  /** Sends with the sign-in header; if the sign-in is refused, renews it once and retries. */
+  private suspend fun execute(build: suspend (authorization: String?) -> Request): Pair<Int, String> {
+    var retried = false
+    while (true) {
+      val request = build(auth.header())
+      val (code, text) = client.newCall(request).execute().use { it.code to it.body.string() }
+      if (!isSignInRejection(code, errorCode(text))) return code to text
+      if (retried) auth.refused()
+      if (retried || !auth.rejected()) throw SignInRequiredException()
+      retried = true
+    }
+  }
+
+  private fun errorCode(text: String): String? =
+    runCatching { GatewayJson.decodeFromString<ErrorBody>(text).error }.getOrNull()
 
   private fun parseError(code: Int, text: String): BridgeException {
     val body = runCatching { GatewayJson.decodeFromString<ErrorBody>(text) }.getOrNull()

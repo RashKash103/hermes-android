@@ -34,6 +34,19 @@ class SettingsStore(private val store: DataStore<Preferences>) {
     }
   }
 
+  /** The bridge's sign-in method, as JSON (contract AuthMethod). Not secret. */
+  suspend fun authMethodJson(): String? = store.data.first()[AUTH_METHOD]
+
+  /** The sign-in credential, sealed by a Keystore key (base64). */
+  suspend fun sealedCredential(): String? = store.data.first()[AUTH_CREDENTIAL]
+
+  suspend fun saveSignIn(methodJson: String, sealedCredential: String?) {
+    store.edit {
+      it[AUTH_METHOD] = methodJson
+      if (sealedCredential == null) it.remove(AUTH_CREDENTIAL) else it[AUTH_CREDENTIAL] = sealedCredential
+    }
+  }
+
   suspend fun setLastSession(id: String) {
     store.edit { it[LAST_SESSION] = id }
   }
@@ -47,5 +60,7 @@ class SettingsStore(private val store: DataStore<Preferences>) {
     val BRIDGE_URL = stringPreferencesKey("bridge_url")
     val DEVICE_ID = stringPreferencesKey("device_id")
     val LAST_SESSION = stringPreferencesKey("last_session_id")
+    val AUTH_METHOD = stringPreferencesKey("auth_method")
+    val AUTH_CREDENTIAL = stringPreferencesKey("auth_credential")
   }
 }

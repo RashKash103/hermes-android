@@ -1,5 +1,8 @@
 package io.github.rashkash103.hermes.core.bridge
 
+import io.github.rashkash103.hermes.core.auth.AuthMethod
+import io.github.rashkash103.hermes.core.auth.FakeAuth
+import io.github.rashkash103.hermes.core.auth.SignInRequiredException
 import io.github.rashkash103.hermes.core.rpc.GatewayJson
 import io.github.rashkash103.hermes.core.rpc.string
 import io.github.rashkash103.hermes.core.signing.KeyKind
@@ -15,7 +18,9 @@ import mockwebserver3.MockWebServer
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -24,7 +29,9 @@ import org.junit.Test
 class BridgeApiTest {
   private val server = MockWebServer()
   private val signer = SoftwareSigner()
-  private val api = BridgeApi(OkHttpClient(), signer, RequestAuthenticator(signer))
+  private val api = BridgeApi(OkHttpClient(), signer, RequestAuthenticator(signer), FakeAuth())
+
+  private fun apiWith(auth: FakeAuth) = BridgeApi(OkHttpClient(), signer, RequestAuthenticator(signer), auth)
   private lateinit var base: String
 
   @Before
@@ -107,5 +114,74 @@ class BridgeApiTest {
     assertTrue(
       signer.verify(KeyKind.Device, toSign.toByteArray(), SigningScheme.decode(headers[SigningScheme.HEADER_SIGNATURE]!!)),
     )
+  }
+
+  @Test
+  fun sendsTheSignInAndRenewsItOnce() = runTest {
+    signer.ensureKeys()
+    val auth = FakeAuth(listOf("Bearer old", "Bearer new"), renews = true)
+    server.enqueue(MockResponse.Builder().code(401).body("""{"error":"sign_in_rejected"}""").build())
+    server.enqueue(MockResponse.Builder().code(204).build())
+    apiWith(auth).setForeground(BridgeCredentials(base, "dev_abc"), null)
+
+    val first = server.takeRequest()
+    val second = server.takeRequest()
+    assertEquals("Bearer old", first.headers["Authorization"])
+    assertEquals("Bearer new", second.headers["Authorization"])
+    // Re-signed: the bridge would refuse a reused nonce.
+    assertNotEquals(first.headers[SigningScheme.HEADER_NONCE], second.headers[SigningScheme.HEADER_NONCE])
+    assertEquals(1, auth.rejections.get())
+  }
+
+  @Test
+  fun aSecondRefusalNeedsTheUser() = runTest {
+    signer.ensureKeys()
+    val auth = FakeAuth(listOf("Bearer a", "Bearer b"), renews = true)
+    repeat(2) { server.enqueue(MockResponse.Builder().code(401).body("""{"error":"sign_in_rejected"}""").build()) }
+    try {
+      apiWith(auth).setForeground(BridgeCredentials(base, "dev_abc"), null)
+      fail()
+    } catch (_: SignInRequiredException) {
+    }
+    assertTrue(auth.refusedCalled)
+  }
+
+  @Test
+  fun aProxyLoginRedirectIsARefusedSignIn() = runTest {
+    val auth = FakeAuth(listOf("Bearer expired"))
+    server.enqueue(MockResponse.Builder().code(302).setHeader("Location", "https://auth.example/login").build())
+    try {
+      apiWith(auth).pair(PairingInvite(base, "ABCDE-FGHIJ"), "Pixel")
+      fail()
+    } catch (_: SignInRequiredException) {
+    }
+    assertEquals(1, server.requestCount)
+    assertEquals(1, auth.rejections.get())
+  }
+
+  @Test
+  fun aRefusedDeviceIsNotASignInProblem() = runTest {
+    signer.ensureKeys()
+    val auth = FakeAuth(listOf("Bearer ok"), renews = true)
+    server.enqueue(MockResponse.Builder().code(401).body("""{"error":"unauthorized","message":"signature does not verify"}""").build())
+    try {
+      apiWith(auth).setForeground(BridgeCredentials(base, "dev_abc"), null)
+      fail()
+    } catch (e: BridgeException) {
+      assertEquals("unauthorized", e.error)
+    }
+    assertEquals(0, auth.rejections.get())
+  }
+
+  @Test
+  fun asksTheBridgeForItsSignIn() = runTest {
+    server.enqueue(MockResponse.Builder().body("""{"type":"token"}""").build())
+    assertEquals(AuthMethod.Token, api.authMethod(base))
+    // Behind forward auth the proxy answers instead.
+    server.enqueue(MockResponse.Builder().code(302).setHeader("Location", "https://auth.example/").build())
+    assertNull(api.authMethod(base))
+    server.enqueue(MockResponse.Builder().code(200).body("<html>sign in</html>").build())
+    assertNull(api.authMethod(base))
+    assertFalse(server.takeRequest().headers.names().contains("Authorization"))
   }
 }

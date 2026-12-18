@@ -10,6 +10,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dagger.hilt.android.AndroidEntryPoint
+import io.github.rashkash103.hermes.core.auth.SignInManager
+import javax.inject.Inject
 import io.github.rashkash103.hermes.ui.AppViewModel
 import io.github.rashkash103.hermes.ui.HermesAppContent
 import io.github.rashkash103.hermes.ui.theme.HermesTheme
@@ -18,13 +20,18 @@ import io.github.rashkash103.hermes.ui.theme.HermesTheme
 class MainActivity : ComponentActivity() {
   private val appViewModel: AppViewModel by viewModels()
 
+  @Inject lateinit var signIn: SignInManager
+
   /** A `hermesbridge://pair` link the app was opened with. */
   private var pairingLink by mutableStateOf<String?>(null)
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
-    if (savedInstanceState == null) pairingLink = pairingLinkOf(intent)
+    if (savedInstanceState == null) {
+      pairingLink = pairingLinkOf(intent)
+      deliverSignInRedirect(intent)
+    }
     setContent {
       HermesTheme {
         HermesAppContent(appViewModel, pairingLink)
@@ -35,6 +42,14 @@ class MainActivity : ComponentActivity() {
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     pairingLinkOf(intent)?.let { pairingLink = it }
+    deliverSignInRedirect(intent)
+  }
+
+  private fun deliverSignInRedirect(intent: Intent?) {
+    val uri = intent?.data ?: return
+    if (uri.scheme == "io.github.rashkash103.hermes" && uri.path == "/oauth2redirect") {
+      signIn.deliverRedirect(uri.toString())
+    }
   }
 
   override fun onStart() {

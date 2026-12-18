@@ -4,12 +4,16 @@ import android.os.Build
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import io.github.rashkash103.hermes.core.auth.AuthMethod
+import io.github.rashkash103.hermes.core.auth.SignInManager
+import io.github.rashkash103.hermes.core.auth.SignInRequiredException
 import io.github.rashkash103.hermes.core.bridge.BridgeApi
 import io.github.rashkash103.hermes.core.bridge.BridgeCredentials
 import io.github.rashkash103.hermes.core.bridge.BridgeException
 import io.github.rashkash103.hermes.core.bridge.PairingInvite
 import io.github.rashkash103.hermes.core.signing.BiometricRequiredException
 import io.github.rashkash103.hermes.data.SettingsStore
+import java.io.IOException
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,12 +26,20 @@ data class PairingUiState(
   val error: String? = null,
   /** An invite from a scan or a link, waiting for the user to confirm. */
   val invite: PairingInvite? = null,
-)
+  /** The bridge wants this sign-in before pairing. */
+  val signIn: AuthMethod? = null,
+  /** A proxy hides the bridge's sign-in method, so the user has to say what it is. */
+  val chooseMethod: Boolean = false,
+) {
+  val host: String
+    get() = invite?.let { runCatching { java.net.URI(it.bridgeUrl).authority }.getOrNull() ?: it.bridgeUrl } ?: ""
+}
 
 @HiltViewModel
 class PairingViewModel @Inject constructor(
   private val bridge: BridgeApi,
   private val settings: SettingsStore,
+  private val signIn: SignInManager,
 ) : ViewModel() {
   private val _state = MutableStateFlow(PairingUiState())
   val state: StateFlow<PairingUiState> = _state.asStateFlow()
@@ -57,29 +69,65 @@ class PairingViewModel @Inject constructor(
 
   fun dismissInvite() = _state.update { it.copy(invite = null) }
 
+  /** Goes back to scanning from a sign-in step. */
+  fun cancelSignIn() = _state.update { PairingUiState() }
+
+  /** The user said how the proxy signs them in. */
+  fun chooseMethod(method: AuthMethod) = _state.update { it.copy(chooseMethod = false, signIn = method) }
+
+  /** The user confirmed the invite: find out the sign-in, then pair or ask for it. */
   fun pair() {
     val invite = _state.value.invite ?: return
     _state.update { it.copy(busy = true, error = null) }
     viewModelScope.launch {
-      try {
-        val deviceId = bridge.pair(invite, Build.MODEL ?: "Android")
-        settings.savePairing(BridgeCredentials(invite.bridgeUrl, deviceId))
-        _state.update { PairingUiState() }
-      } catch (e: BridgeException) {
-        _state.update { it.copy(busy = false, invite = null, error = describe(e)) }
-      } catch (_: BiometricRequiredException) {
-        _state.update {
-          it.copy(
-            busy = false,
-            invite = null,
-            error = "Set up a fingerprint or face unlock in Settings first. " +
-              "Hermes asks for it before approving commands.",
-          )
-        }
-      } catch (e: Exception) {
+      val method = invite.auth ?: try {
+        bridge.authMethod(invite.bridgeUrl)
+      } catch (e: IOException) {
         _state.update { it.copy(busy = false, invite = null, error = "Couldn't reach the bridge: ${e.message ?: e.javaClass.simpleName}") }
+        return@launch
+      }
+      when (method) {
+        null -> _state.update { it.copy(busy = false, chooseMethod = true) }
+        AuthMethod.None -> {
+          signIn.save(AuthMethod.None, null)
+          pairNow(invite)
+        }
+        else -> _state.update { it.copy(busy = false, signIn = method) }
       }
     }
+  }
+
+  /** Pairs once the sign-in is saved. Returns an error for the sign-in screen, or null. */
+  suspend fun pairSignedIn(): String? {
+    val invite = _state.value.invite ?: return "Start again from the pairing code."
+    return pairNow(invite)
+  }
+
+  private suspend fun pairNow(invite: PairingInvite): String? {
+    _state.update { it.copy(busy = true, error = null) }
+    try {
+      val deviceId = bridge.pair(invite, Build.MODEL ?: "Android")
+      settings.savePairing(BridgeCredentials(invite.bridgeUrl, deviceId))
+      _state.update { PairingUiState() }
+      return null
+    } catch (_: SignInRequiredException) {
+      _state.update { it.copy(busy = false) }
+      return "The bridge didn't accept that sign-in. Check it and try again."
+    } catch (e: BridgeException) {
+      return fail(describe(e))
+    } catch (_: BiometricRequiredException) {
+      return fail(
+        "Set up a fingerprint or face unlock in Settings first. Hermes asks for it before approving commands.",
+      )
+    } catch (e: Exception) {
+      return fail("Couldn't reach the bridge: ${e.message ?: e.javaClass.simpleName}")
+    }
+  }
+
+  /** Ends the attempt: back to the start with [message] shown. Returns it for a sign-in screen. */
+  private fun fail(message: String): String {
+    _state.update { PairingUiState(error = message) }
+    return message
   }
 
   private fun describe(e: BridgeException) = when (e.error) {

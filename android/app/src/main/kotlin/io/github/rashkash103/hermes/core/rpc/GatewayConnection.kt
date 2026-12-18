@@ -1,6 +1,11 @@
 package io.github.rashkash103.hermes.core.rpc
 
+import io.github.rashkash103.hermes.core.auth.AuthorizationSource
+import io.github.rashkash103.hermes.core.auth.SignInRequiredException
 import io.github.rashkash103.hermes.core.bridge.BridgeCredentials
+import io.github.rashkash103.hermes.core.bridge.isSignInRejection
+import java.io.IOException
+import kotlinx.serialization.json.jsonObject
 import io.github.rashkash103.hermes.core.signing.RequestAuthenticator
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -37,6 +42,9 @@ sealed interface ConnectionState {
 
   /** The bridge rejected this device: it was revoked or the keys are gone. Re-pair. */
   data object Unauthorized : ConnectionState
+
+  /** The sign-in in front of the bridge was refused and couldn't be renewed. Sign in again. */
+  data object SignInRequired : ConnectionState
 }
 
 /**
@@ -44,13 +52,16 @@ sealed interface ConnectionState {
  * [start] keeps it connected with backoff; [stop] closes it.
  */
 class GatewayConnection(
-  private val client: OkHttpClient,
+  client: OkHttpClient,
   private val credentials: suspend () -> BridgeCredentials?,
   private val authenticator: RequestAuthenticator,
+  private val auth: AuthorizationSource,
   private val scope: CoroutineScope,
   private val appVersion: String,
   private val heartbeat: Duration = 15.seconds,
 ) {
+  // A proxy's redirect to its login page must surface as a refused sign-in, not be followed.
+  private val client = client.newBuilder().followRedirects(false).followSslRedirects(false).build()
   private var socket: WebSocket? = null
   val engine = RpcEngine { text -> socket?.send(text) ?: false }
 
@@ -85,6 +96,8 @@ class GatewayConnection(
 
   private suspend fun runLoop() {
     var attempt = 0
+    // Set after a renewed sign-in, so a bridge that refuses that one too stops the loop.
+    var renewedSignIn = false
     while (scope.isActive) {
       attempt++
       _state.value = ConnectionState.Connecting(attempt)
@@ -93,7 +106,13 @@ class GatewayConnection(
         _state.value = ConnectionState.Unauthorized
         return
       }
-      val outcome = connectOnce(creds)
+      val outcome = try {
+        connectOnce(creds)
+      } catch (_: SignInRequiredException) {
+        Outcome.SignInRejected
+      } catch (e: IOException) {
+        Outcome.Failed(e.message ?: e.javaClass.simpleName)
+      }
       engine.failAll()
       socket = null
       when (outcome) {
@@ -101,7 +120,28 @@ class GatewayConnection(
           _state.value = ConnectionState.Unauthorized
           return
         }
-        Outcome.WasConnected -> attempt = 0
+        Outcome.SignInRejected -> {
+          // A renewed sign-in is tried straight away and a refused one needs the user. If the
+          // provider can't be reached, back off and try again.
+          val renewed = try {
+            if (renewedSignIn) false.also { auth.refused() } else auth.rejected()
+          } catch (_: IOException) {
+            null
+          }
+          renewedSignIn = renewed == true
+          when (renewed) {
+            true -> continue
+            false -> {
+              _state.value = ConnectionState.SignInRequired
+              return
+            }
+            null -> Unit
+          }
+        }
+        Outcome.WasConnected -> {
+          attempt = 0
+          renewedSignIn = false
+        }
         is Outcome.Failed -> Unit
       }
       val wait = backoff(attempt)
@@ -112,17 +152,20 @@ class GatewayConnection(
 
   private sealed interface Outcome {
     data object Unauthorized : Outcome
+    data object SignInRejected : Outcome
     data object WasConnected : Outcome
     data class Failed(val reason: String) : Outcome
   }
 
   private suspend fun connectOnce(creds: BridgeCredentials): Outcome {
     val path = "/v1/ws"
+    val authorization = auth.header()
     val headers = authenticator.headers(creds.deviceId, "GET", path, ByteArray(0))
     val request = Request.Builder()
       .url(creds.bridgeUrl.trimEnd('/') + path)
       .header("Sec-WebSocket-Protocol", SUBPROTOCOL)
       .apply { headers.forEach { (k, v) -> header(k, v) } }
+      .apply { authorization?.let { header("Authorization", it) } }
       .build()
     val frames = Channel<String>(Channel.UNLIMITED)
     val closed = CompletableDeferred<Outcome>()
@@ -148,8 +191,15 @@ class GatewayConnection(
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-          val outcome = if (response?.code == 401) Outcome.Unauthorized
-          else Outcome.Failed(response?.let { "HTTP ${it.code}" } ?: (t.message ?: t.javaClass.simpleName))
+          val code = response?.code
+          val error = response?.let { r ->
+            runCatching { GatewayJson.parseToJsonElement(r.peekBody(4096).string()).jsonObject.string("error") }.getOrNull()
+          }
+          val outcome = when {
+            code != null && isSignInRejection(code, error) -> Outcome.SignInRejected
+            code == 401 -> Outcome.Unauthorized
+            else -> Outcome.Failed(code?.let { "HTTP $it" } ?: (t.message ?: t.javaClass.simpleName))
+          }
           opened.complete(Unit)
           closed.complete(outcome)
         }
@@ -183,7 +233,7 @@ class GatewayConnection(
       }
       val result = closed.await()
       pinger.cancel()
-      return if (result is Outcome.Unauthorized) result else Outcome.WasConnected
+      return if (result is Outcome.Unauthorized || result is Outcome.SignInRejected) result else Outcome.WasConnected
     } finally {
       reader.cancel()
       frames.close()

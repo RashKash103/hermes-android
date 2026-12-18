@@ -4,12 +4,16 @@ import android.content.res.Configuration.UI_MODE_NIGHT_YES
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import com.android.tools.screenshot.PreviewTest
+import io.github.rashkash103.hermes.core.auth.AuthMethod
 import io.github.rashkash103.hermes.core.bridge.PairingInvite
 import io.github.rashkash103.hermes.core.rpc.ConnectionState
 import io.github.rashkash103.hermes.data.Transcript
 import io.github.rashkash103.hermes.ui.pairing.PairingScreen
 import io.github.rashkash103.hermes.ui.pairing.PairingUiState
 import io.github.rashkash103.hermes.ui.preview.SampleThreads
+import io.github.rashkash103.hermes.ui.signin.ChooseMethodScreen
+import io.github.rashkash103.hermes.ui.signin.SignInScreen
+import io.github.rashkash103.hermes.ui.signin.SignInUiState
 import io.github.rashkash103.hermes.ui.theme.HermesTheme
 import io.github.rashkash103.hermes.ui.thread.ThreadScreen
 import io.github.rashkash103.hermes.ui.thread.ThreadUiState
@@ -74,3 +78,32 @@ fun PairingError() = Pairing(PairingUiState(error = "That code is wrong, expired
 @PhonePreviews
 @Composable
 fun PairingConfirm() = Pairing(PairingUiState(invite = PairingInvite("https://hermes.example.ts.net", "ABCDE-FGHIJ")))
+
+@Composable
+private fun SignIn(state: SignInUiState) = HermesTheme(dynamicColor = false) {
+  SignInScreen(
+    state = state,
+    title = "Sign in to hermes-bridge.example.com",
+    subtitle = "The bridge asks you to sign in before this phone can pair.",
+    secondaryLabel = "Cancel",
+    onBrowser = {},
+    onToken = {},
+    onPassword = { _, _ -> },
+    onSecondary = {},
+  )
+}
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun SignInBrowser() = SignIn(SignInUiState(method = AuthMethod.Oidc("https://auth.example.com/application/o/hermes", "app")))
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun SignInPassword() = SignIn(SignInUiState(method = AuthMethod.Basic, error = "The bridge didn't accept that sign-in. Check it and try again."))
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun SignInChooseMethod() = HermesTheme(dynamicColor = false) { ChooseMethodScreen("hermes-bridge.example.com", {}, {}) }

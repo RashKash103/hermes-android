@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.rashkash103.hermes.ui.pairing.PairingRoute
+import io.github.rashkash103.hermes.ui.signin.ReSignInRoute
 import io.github.rashkash103.hermes.ui.thread.ThreadRoute
 
 /** Top level: pairing until a bridge is known, then the thread. */
@@ -29,6 +30,7 @@ fun HermesAppContent(viewModel: AppViewModel, pairingLink: String?) {
       when (kind) {
         AppState.Loading::class -> Box(Modifier.fillMaxSize())
         AppState.Unpaired::class -> PairingRoute(initialLink = pairingLink)
+        AppState.SignInRequired::class -> ReSignInRoute(onUnpair = viewModel::unpair)
         else -> ThreadRoute(onUnpair = viewModel::unpair)
       }
     }

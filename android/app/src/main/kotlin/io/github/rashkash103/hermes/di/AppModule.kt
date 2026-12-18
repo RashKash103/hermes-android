@@ -7,6 +7,9 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import io.github.rashkash103.hermes.BuildConfig
+import io.github.rashkash103.hermes.core.auth.KeystoreSecretBox
+import io.github.rashkash103.hermes.core.auth.OidcClient
+import io.github.rashkash103.hermes.core.auth.SignInManager
 import io.github.rashkash103.hermes.core.bridge.BridgeApi
 import io.github.rashkash103.hermes.core.rpc.GatewayConnection
 import io.github.rashkash103.hermes.core.signing.KeystoreSigner
@@ -48,6 +51,14 @@ object AppModule {
 
   @Provides
   @Singleton
+  fun oidc(client: OkHttpClient) = OidcClient(client)
+
+  @Provides
+  @Singleton
+  fun signIn(settings: SettingsStore, oidc: OidcClient) = SignInManager(settings, KeystoreSecretBox(), oidc)
+
+  @Provides
+  @Singleton
   fun signer(): RequestSigner = KeystoreSigner()
 
   @Provides
@@ -56,8 +67,8 @@ object AppModule {
 
   @Provides
   @Singleton
-  fun bridgeApi(client: OkHttpClient, signer: RequestSigner, authenticator: RequestAuthenticator) =
-    BridgeApi(client, signer, authenticator)
+  fun bridgeApi(client: OkHttpClient, signer: RequestSigner, authenticator: RequestAuthenticator, signIn: SignInManager) =
+    BridgeApi(client, signer, authenticator, signIn)
 
   @Provides
   @Singleton
@@ -69,6 +80,7 @@ object AppModule {
     client: OkHttpClient,
     settings: SettingsStore,
     authenticator: RequestAuthenticator,
+    signIn: SignInManager,
     @AppScope scope: CoroutineScope,
   ) = GatewayConnection(
     // WebSocket reads have no timeout: the gateway is quiet between turns and the
@@ -76,6 +88,7 @@ object AppModule {
     client = client.newBuilder().readTimeout(0, TimeUnit.SECONDS).build(),
     credentials = { settings.currentCredentials() },
     authenticator = authenticator,
+    auth = signIn,
     scope = scope,
     appVersion = BuildConfig.VERSION_NAME,
   )

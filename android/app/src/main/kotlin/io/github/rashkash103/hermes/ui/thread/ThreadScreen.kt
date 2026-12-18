@@ -184,6 +184,8 @@ private fun ConnectionBanner(connection: ConnectionState) {
     is ConnectionState.Connecting -> "Connecting to your bridge…"
     is ConnectionState.Waiting -> "Can't reach your bridge. Retrying…"
     ConnectionState.Unauthorized -> "The bridge no longer recognises this phone. Unpair and pair again."
+    // The app switches to the sign-in screen; this shows only for the moment before it does.
+    ConnectionState.SignInRequired -> "Sign in again to reach your bridge."
   }
   AnimatedVisibility(text != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
     Surface(

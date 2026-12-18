@@ -61,6 +61,8 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.rashkash103.hermes.R
 import io.github.rashkash103.hermes.core.bridge.PairingInvite
+import io.github.rashkash103.hermes.ui.signin.ChooseMethodScreen
+import io.github.rashkash103.hermes.ui.signin.SignInRoute
 
 @Composable
 fun PairingRoute(initialLink: String?, viewModel: PairingViewModel = hiltViewModel()) {
@@ -69,13 +71,25 @@ fun PairingRoute(initialLink: String?, viewModel: PairingViewModel = hiltViewMod
     initialLink?.let(viewModel::offer)
     true
   }
-  PairingScreen(
-    state = state,
-    onScanned = { viewModel.offer(it) },
-    onManual = viewModel::offerManual,
-    onConfirm = viewModel::pair,
-    onDismiss = viewModel::dismissInvite,
-  )
+  val signIn = state.signIn
+  when {
+    state.chooseMethod -> ChooseMethodScreen(state.host, viewModel::chooseMethod, viewModel::cancelSignIn)
+    signIn != null -> SignInRoute(
+      method = signIn,
+      title = "Sign in to ${state.host}",
+      subtitle = "The bridge asks you to sign in before this phone can pair.",
+      secondaryLabel = "Cancel",
+      onSecondary = viewModel::cancelSignIn,
+      onSignedIn = viewModel::pairSignedIn,
+    )
+    else -> PairingScreen(
+      state = state,
+      onScanned = { viewModel.offer(it) },
+      onManual = viewModel::offerManual,
+      onConfirm = viewModel::pair,
+      onDismiss = viewModel::dismissInvite,
+    )
+  }
 }
 
 private enum class Mode { Scan, Type }
