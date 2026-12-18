@@ -51,6 +51,17 @@ jobs:
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
+      # The wrapper fetches Gradle from a GitHub release and doesn't retry; runners sometimes have
+      # connections to github.com refused for a moment.
+      - name: Download Gradle
+        run: |
+          for attempt in 1 2 3 4 5; do
+            ./gradlew --version --console=plain && exit 0
+            echo "::warning::Gradle download failed (attempt $attempt), retrying"
+            sleep $((attempt * 10))
+          done
+          exit 1
+
       - name: Unit and UI tests
         run: ./gradlew --console=plain testFossDebugUnitTest testFcmDebugUnitTest
 
