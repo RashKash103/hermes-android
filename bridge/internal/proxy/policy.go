@@ -68,6 +68,10 @@ var allowed = map[string]check{
 	"projects.delete":           nil,
 	// The command catalog is read-only; running commands is not enabled yet.
 	"commands.catalog": nil,
+	// One stateless completion with no tools (agent/oneshot.py run_oneshot: a system and a user
+	// message to call_llm, text back), used to pick a new thread's folder. It touches no session
+	// state and no approval.
+	"llm.oneshot": llmOneshot,
 }
 
 // Operations that rename, file, branch or reshape a session. edit_policy, editor_mcp, workspace and
@@ -265,6 +269,36 @@ func (c *connState) add(sessionID, promptID string) {
 }
 
 // connectionRespond lets the app skip connections and Continue: every row must be
+// maxOneshotTokens bounds a one-shot's reply: the app asks for a folder name, not prose.
+const maxOneshotTokens = 64
+
+// llmOneshot allows the app's own prompt on the session's model and nothing else: no profile (it
+// would run on, and bill, another profile's provider), no task or template (other backends and
+// prompts), and a short reply.
+func llmOneshot(_ *connState, params json.RawMessage) *refusal {
+	deny := &refusal{"operation_not_allowed", "only a short one-shot on the thread's model is available from the app"}
+	var p map[string]json.RawMessage
+	if json.Unmarshal(params, &p) != nil {
+		return deny
+	}
+	for k, v := range p {
+		switch k {
+		case "instructions", "input", "session_id", "temperature":
+		case "max_tokens":
+			var n int
+			if json.Unmarshal(v, &n) != nil || n < 1 || n > maxOneshotTokens {
+				return deny
+			}
+		default:
+			return deny
+		}
+	}
+	if _, ok := p["max_tokens"]; !ok {
+		return deny // Hermes defaults to 1024
+	}
+	return nil
+}
+
 // "skipped" with no env, settled_by only "continue", no typed "said" answer, and the
 // operation must belong to a session (not the account).
 func connectionRespond(_ *connState, params json.RawMessage) *refusal {

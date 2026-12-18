@@ -111,3 +111,7 @@ What it has shown so far (Hermes v1.0.7, `deepseek-v4-flash`):
   failing.
 - Hermes' own `desktop_project switch` refuses a project with no folder on disk ("project has no
   folder"), so it can't file chats into folders made in the app.
+  The app files them itself: `llm.oneshot` (one completion, no tools) picks the folder.
+- `session.list scope=stored` leaves out threads still open elsewhere or left unended by a crash
+  (`gateway/session_listing.py`); the All list also reads `projects.tree` previews, as Hermes'
+  own sidebar does.

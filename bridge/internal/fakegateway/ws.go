@@ -421,6 +421,15 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 	case "projects.list", "projects.get", "projects.create", "projects.update", "projects.archive", "projects.delete",
 		"projects.tree", "projects.project_sessions":
 		return s.projectMethod(method, params)
+	case "llm.oneshot":
+		var p struct {
+			Instructions string `json:"instructions"`
+			Input        string `json:"input"`
+		}
+		if e := decode(params, []string{"profile", "template", "instructions", "input", "variables", "task", "temperature", "max_tokens", "session_id"}, &p); e != nil {
+			return nil, e
+		}
+		return map[string]any{"text": s.oneshot(p.Instructions, p.Input)}, nil
 	case "model.options":
 		var p struct {
 			SessionID string `json:"session_id"`

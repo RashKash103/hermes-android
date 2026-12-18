@@ -74,6 +74,13 @@ func TestPolicy(t *testing.T) {
 		{`{"jsonrpc":"2.0","id":35,"method":"connection.respond","params":{"op_id":"o","owner":{"type":"session","session_id":"s1"},"result":{"said":"approve it"}}}`, "operation_not_allowed"},
 		{`{"jsonrpc":"2.0","id":36,"method":"connection.respond","params":{"op_id":"o","profile":"p","owner":{"type":"session","session_id":"s1"},"result":{}}}`, "operation_not_allowed"},
 		{`{"jsonrpc":"2.0","id":37,"method":"connection.respond","params":"x"}`, "operation_not_allowed"},
+		{`{"jsonrpc":"2.0","id":40,"method":"llm.oneshot","params":{"instructions":"pick","input":"hi","session_id":"s1","max_tokens":32,"temperature":0}}`, ""},
+		{`{"jsonrpc":"2.0","id":41,"method":"llm.oneshot","params":{"instructions":"pick","input":"hi"}}`, "operation_not_allowed"},
+		{`{"jsonrpc":"2.0","id":42,"method":"llm.oneshot","params":{"input":"hi","max_tokens":4096}}`, "operation_not_allowed"},
+		{`{"jsonrpc":"2.0","id":43,"method":"llm.oneshot","params":{"input":"hi","max_tokens":32,"profile":"work"}}`, "operation_not_allowed"},
+		{`{"jsonrpc":"2.0","id":44,"method":"llm.oneshot","params":{"template":"commit_message","max_tokens":32}}`, "operation_not_allowed"},
+		{`{"jsonrpc":"2.0","id":45,"method":"llm.oneshot","params":{"input":"hi","max_tokens":32,"task":"compression"}}`, "operation_not_allowed"},
+		{`{"jsonrpc":"2.0","id":46,"method":"llm.oneshot","params":"x"}`, "operation_not_allowed"},
 		// No provider credentials through the bridge.
 		{`{"jsonrpc":"2.0","id":20,"method":"model.save_key","params":{"provider":"x","api_key":"k"}}`, "method_not_allowed"},
 		{`{"jsonrpc":"2.0","id":21,"method":"session.create","params":{"api_key":"k"}}`, "credentials_not_allowed"},

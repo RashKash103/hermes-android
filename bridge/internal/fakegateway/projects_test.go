@@ -30,7 +30,7 @@ func methodResults(t *testing.T) map[string]*jsonschema.Schema {
 	out := map[string]*jsonschema.Schema{}
 	for i, m := range doc.(map[string]any)["methods"].([]any) {
 		name := m.(map[string]any)["name"].(string)
-		if !strings.HasPrefix(name, "projects.") {
+		if !strings.HasPrefix(name, "projects.") && name != "llm.oneshot" {
 			continue
 		}
 		sch, err := c.Compile(fmt.Sprintf("contract.json#/methods/%d/result/schema", i))
@@ -44,8 +44,8 @@ func methodResults(t *testing.T) map[string]*jsonschema.Schema {
 
 func TestProjectsFlowMatchesTheContract(t *testing.T) {
 	results := methodResults(t)
-	if len(results) < 8 {
-		t.Fatalf("found %d projects.* result schemas in the contract", len(results))
+	if len(results) < 9 {
+		t.Fatalf("found %d projects.* and llm.oneshot result schemas in the contract", len(results))
 	}
 	events := loadEventSchemas(t)
 	s, err := Start(Options{Dir: t.TempDir(), DeltaDelay: time.Microsecond})
@@ -106,6 +106,14 @@ func TestProjectsFlowMatchesTheContract(t *testing.T) {
 	lane := inside["project"].(map[string]any)["repos"].([]any)[0].(map[string]any)["groups"].([]any)[0].(map[string]any)
 	if rows := lane["sessions"].([]any); len(rows) != 1 || rows[0].(map[string]any)["id"] != a {
 		t.Errorf("project_sessions rows: %v", rows)
+	}
+
+	// The folder pick: a stateless one-shot answers with a folder's name, or "none".
+	if got := call("llm.oneshot", map[string]any{"instructions": "pick", "input": "notes for work", "max_tokens": 32})["text"]; got != "Work" {
+		t.Errorf("oneshot picked %v", got)
+	}
+	if got := call("llm.oneshot", map[string]any{"input": "tomatoes", "max_tokens": 32})["text"]; got != "none" {
+		t.Errorf("oneshot without a match: %v", got)
 	}
 
 	// An archived or unknown project can't take sessions.

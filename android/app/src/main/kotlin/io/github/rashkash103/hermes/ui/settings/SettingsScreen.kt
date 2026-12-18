@@ -56,6 +56,7 @@ data class SettingsUiState(
   val skin: HermesSkin? = null,
   val bridgeUrl: String? = null,
   val thinking: ThinkingStyle = ThinkingStyle(),
+  val autoFile: Boolean = true,
 )
 
 /** What the settings screen can change. */
@@ -63,14 +64,15 @@ class SettingsActions(
   val onUseHermesColors: (Boolean) -> Unit = {},
   val onThinkingWords: (Boolean) -> Unit = {},
   val onThinkingFaces: (Boolean) -> Unit = {},
+  val onAutoFile: (Boolean) -> Unit = {},
   val onUnpair: () -> Unit = {},
 )
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(private val settings: SettingsStore, global: GlobalEvents) : ViewModel() {
   val state: StateFlow<SettingsUiState> =
-    combine(settings.useHermesColors, global.state, settings.credentials, settings.thinkingStyle) { on, g, creds, thinking ->
-      SettingsUiState(on, g.skin, creds?.bridgeUrl, thinking)
+    combine(settings.useHermesColors, global.state, settings.credentials, settings.thinkingStyle, settings.autoFile) { on, g, creds, thinking, file ->
+      SettingsUiState(on, g.skin, creds?.bridgeUrl, thinking, file)
     }
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
 
@@ -85,6 +87,10 @@ class SettingsViewModel @Inject constructor(private val settings: SettingsStore,
   fun setThinkingFaces(on: Boolean) {
     viewModelScope.launch { settings.setThinkingFaces(on) }
   }
+
+  fun setAutoFile(on: Boolean) {
+    viewModelScope.launch { settings.setAutoFile(on) }
+  }
 }
 
 @Composable
@@ -93,7 +99,7 @@ fun SettingsRoute(onBack: () -> Unit, onUnpair: () -> Unit, viewModel: SettingsV
   SettingsScreen(
     state,
     onBack,
-    SettingsActions(viewModel::setUseHermesColors, viewModel::setThinkingWords, viewModel::setThinkingFaces, onUnpair),
+    SettingsActions(viewModel::setUseHermesColors, viewModel::setThinkingWords, viewModel::setThinkingFaces, viewModel::setAutoFile, onUnpair),
   )
 }
 
@@ -161,6 +167,16 @@ fun SettingsScreen(state: SettingsUiState, onBack: () -> Unit, actions: Settings
         },
         modifier = Modifier.testTag("settings-thinking-faces"),
       ) { Text("Show Hermes' faces") }
+
+      SectionHeader("Folders")
+      SegmentedListItem(
+        checked = state.autoFile,
+        onCheckedChange = actions.onAutoFile,
+        shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
+        supportingContent = { Text("When you start a thread outside a folder, Hermes picks the folder it fits. You can undo it.") },
+        trailingContent = { Switch(checked = state.autoFile, onCheckedChange = null) },
+        modifier = Modifier.testTag("settings-auto-file"),
+      ) { Text("File new threads") }
 
       SectionHeader("Bridge")
       state.bridgeUrl?.let {

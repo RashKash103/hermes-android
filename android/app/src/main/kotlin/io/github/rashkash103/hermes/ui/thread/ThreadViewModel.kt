@@ -20,7 +20,11 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import io.github.rashkash103.hermes.data.SettingsStore
 
 /** The model picker's state. [busy] is true while a switch is in flight. */
 data class ModelPickerState(
@@ -40,6 +44,8 @@ data class ThreadUiState(
   val notice: String? = null,
   /** Hermes' folders, loaded when the user goes to move this thread. */
   val folders: List<Folder> = emptyList(),
+  /** The folder this new thread was just filed in, for a note with Undo. */
+  val filed: Folder? = null,
 ) {
   val canSend: Boolean get() = transcript != null && connection == ConnectionState.Connected
 
@@ -51,7 +57,12 @@ data class ThreadUiState(
 class ThreadViewModel @Inject constructor(
   private val repository: ThreadRepository,
   private val folderRepository: FolderRepository? = null,
+  private val settings: SettingsStore? = null,
 ) : ViewModel() {
+  private val filed = MutableStateFlow<Folder?>(null)
+
+  /** True for a new thread until its first message goes out; that message decides its folder. */
+  private var unsent = false
   private val folders = MutableStateFlow<List<Folder>>(emptyList())
   private var folderId: String? = null
   private val mainSession = MutableStateFlow<String?>(null)
@@ -64,7 +75,8 @@ class ThreadViewModel @Inject constructor(
       mainSession,
       models,
       folders,
-    ) { s, main, m, f -> s.copy(isMain = main != null && s.transcript?.sessionId == main, models = m, folders = f) }
+      filed,
+    ) { s, main, m, f, done -> s.copy(isMain = main != null && s.transcript?.sessionId == main, models = m, folders = f, filed = done) }
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ThreadUiState())
 
   private var started = false
@@ -91,6 +103,7 @@ class ThreadViewModel @Inject constructor(
     started = true
     if (isMain) mainSession.value = sessionId
     this.folderId = folderId
+    unsent = sessionId == null
     repository.open(sessionId, folderId)
   }
 
@@ -104,6 +117,7 @@ class ThreadViewModel @Inject constructor(
   fun moveToFolder(id: String?) {
     viewModelScope.launch {
       val failed = repository.moveToFolder(id)
+      if (failed == null) folderId = id
       val name = folders.value.firstOrNull { it.id == id }?.name
       notice.value = failed ?: if (name != null) "Moved to $name" else "Took it out of its folder"
     }
@@ -125,7 +139,48 @@ class ThreadViewModel @Inject constructor(
   }
 
   fun send(text: String) {
-    if (text.isNotBlank()) repository.submit(text.trim())
+    if (text.isBlank()) return
+    val message = text.trim()
+    val first = unsent
+    unsent = false
+    repository.submit(message)
+    if (first && folderId == null && mainSession.value == null) fileNewThread(message)
+  }
+
+  /**
+   * Files a new thread started outside any folder: Hermes picks from the user's folders by its
+   * first message, and the app moves it (Hermes' own desktop_project tool only files into folders
+   * tied to a directory, which the app's aren't). Off in settings, or with no folders, it does nothing.
+   */
+  private fun fileNewThread(message: String) {
+    val repo = folderRepository ?: return
+    viewModelScope.launch {
+      if (settings?.autoFile?.first() == false) return@launch
+      val sessionId = withTimeoutOrNull(FILE_WAIT_MS) {
+        repository.transcript.map { it?.sessionId }.filterNotNull().first()
+      } ?: return@launch
+      val list = runCatching { repo.list() }.getOrNull().orEmpty()
+      if (list.isEmpty()) return@launch
+      folders.value = list
+      val pick = repo.suggest(sessionId, message, list) ?: return@launch
+      // The user may have moved on, or filed it themselves, while Hermes was choosing.
+      if (repository.transcript.value?.sessionId != sessionId || folderId != null) return@launch
+      if (repository.moveToFolder(pick.id) == null) {
+        folderId = pick.id
+        filed.value = pick
+      }
+    }
+  }
+
+  /** Takes a thread Hermes just filed back out of its folder. */
+  fun undoFiling() {
+    filed.value = null
+    folderId = null
+    viewModelScope.launch { repository.moveToFolder(null)?.let { notice.value = it } }
+  }
+
+  fun filedShown() {
+    filed.value = null
   }
 
   fun stop() = repository.interrupt()
@@ -133,7 +188,10 @@ class ThreadViewModel @Inject constructor(
   fun answer(promptId: String, generation: Long, answer: String) = repository.answerQuestion(promptId, generation, answer)
 
   /** A new thread, in the folder this one was started in. */
-  fun newThread() = repository.open(null, folderId)
+  fun newThread() {
+    unsent = true
+    repository.open(null, folderId)
+  }
 
   fun dismissError() = repository.clearError()
 
@@ -185,3 +243,6 @@ class ThreadViewModel @Inject constructor(
     viewModelScope.launch { repository.setReasoningEffort(effort)?.let { notice.value = it } }
   }
 }
+
+/** How long a new thread's first message may take to get a session before filing gives up. */
+private const val FILE_WAIT_MS = 30_000L

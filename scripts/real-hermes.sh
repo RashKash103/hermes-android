@@ -82,6 +82,8 @@ EOF
 }
 
 down() {
+  # A clean stop lets Hermes end its sessions; a kill leaves them unended.
+  docker stop -t 30 "$NAME-bridge" "$NAME" >/dev/null 2>&1 || true
   docker rm -f "$NAME-bridge" "$NAME" >/dev/null
   echo stopped
 }

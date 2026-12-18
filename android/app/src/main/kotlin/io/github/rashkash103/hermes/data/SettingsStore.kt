@@ -67,6 +67,13 @@ class SettingsStore(private val store: DataStore<Preferences>) {
     store.edit { it[THINKING_FACES] = on }
   }
 
+  /** Whether a new thread started outside any folder is filed into the folder Hermes picks. On by default. */
+  val autoFile: Flow<Boolean> = store.data.map { it[AUTO_FILE] ?: true }
+
+  suspend fun setAutoFile(on: Boolean) {
+    store.edit { it[AUTO_FILE] = on }
+  }
+
   /** The last skin Hermes sent, so its colours are there before the gateway connects. */
   val cachedSkin: Flow<HermesSkin?> = store.data.map { p -> p[SKIN]?.let(HermesSkin::decode) }
 
@@ -85,7 +92,9 @@ class SettingsStore(private val store: DataStore<Preferences>) {
       val colors = it[USE_HERMES_COLORS]
       val words = it[THINKING_WORDS]
       val faces = it[THINKING_FACES]
+      val autoFile = it[AUTO_FILE]
       it.clear()
+      if (autoFile != null) it[AUTO_FILE] = autoFile
       if (colors != null) it[USE_HERMES_COLORS] = colors
       if (words != null) it[THINKING_WORDS] = words
       if (faces != null) it[THINKING_FACES] = faces
@@ -102,5 +111,6 @@ class SettingsStore(private val store: DataStore<Preferences>) {
     val SKIN = stringPreferencesKey("hermes_skin")
     val THINKING_WORDS = booleanPreferencesKey("thinking_words")
     val THINKING_FACES = booleanPreferencesKey("thinking_faces")
+    val AUTO_FILE = booleanPreferencesKey("auto_file")
   }
 }

@@ -1,5 +1,6 @@
 package io.github.rashkash103.hermes.data
 
+import io.github.rashkash103.hermes.core.rpc.RpcException
 import io.github.rashkash103.hermes.core.rpc.bool
 import io.github.rashkash103.hermes.core.rpc.double
 import io.github.rashkash103.hermes.core.rpc.objects
@@ -54,9 +55,9 @@ class ThreadListRepository(
         cursor?.let { put("cursor", it) }
       },
     ).jsonObject
-    val rows = parse(result)
     val next = result.string("next_cursor")
-    if (q != null || cursor != null) return ThreadPage(null, rows, next)
+    if (q != null || cursor != null) return ThreadPage(null, parse(result), next)
+    val rows = merge(parse(result), treeRows())
     val mainId = runCatching { mainSessionId() }.getOrNull()
       ?: return ThreadPage(null, rows, next)
     val main = rows.firstOrNull { it.id == mainId }
@@ -64,9 +65,30 @@ class ThreadListRepository(
     return ThreadPage(main, rows.filterNot { it.id == mainId }, next)
   }
 
+  /**
+   * The newest threads of every node in Hermes' project tree (folders, Home and directory groups),
+   * one call. session.list scope=stored leaves out threads still open somewhere (Desktop's live
+   * feed) and ones a crash left unended (gateway/session_listing.py stored_picker_sessions); the
+   * tree, which Hermes' own sidebar reads, has them all.
+   */
+  private suspend fun treeRows(): List<ThreadSummary> = try {
+    gateway.call("projects.tree", buildJsonObject { put("preview_limit", PAGE) })
+      .jsonObject.objects("projects").flatMap(FolderRepository::nodeRows)
+  } catch (e: RpcException) {
+    emptyList()
+  }
+
   companion object {
     const val PAGE = 50
     private const val MAX_QUERY = 200
+
+    /** [listed] rows (they carry the last reply and whether it's running) plus the tree's others, newest first. */
+    internal fun merge(listed: List<ThreadSummary>, tree: List<ThreadSummary>): List<ThreadSummary> {
+      val known = listed.mapTo(HashSet()) { it.id }
+      val extra = tree.filterNot { it.id in known }.distinctBy { it.id }
+      // Hermes already orders its list; re-sort only to place what the tree adds.
+      return if (extra.isEmpty()) listed else (listed + extra).sortedByDescending { it.lastActive ?: 0.0 }
+    }
 
     fun parse(result: JsonObject): List<ThreadSummary> = result.objects("sessions").mapNotNull { row ->
       val id = row.string("session_id") ?: row.string("id") ?: return@mapNotNull null

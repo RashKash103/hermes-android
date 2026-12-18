@@ -148,16 +148,24 @@ func (s *Server) projectMethod(method string, params json.RawMessage) (any, *rpc
 		s.projectsChangedLocked()
 		return s.projectsPayloadLocked(), nil
 	case "projects.tree":
-		if e := decode(params, []string{"profile", "preview_limit", "session_limit", "per_project_limit", "pinned_ids"}, &struct{}{}); e != nil {
+		var p struct {
+			PreviewLimit int `json:"preview_limit"`
+		}
+		if e := decode(params, []string{"profile", "preview_limit", "session_limit", "per_project_limit", "pinned_ids"}, &p); e != nil {
 			return nil, e
+		}
+		// Hermes: int(preview_limit or 3), no cap (tui_gateway/methods_config.py).
+		preview := p.PreviewLimit
+		if preview == 0 {
+			preview = 3
 		}
 		nodes := []any{}
 		for _, pr := range s.projects {
 			if !pr.deleted && !pr.archived {
-				nodes = append(nodes, s.projectNodeLocked(pr.id, false))
+				nodes = append(nodes, s.projectNodeLocked(pr.id, false, preview))
 			}
 		}
-		nodes = append(nodes, s.projectNodeLocked("", false))
+		nodes = append(nodes, s.projectNodeLocked("", false, preview))
 		return map[string]any{"projects": nodes, "active_id": nil, "scoped_session_ids": []string{}}, nil
 	case "projects.project_sessions":
 		var p struct {
@@ -175,7 +183,7 @@ func (s *Server) projectMethod(method string, params json.RawMessage) (any, *rpc
 		if id == noProjectID {
 			id = ""
 		}
-		return map[string]any{"project": s.projectNodeLocked(id, true)}, nil
+		return map[string]any{"project": s.projectNodeLocked(id, true, 3)}, nil
 	}
 	return nil, unknownMethod(method)
 }
@@ -184,7 +192,7 @@ func (s *Server) projectMethod(method string, params json.RawMessage) (any, *rpc
 const noProjectID = "__no_project__"
 
 // projectNodeLocked builds a ProjectTreeNode for project id ("" for Home); hydrate fills the lane.
-func (s *Server) projectNodeLocked(id string, hydrate bool) map[string]any {
+func (s *Server) projectNodeLocked(id string, hydrate bool, previewLimit int) map[string]any {
 	var members []*session
 	for _, sid := range s.order {
 		sess := s.sessions[sid]
@@ -203,7 +211,7 @@ func (s *Server) projectNodeLocked(id string, hydrate bool) map[string]any {
 		rows = append(rows, treeRow(sess))
 		last = max(last, sess.lastActive)
 	}
-	preview := rows[:min(3, len(rows))]
+	preview := rows[:max(0, min(previewLimit, len(rows)))]
 	node := map[string]any{
 		"id": id, "label": "Home", "path": nil, "color": nil, "icon": nil, "isAuto": false, "isNoProject": id == "",
 		"sessionCount": len(members), "lastActive": last, "totalTokens": 0, "totalCostUsd": 0.0,
@@ -290,4 +298,18 @@ func (s *Server) sidebarLocked(sess *session, payload json.RawMessage) (map[stri
 		pid = *stored
 	}
 	return map[string]any{"project_membership": wire, "project_id": pid}, nil
+}
+
+// oneshot stands in for a model asked to pick a folder: the first live project whose name appears
+// in the input, else "none". Real Hermes sends instructions and input to the model with no tools.
+func (s *Server) oneshot(_, input string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	lower := strings.ToLower(input)
+	for _, p := range s.projects {
+		if !p.deleted && !p.archived && strings.Contains(lower, strings.ToLower(p.name)) {
+			return p.name
+		}
+	}
+	return "none"
 }

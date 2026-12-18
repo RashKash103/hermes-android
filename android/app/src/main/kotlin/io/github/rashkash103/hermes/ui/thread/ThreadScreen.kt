@@ -110,7 +110,7 @@ fun ThreadRoute(
       onDismissNotification = viewModel::dismissNotification,
       onRevealed = viewModel::revealed,
     ),
-    folders = ThreadFolderActions(viewModel::loadFolders, viewModel::moveToFolder, viewModel::createFolderAndMove),
+    folders = ThreadFolderActions(viewModel::loadFolders, viewModel::moveToFolder, viewModel::createFolderAndMove, viewModel::undoFiling, viewModel::filedShown),
   )
 }
 
@@ -119,6 +119,8 @@ data class ThreadFolderActions(
   val onOpen: () -> Unit = {},
   val onMove: (String?) -> Unit = {},
   val onCreate: (String, String?) -> Unit = { _, _ -> },
+  val onUndoFiling: () -> Unit = {},
+  val onFiledShown: () -> Unit = {},
 )
 
 /** What the cards and status strip can ask for. */
@@ -196,6 +198,11 @@ fun ThreadScreen(
     val result = snackbar.showSnackbar(error, actionLabel = "New thread", withDismissAction = true)
     if (result == SnackbarResult.ActionPerformed) onNewThread()
     onDismissError()
+  }
+  LaunchedEffect(state.filed) {
+    val folder = state.filed ?: return@LaunchedEffect
+    val result = snackbar.showSnackbar("Filed in ${folder.name}", actionLabel = "Undo", withDismissAction = true)
+    if (result == SnackbarResult.ActionPerformed) folders.onUndoFiling() else folders.onFiledShown()
   }
   LaunchedEffect(state.notice) {
     val notice = state.notice ?: return@LaunchedEffect
