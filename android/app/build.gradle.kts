@@ -2,45 +2,103 @@ plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
   alias(libs.plugins.kotlin.serialization)
+  alias(libs.plugins.ksp)
+  alias(libs.plugins.hilt)
+  alias(libs.plugins.room)
+  jacoco
 }
+
+// Firebase is configured from Gradle properties (or HERMES_FIREBASE_* env vars in CI)
+// instead of google-services.json, so nothing Firebase-specific lives in git and the
+// foss flavor never touches Firebase.
+fun firebaseValue(name: String): String =
+  (providers.gradleProperty("hermes.firebase.$name").orNull
+    ?: providers.environmentVariable("HERMES_FIREBASE_${name.uppercase()}").orNull
+    ?: "")
 
 android {
   namespace = "io.github.rashkash103.hermes"
-  compileSdk = 37
+  compileSdk {
+    version = release(37) { minorApiLevel = 2 }
+  }
+
   defaultConfig {
     applicationId = "io.github.rashkash103.hermes"
     minSdk = 36
     targetSdk = 37
     versionCode = 1
-    versionName = "1.0"
+    versionName = "0.1.0"
+    testInstrumentationRunner = "io.github.rashkash103.hermes.HiltTestRunner"
+  }
+
+  flavorDimensions += "push"
+  productFlavors {
+    create("fcm") {
+      dimension = "push"
+      buildConfigField("String", "FIREBASE_PROJECT_ID", "\"${firebaseValue("projectId")}\"")
+      buildConfigField("String", "FIREBASE_APP_ID", "\"${firebaseValue("appId")}\"")
+      buildConfigField("String", "FIREBASE_API_KEY", "\"${firebaseValue("apiKey")}\"")
+      buildConfigField("String", "FIREBASE_SENDER_ID", "\"${firebaseValue("senderId")}\"")
+    }
+    create("foss") {
+      dimension = "push"
+      applicationIdSuffix = ".foss"
+    }
   }
 
   buildTypes {
+    debug {
+      applicationIdSuffix = ".debug"
+      enableUnitTestCoverage = true
+    }
     release {
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }
   }
+
   compileOptions {
-    sourceCompatibility = JavaVersion.VERSION_17
-    targetCompatibility = JavaVersion.VERSION_17
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
   }
   buildFeatures {
     compose = true
+    buildConfig = true
     aidl = false
-    buildConfig = false
     shaders = false
   }
-
+  testOptions {
+    unitTests {
+      isIncludeAndroidResources = true
+      all { it.systemProperty("hermes.contractDir", rootProject.file("../contract").absolutePath) }
+    }
+    animationsDisabled = true
+  }
   packaging {
     resources {
       excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
   }
+  lint {
+    warningsAsErrors = false
+    abortOnError = true
+    checkDependencies = true
+  }
 }
 
 kotlin {
-  jvmToolchain(17)
+  jvmToolchain(21)
+  compilerOptions {
+    optIn.addAll(
+      "androidx.compose.material3.ExperimentalMaterial3Api",
+      "androidx.compose.material3.ExperimentalMaterial3ExpressiveApi",
+    )
+  }
+}
+
+room {
+  schemaDirectory("$projectDir/schemas")
 }
 
 dependencies {
@@ -48,37 +106,63 @@ dependencies {
   implementation(composeBom)
   androidTestImplementation(composeBom)
 
-  // Core Android dependencies
   implementation(libs.androidx.core.ktx)
-  implementation(libs.androidx.lifecycle.runtime.ktx)
   implementation(libs.androidx.activity.compose)
-
-  // Arch Components
+  implementation(libs.androidx.lifecycle.runtime.ktx)
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.lifecycle.viewmodel.compose)
+  implementation(libs.androidx.lifecycle.process)
 
-  // Compose
   implementation(libs.androidx.compose.ui)
   implementation(libs.androidx.compose.ui.tooling.preview)
   implementation(libs.androidx.compose.material3)
-  // Tooling
   debugImplementation(libs.androidx.compose.ui.tooling)
-  // Instrumented tests
-  androidTestImplementation(libs.androidx.compose.ui.test.junit4)
-  debugImplementation(libs.androidx.compose.ui.test.manifest)
 
-  // Local tests: jUnit, coroutines, Android runner
+  implementation(libs.androidx.navigation3.ui)
+  implementation(libs.androidx.navigation3.runtime)
+  implementation(libs.androidx.lifecycle.viewmodel.navigation3)
+
+  implementation(libs.hilt.android)
+  ksp(libs.hilt.compiler)
+  // Hilt 2.61 bundles a kotlin-metadata-jvm that cannot read Kotlin 2.5 metadata.
+  ksp(libs.kotlin.metadata.jvm)
+  implementation(libs.androidx.hilt.lifecycle.viewmodel.compose)
+
+  implementation(libs.androidx.datastore.preferences)
+  implementation(libs.androidx.room.runtime)
+  implementation(libs.androidx.room.ktx)
+  ksp(libs.androidx.room.compiler)
+
+  implementation(libs.kotlinx.coroutines.android)
+  implementation(libs.kotlinx.serialization.json)
+  implementation(libs.okhttp)
+  implementation(libs.markdown.renderer.m3)
+
+  implementation(libs.androidx.camera.camera2)
+  implementation(libs.androidx.camera.lifecycle)
+  implementation(libs.androidx.camera.compose)
+  implementation(libs.zxing.core)
+
+  "fcmImplementation"(libs.firebase.messaging)
+
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
+  testImplementation(libs.turbine)
+  testImplementation(libs.robolectric)
+  testImplementation(libs.okhttp.mockwebserver)
+  testImplementation(libs.androidx.test.core)
+  testImplementation(libs.androidx.test.ext.junit)
+  testImplementation(composeBom)
+  testImplementation(libs.androidx.compose.ui.test.junit4)
+  debugImplementation(libs.androidx.compose.ui.test.manifest)
 
-  // Instrumented tests: jUnit rules and runners
   androidTestImplementation(libs.androidx.test.core)
   androidTestImplementation(libs.androidx.test.ext.junit)
   androidTestImplementation(libs.androidx.test.runner)
   androidTestImplementation(libs.androidx.test.espresso.core)
-
-  // Navigation
-  implementation(libs.androidx.navigation3.ui)
-  implementation(libs.androidx.navigation3.runtime)
-  implementation(libs.androidx.lifecycle.viewmodel.navigation3)
+  androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+  androidTestImplementation(libs.hilt.android.testing)
+  kspAndroidTest(libs.hilt.compiler)
+  kspAndroidTest(libs.kotlin.metadata.jvm)
+  androidTestImplementation(libs.kotlinx.coroutines.test)
 }
