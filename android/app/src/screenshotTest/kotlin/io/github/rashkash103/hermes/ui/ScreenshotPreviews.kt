@@ -11,6 +11,7 @@ import io.github.rashkash103.hermes.data.GlobalState
 import io.github.rashkash103.hermes.data.HermesDisplay
 import io.github.rashkash103.hermes.data.HermesSkin
 import io.github.rashkash103.hermes.data.Transcript
+import io.github.rashkash103.hermes.ui.settings.SettingsActions
 import io.github.rashkash103.hermes.ui.settings.SettingsScreen
 import io.github.rashkash103.hermes.ui.settings.SettingsUiState
 import io.github.rashkash103.hermes.ui.pairing.PairingScreen
@@ -178,14 +179,14 @@ private val aresSkin = HermesSkin("ares", mapOf("primary" to "#C0392B"), emptyMa
 @PhonePreviews
 @Composable
 fun Settings() = HermesTheme(dynamicColor = false) {
-  SettingsScreen(SettingsUiState(useHermesColors = true, skin = aresSkin, bridgeUrl = "https://hermes-bridge.example.com"), {}, {}, {})
+  SettingsScreen(SettingsUiState(useHermesColors = true, skin = aresSkin, bridgeUrl = "https://hermes-bridge.example.com"), {}, SettingsActions())
 }
 
 @PreviewTest
 @PhonePreviews
 @Composable
 fun SettingsNoSkin() = HermesTheme(dynamicColor = false) {
-  SettingsScreen(SettingsUiState(bridgeUrl = "https://hermes-bridge.example.com"), {}, {}, {})
+  SettingsScreen(SettingsUiState(bridgeUrl = "https://hermes-bridge.example.com"), {}, SettingsActions())
 }
 
 /** The running thread in the colours of Hermes' "ares" skin. */

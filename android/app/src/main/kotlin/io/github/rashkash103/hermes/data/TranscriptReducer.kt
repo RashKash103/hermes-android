@@ -165,7 +165,7 @@ object TranscriptReducer {
       }
       "reasoning.available" -> reasoningBlock(t, p.string("text") ?: return t, now)
       // Not reasoning: the "waiting on the provider" phrase; "" clears it (local_viewer_events.py:43-44).
-      "thinking.delta" -> t.copy(status = p.string("text")?.takeIf { it.isNotBlank() })
+      "thinking.delta" -> t.copy(thinking = p.string("text")?.takeIf { it.isNotBlank() })
       "agent.step" -> t.copy(step = p.long("iteration")?.toInt())
 
       // --- Tools ---
@@ -314,6 +314,7 @@ object TranscriptReducer {
       suggestion = null,
       step = null,
       status = null,
+      thinking = null,
     )
   }
 
@@ -418,6 +419,7 @@ object TranscriptReducer {
       turnComplete = true,
       compacting = false,
       status = null,
+      thinking = null,
       step = null,
       usage = Payloads.usage(p.obj("usage")) ?: t.usage,
     )

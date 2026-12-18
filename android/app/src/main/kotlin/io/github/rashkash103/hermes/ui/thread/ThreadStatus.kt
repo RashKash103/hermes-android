@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -39,6 +40,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -57,6 +59,8 @@ import io.github.rashkash103.hermes.data.HermesNotification
 import io.github.rashkash103.hermes.data.ProcessOutput
 import io.github.rashkash103.hermes.data.SessionControl
 import io.github.rashkash103.hermes.data.TodoList
+import io.github.rashkash103.hermes.data.ThinkingPhrase
+import io.github.rashkash103.hermes.data.ThinkingStyle
 import io.github.rashkash103.hermes.data.Transcript
 import io.github.rashkash103.hermes.data.Usage
 import io.github.rashkash103.hermes.ui.theme.CodeStyle
@@ -67,16 +71,24 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** What Hermes is doing while a turn runs: the status line, step and provider-wait phrase. */
-internal fun workingLabel(t: Transcript): String = when {
-  t.compacting -> t.status ?: "Compacting the conversation…"
+internal fun workingLabel(t: Transcript, style: ThinkingStyle = ThinkingStyle()): String = when {
+  t.compacting -> t.status ?: "Compacting the conversation"
   t.status != null -> t.status
+  style.words && t.thinking != null -> ThinkingPhrase.parse(t.thinking)?.label(style.faces) ?: "Working"
   t.step != null && t.step > 1 -> "Working · step ${t.step}"
   else -> "Working"
-}
+}.trimEnd('.', '…', ' ')
+
+/** The phone's [ThinkingStyle], provided at the root from the settings. */
+val LocalThinkingStyle = staticCompositionLocalOf { ThinkingStyle() }
 
 /** Whether [ThreadStatusStrip] has anything to show. */
 internal fun hasStatus(t: Transcript): Boolean =
-  t.todos != null || t.control != null || t.processes.isNotEmpty() || t.usage?.contextPercent != null
+  visibleTodos(t) != null || t.control != null || t.processes.isNotEmpty() || t.usage?.contextPercent != null
+
+/** The task list, until the turn that finished it is over: a done list has nothing left to say. */
+internal fun visibleTodos(t: Transcript): TodoList? =
+  t.todos?.takeUnless { list -> !t.running && list.items.all { it.status == "completed" || it.status == "cancelled" } }
 
 /**
  * The strip above the composer: the task list, goal / loop / heartbeat, background processes and
@@ -85,7 +97,7 @@ internal fun hasStatus(t: Transcript): Boolean =
 @Composable
 fun ThreadStatusStrip(t: Transcript, onProcesses: () -> Unit, modifier: Modifier = Modifier) {
   Column(modifier.fillMaxWidth().animateContentSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-    t.todos?.let { TodoStrip(it) }
+    visibleTodos(t)?.let { TodoStrip(it) }
     val chips = controlChips(t.control) + listOfNotNull(
       t.processes.values.count { it.open }.takeIf { it > 0 }?.let { n -> Chip(R.drawable.ic_terminal, if (n == 1) "1 process" else "$n processes", onProcesses) },
       t.processes.takeIf { it.isNotEmpty() && it.values.none { p -> p.open } }?.let { Chip(R.drawable.ic_terminal, "Output", onProcesses) },
@@ -143,8 +155,9 @@ fun TodoStrip(todos: TodoList, modifier: Modifier = Modifier) {
     modifier = modifier.fillMaxWidth().testTag("todo-strip"),
   ) {
     Column(
-      Modifier.clickable(role = Role.Button, onClickLabel = if (open) "Hide tasks" else "Show tasks") { open = !open }.padding(12.dp).animateContentSize(),
-      verticalArrangement = Arrangement.spacedBy(6.dp),
+      Modifier.clickable(role = Role.Button, onClickLabel = if (open) "Hide tasks" else "Show tasks") { open = !open }
+        .padding(horizontal = 12.dp, vertical = 8.dp).animateContentSize(),
+      verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Icon(painterResource(R.drawable.ic_checklist), null, Modifier.size(18.dp))
@@ -157,7 +170,11 @@ fun TodoStrip(todos: TodoList, modifier: Modifier = Modifier) {
         )
         Text("${todos.done}/${todos.items.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
       }
-      LinearWavyProgressIndicator(progress = { todos.done.toFloat() / todos.items.size.coerceAtLeast(1) }, modifier = Modifier.fillMaxWidth())
+      LinearWavyProgressIndicator(
+        progress = { todos.done.toFloat() / todos.items.size.coerceAtLeast(1) },
+        modifier = Modifier.fillMaxWidth().height(6.dp),
+        amplitude = { 0.5f },
+      )
       AnimatedVisibility(open) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
           todos.items.forEach { todo ->

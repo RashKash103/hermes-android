@@ -134,10 +134,14 @@ class TranscriptEventsTest {
 
   @Test
   fun workingStatusComesAndGoes() {
-    var t = started().apply(ev("thinking.delta", """{"text":"Waiting for the provider"}"""), ev("agent.step", """{"iteration":3}"""))
-    assertEquals("Waiting for the provider", t.status)
+    var t = started().apply(ev("thinking.delta", """{"text":"(⚔) forging..."}"""), ev("agent.step", """{"iteration":3}"""))
+    assertEquals("(⚔) forging...", t.thinking)
     assertEquals(3, t.step)
+    // Hermes clears its phrase when the model call returns, not when text starts.
     t = t.apply(ev("message.delta", """{"text":"a","turn_id":"t1","segment":0,"offset":0}"""))
+    assertEquals("(⚔) forging...", t.thinking)
+    t = t.apply(ev("thinking.delta", """{"text":""}"""))
+    assertNull(t.thinking)
     assertNull(t.status)
     t = t.apply(ev("status.update", """{"kind":"compacting","text":"Compacting…"}"""))
     assertTrue(t.compacting)

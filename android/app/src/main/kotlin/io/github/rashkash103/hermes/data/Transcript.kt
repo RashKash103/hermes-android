@@ -299,6 +299,8 @@ data class Transcript(
   val usage: Usage? = null,
   /** A short line about what Hermes is doing right now (status.update, the provider-wait phrase). */
   val status: String? = null,
+  /** The last `thinking.delta`: Hermes' thinking phrase for the model call in flight. */
+  val thinking: String? = null,
   /** Context compaction is under way. */
   val compacting: Boolean = false,
   /** The agent loop's step in this turn (agent.step). */

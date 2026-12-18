@@ -55,6 +55,18 @@ class SettingsStore(private val store: DataStore<Preferences>) {
     store.edit { it[USE_HERMES_COLORS] = on }
   }
 
+  /** How the working line shows Hermes' thinking phrases ("(⚔) forging..."): its words on, its faces off by default. */
+  val thinkingStyle: Flow<ThinkingStyle> =
+    store.data.map { ThinkingStyle(words = it[THINKING_WORDS] ?: true, faces = it[THINKING_FACES] ?: false) }
+
+  suspend fun setThinkingWords(on: Boolean) {
+    store.edit { it[THINKING_WORDS] = on }
+  }
+
+  suspend fun setThinkingFaces(on: Boolean) {
+    store.edit { it[THINKING_FACES] = on }
+  }
+
   /** The last skin Hermes sent, so its colours are there before the gateway connects. */
   val cachedSkin: Flow<HermesSkin?> = store.data.map { p -> p[SKIN]?.let(HermesSkin::decode) }
 
@@ -69,9 +81,14 @@ class SettingsStore(private val store: DataStore<Preferences>) {
   /** Forgets the pairing and everything tied to it. The colour choice belongs to the phone, so it stays. */
   suspend fun clear() {
     store.edit {
+      // Display choices belong to the phone, not the pairing.
       val colors = it[USE_HERMES_COLORS]
+      val words = it[THINKING_WORDS]
+      val faces = it[THINKING_FACES]
       it.clear()
       if (colors != null) it[USE_HERMES_COLORS] = colors
+      if (words != null) it[THINKING_WORDS] = words
+      if (faces != null) it[THINKING_FACES] = faces
     }
   }
 
@@ -83,5 +100,7 @@ class SettingsStore(private val store: DataStore<Preferences>) {
     val AUTH_CREDENTIAL = stringPreferencesKey("auth_credential")
     val USE_HERMES_COLORS = booleanPreferencesKey("use_hermes_colors")
     val SKIN = stringPreferencesKey("hermes_skin")
+    val THINKING_WORDS = booleanPreferencesKey("thinking_words")
+    val THINKING_FACES = booleanPreferencesKey("thinking_faces")
   }
 }

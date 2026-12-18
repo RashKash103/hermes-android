@@ -90,7 +90,7 @@ object SampleThreads {
     running = true,
     executionGeneration = 4,
     step = 6,
-    status = "Waiting for the provider",
+    thinking = "(⚔) holding the line...",
     todos = TodoList(
       listOf(
         Todo("1", "Bump the version", "completed", null),

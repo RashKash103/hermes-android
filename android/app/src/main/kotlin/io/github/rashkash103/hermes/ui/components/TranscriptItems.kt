@@ -369,14 +369,20 @@ fun ToolCard(item: TranscriptItem.Tool, modifier: Modifier = Modifier) {
         }
         if (item.output != null || item.diff != null) ExpandIcon(expanded)
       }
-      if (item.labels.isNotEmpty() || item.risk != null) {
+      if (item.labels.isNotEmpty() || item.risk?.let { it.redacted || it.level !in QUIET_RISKS } == true) {
         FlowRow(
           horizontalArrangement = Arrangement.spacedBy(6.dp),
           verticalArrangement = Arrangement.spacedBy(6.dp),
           modifier = Modifier.padding(start = 52.dp, top = 8.dp),
         ) {
-          item.risk?.let { risk ->
-            ToolChip((if (risk.redacted) "Redacted" else "Risk: ${risk.level}"), colors.errorContainer, colors.onErrorContainer, R.drawable.ic_shield)
+          item.risk?.takeIf { it.redacted || it.level !in QUIET_RISKS }?.let { risk ->
+            val severe = risk.redacted || risk.level in SEVERE_RISKS
+            ToolChip(
+              if (risk.redacted) "Redacted" else "Risk: ${risk.level}",
+              if (severe) colors.errorContainer else colors.tertiaryContainer,
+              if (severe) colors.onErrorContainer else colors.onTertiaryContainer,
+              R.drawable.ic_shield,
+            )
           }
           item.labels.forEach { label -> ToolChip(listOfNotNull(label.emoji, label.text).joinToString(" "), colors.surfaceContainerHighest, colors.onSurfaceVariant, null) }
         }
@@ -571,6 +577,10 @@ fun DeliveryCard(item: TranscriptItem.ScheduledDelivery, modifier: Modifier = Mo
 
 private const val MAX_OUTPUT = 20_000
 private const val MAX_DIFF_LINES = 2_000
+
+/** tool.output_risk levels not worth a badge, and those shown as errors. */
+private val QUIET_RISKS = setOf("none", "low", "safe")
+private val SEVERE_RISKS = setOf("high", "critical")
 
 /** `web_search` → `Web search`. */
 fun humanize(name: String): String =

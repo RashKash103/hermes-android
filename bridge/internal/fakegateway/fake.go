@@ -65,6 +65,10 @@ type Server struct {
 	conns    map[*conn]struct{}
 	// broadcasts records global events sent, for tests.
 	broadcasts []map[string]any
+	// skin is the gateway's current skin: gateway.ready reports it, skin.changed replaces it.
+	skin fakeSkin
+	// calls counts model calls, to vary the thinking phrase.
+	calls int
 	// PeerAllowed simulates the SO_PEERCRED same-user check. Default: allowed.
 	peerAllowed bool
 	// Received records every frame clients sent, for assertions.
@@ -97,6 +101,7 @@ func Start(opts Options) (*Server, error) {
 		sessions:    map[string]*session{},
 		conns:       map[*conn]struct{}{},
 		peerAllowed: true,
+		skin:        defaultSkin(),
 	}
 	sock := filepath.Join(opts.Dir, "gateway.sock")
 	_ = os.Remove(sock)

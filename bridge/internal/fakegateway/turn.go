@@ -209,13 +209,18 @@ func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen in
 	}
 	s.mu.Lock()
 	userRow := sess.nextRow // submit stored the user's row just before this turn
+	s.calls++
+	phrase := s.skin.phrase(s.calls)
 	s.mu.Unlock()
 	s.publish(sess, "message.start", map[string]any{"turn_id": turnID})
+	// Hermes' thinking phrase for the model call; cleared when the call returns (agent/turn_api_call.py).
+	s.publish(sess, "thinking.delta", map[string]any{"text": phrase})
 	var reply strings.Builder
 	var reasoning string // stored on the next assistant row, as Hermes does
 	status, outcome := "complete", "completed"
 
 	finish := func() {
+		s.publish(sess, "thinking.delta", map[string]any{"text": ""})
 		s.mu.Lock()
 		rows := []int64{userRow}
 		persisted := map[string]any{"complete": status == "complete", "user_row_id": userRow}

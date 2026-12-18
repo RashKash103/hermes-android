@@ -42,6 +42,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.rashkash103.hermes.R
 import io.github.rashkash103.hermes.data.GlobalEvents
 import io.github.rashkash103.hermes.data.HermesSkin
+import io.github.rashkash103.hermes.data.ThinkingStyle
 import io.github.rashkash103.hermes.data.SettingsStore
 import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
@@ -50,27 +51,54 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-data class SettingsUiState(val useHermesColors: Boolean = false, val skin: HermesSkin? = null, val bridgeUrl: String? = null)
+data class SettingsUiState(
+  val useHermesColors: Boolean = false,
+  val skin: HermesSkin? = null,
+  val bridgeUrl: String? = null,
+  val thinking: ThinkingStyle = ThinkingStyle(),
+)
+
+/** What the settings screen can change. */
+class SettingsActions(
+  val onUseHermesColors: (Boolean) -> Unit = {},
+  val onThinkingWords: (Boolean) -> Unit = {},
+  val onThinkingFaces: (Boolean) -> Unit = {},
+  val onUnpair: () -> Unit = {},
+)
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(private val settings: SettingsStore, global: GlobalEvents) : ViewModel() {
   val state: StateFlow<SettingsUiState> =
-    combine(settings.useHermesColors, global.state, settings.credentials) { on, g, creds -> SettingsUiState(on, g.skin, creds?.bridgeUrl) }
+    combine(settings.useHermesColors, global.state, settings.credentials, settings.thinkingStyle) { on, g, creds, thinking ->
+      SettingsUiState(on, g.skin, creds?.bridgeUrl, thinking)
+    }
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
 
   fun setUseHermesColors(on: Boolean) {
     viewModelScope.launch { settings.setUseHermesColors(on) }
+  }
+
+  fun setThinkingWords(on: Boolean) {
+    viewModelScope.launch { settings.setThinkingWords(on) }
+  }
+
+  fun setThinkingFaces(on: Boolean) {
+    viewModelScope.launch { settings.setThinkingFaces(on) }
   }
 }
 
 @Composable
 fun SettingsRoute(onBack: () -> Unit, onUnpair: () -> Unit, viewModel: SettingsViewModel = hiltViewModel()) {
   val state by viewModel.state.collectAsStateWithLifecycle()
-  SettingsScreen(state, onBack, viewModel::setUseHermesColors, onUnpair)
+  SettingsScreen(
+    state,
+    onBack,
+    SettingsActions(viewModel::setUseHermesColors, viewModel::setThinkingWords, viewModel::setThinkingFaces, onUnpair),
+  )
 }
 
 @Composable
-fun SettingsScreen(state: SettingsUiState, onBack: () -> Unit, onUseHermesColors: (Boolean) -> Unit, onUnpair: () -> Unit) {
+fun SettingsScreen(state: SettingsUiState, onBack: () -> Unit, actions: SettingsActions) {
   val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
   Scaffold(
     modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -91,10 +119,11 @@ fun SettingsScreen(state: SettingsUiState, onBack: () -> Unit, onUseHermesColors
       verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
       SectionHeader("Appearance")
-      val skin = state.skin
+      // A skin with no colour to seed from (a broken skin file sends {}) is as good as none.
+      val skin = state.skin?.takeIf { it.accent(dark = false) != null || it.accent(dark = true) != null }
       SegmentedListItem(
         checked = state.useHermesColors && skin != null,
-        onCheckedChange = onUseHermesColors,
+        onCheckedChange = actions.onUseHermesColors,
         enabled = skin != null,
         shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
         leadingContent = { SkinSwatch(skin) },
@@ -112,11 +141,32 @@ fun SettingsScreen(state: SettingsUiState, onBack: () -> Unit, onUseHermesColors
         modifier = Modifier.testTag("settings-hermes-colors"),
       ) { Text("Use Hermes theme colours") }
 
+      SectionHeader("While Hermes works")
+      SegmentedListItem(
+        checked = state.thinking.words,
+        onCheckedChange = actions.onThinkingWords,
+        shapes = ListItemDefaults.segmentedShapes(index = 0, count = 2),
+        supportingContent = { Text("Words from Hermes' skin, like “Pondering…”, instead of “Working…”.") },
+        trailingContent = { Switch(checked = state.thinking.words, onCheckedChange = null) },
+        modifier = Modifier.testTag("settings-thinking-words"),
+      ) { Text("Hermes' thinking words") }
+      SegmentedListItem(
+        checked = state.thinking.words && state.thinking.faces,
+        onCheckedChange = actions.onThinkingFaces,
+        enabled = state.thinking.words,
+        shapes = ListItemDefaults.segmentedShapes(index = 1, count = 2),
+        supportingContent = { Text("The face Hermes picks with them, like (◔_◔).") },
+        trailingContent = {
+          Switch(checked = state.thinking.words && state.thinking.faces, onCheckedChange = null, enabled = state.thinking.words)
+        },
+        modifier = Modifier.testTag("settings-thinking-faces"),
+      ) { Text("Show Hermes' faces") }
+
       SectionHeader("Bridge")
       state.bridgeUrl?.let {
         Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 12.dp))
       }
-      OutlinedButton(onClick = onUnpair, modifier = Modifier.testTag("settings-unpair")) { Text("Unpair this phone") }
+      OutlinedButton(onClick = actions.onUnpair, modifier = Modifier.testTag("settings-unpair")) { Text("Unpair this phone") }
     }
   }
 }

@@ -55,6 +55,15 @@ class HermesColorsTest {
   }
 
   @Test
+  fun thinkingWordsOnFacesOffAndBothKeptWhenUnpairing() = runBlocking {
+    assertEquals(ThinkingStyle(words = true, faces = false), settings.thinkingStyle.first())
+    settings.setThinkingWords(false)
+    settings.setThinkingFaces(true)
+    settings.clear()
+    assertEquals(ThinkingStyle(words = false, faces = true), settings.thinkingStyle.first())
+  }
+
+  @Test
   fun globalEventsCachesTheSkinAndStartsFromIt() = runBlocking {
     val gw = ThreadRepositoryTest.FakeGateway()
     val first = GlobalEvents(gw, scope, settings)

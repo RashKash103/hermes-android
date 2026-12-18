@@ -263,7 +263,11 @@ private fun ThreadTopBar(
         )
         val t = state.transcript
         if (t?.running == true) {
-          Text(workingLabel(t) + "…", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+          Text(
+            workingLabel(t, LocalThinkingStyle.current) + "…",
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         }
       }
     },
@@ -372,7 +376,7 @@ private fun TranscriptList(transcript: Transcript, actions: TranscriptActions, l
           modifier = Modifier.animateItem().testTag("awaiting-reply"),
         ) {
           LoadingIndicator(Modifier.size(32.dp))
-          Text(workingLabel(transcript), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+          Text(workingLabel(transcript, LocalThinkingStyle.current) + "…", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
       }
     }

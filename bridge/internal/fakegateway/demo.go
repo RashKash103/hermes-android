@@ -50,7 +50,6 @@ func (s *Server) demoEvents(ctx context.Context, sess *session, turnID string, u
 	}
 	events := []ev{
 		{"agent.step", map[string]any{"iteration": 1}},
-		{"thinking.delta", map[string]any{"text": "Waiting for the provider"}},
 		{"thinking.delta", map[string]any{"text": ""}},
 		{"reasoning.available", map[string]any{"text": "Bump, test, tag, then publish; check the changelog first."}},
 		{"status.update", map[string]any{"kind": "goal", "text": "Planning the release"}},
@@ -139,8 +138,8 @@ func (s *Server) demoEvents(ctx context.Context, sess *session, turnID string, u
 		s.publish(sess, e.typ, e.payload)
 	}
 	s.mu.Lock()
-	s.broadcastLocked("skin.changed", map[string]any{"name": "ares", "colors": map[string]any{"banner_title": "#C0392B"},
-		"dark_colors": map[string]any{"banner_title": "#FF8A80"}})
+	s.skin = aresSkin()
+	s.broadcastLocked("skin.changed", s.skin.payload)
 	s.broadcastLocked("cron.changed", map[string]any{})
 	s.broadcastLocked("skills.changed", map[string]any{})
 	s.broadcastLocked("display.status", map[string]any{"profile": "default", "profile_key": "default", "supported": true, "installed": true,

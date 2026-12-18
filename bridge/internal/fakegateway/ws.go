@@ -121,10 +121,13 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 		cancel()
 	}()
 
+	s.mu.Lock()
+	skin := s.skin.payload
+	s.mu.Unlock()
 	c.send(map[string]any{"jsonrpc": "2.0", "method": "event", "params": map[string]any{
 		"type": "gateway.ready",
 		"payload": map[string]any{
-			"skin": map[string]any{"name": "default"}, "skin_etag": "fake", "change_events": true, "heartbeat": true,
+			"skin": skin, "skin_etag": "fake-" + skin["name"].(string), "change_events": true, "heartbeat": true,
 			"replay_epoch": s.InstanceID[:8], "resumed_handshake": true, "session_authority": true, "reply_surface": true,
 		},
 	}})

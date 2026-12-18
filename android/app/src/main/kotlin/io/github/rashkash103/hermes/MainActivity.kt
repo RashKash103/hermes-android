@@ -1,5 +1,8 @@
 package io.github.rashkash103.hermes
 
+import androidx.compose.runtime.CompositionLocalProvider
+import io.github.rashkash103.hermes.data.ThinkingStyle
+import io.github.rashkash103.hermes.ui.thread.LocalThinkingStyle
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -46,10 +49,13 @@ class MainActivity : ComponentActivity() {
     setContent {
       val useHermesColors by settings.useHermesColors.collectAsStateWithLifecycle(initialValue = false)
       val global by globalEvents.state.collectAsStateWithLifecycle()
+      val thinking by settings.thinkingStyle.collectAsStateWithLifecycle(initialValue = ThinkingStyle())
       val dark = isSystemInDarkTheme()
       val seed = global.skin?.takeIf { useHermesColors }?.accent(dark)?.let { Color(it.toColorInt()) }
       HermesTheme(darkTheme = dark, seed = seed) {
-        HermesAppContent(appViewModel, pairingLink)
+        CompositionLocalProvider(LocalThinkingStyle provides thinking) {
+          HermesAppContent(appViewModel, pairingLink)
+        }
       }
     }
   }
