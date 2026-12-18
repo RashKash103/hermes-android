@@ -18,6 +18,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
@@ -99,7 +100,9 @@ class GatewayConnectionTest {
   }
 
   private fun awaitState(predicate: (ConnectionState) -> Boolean) = runBlocking {
-    withTimeout(10.seconds) { connection.state.first(predicate) }
+    // On timeout, say where it got stuck: CI runners are slower and this has flaked there.
+    withTimeoutOrNull(10.seconds) { connection.state.first(predicate) }
+      ?: throw AssertionError("still ${connection.state.value} after 10 s; the server saw ${server.requestCount} request(s)")
   }
 
   @Test
