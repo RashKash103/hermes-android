@@ -1,0 +1,122 @@
+package io.github.rashkash103.hermes.core.bridge
+
+import android.net.Uri
+import io.github.rashkash103.hermes.core.rpc.GatewayJson
+import io.github.rashkash103.hermes.core.signing.KeyKind
+import io.github.rashkash103.hermes.core.signing.RequestAuthenticator
+import io.github.rashkash103.hermes.core.signing.RequestSigner
+import io.github.rashkash103.hermes.core.signing.SigningScheme
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+
+/** Where the bridge is and who this device is. */
+data class BridgeCredentials(val bridgeUrl: String, val deviceId: String)
+
+/** The contents of a pairing QR code: `hermesbridge://pair?v=1&url=…&code=…`. */
+data class PairingInvite(val bridgeUrl: String, val code: String) {
+  companion object {
+    /** Parses a scanned or pasted invite. Returns null if it is not one. */
+    fun parse(text: String, uriParser: (String) -> UriParts? = ::androidUri): PairingInvite? {
+      val parts = uriParser(text.trim()) ?: return null
+      if (parts.scheme != "hermesbridge" || parts.host != "pair" || parts.query["v"] != "1") return null
+      val url = parts.query["url"]?.takeIf(::isBridgeUrl) ?: return null
+      val code = parts.query["code"]?.takeIf { it.isNotBlank() } ?: return null
+      return PairingInvite(url.trimEnd('/'), code.trim().uppercase())
+    }
+
+    /** https, or http only for the emulator's host loopback and localhost during development. */
+    fun isBridgeUrl(url: String): Boolean {
+      val parsed = runCatching { java.net.URI(url) }.getOrNull() ?: return false
+      return when (parsed.scheme) {
+        "https" -> !parsed.host.isNullOrEmpty()
+        "http" -> parsed.host in setOf("10.0.2.2", "localhost", "127.0.0.1")
+        else -> false
+      }
+    }
+
+    private fun androidUri(text: String): UriParts? = runCatching {
+      val uri = Uri.parse(text)
+      UriParts(uri.scheme, uri.host, uri.queryParameterNames.associateWith { uri.getQueryParameter(it) ?: "" })
+    }.getOrNull()
+  }
+}
+
+data class UriParts(val scheme: String?, val host: String?, val query: Map<String, String>)
+
+class BridgeException(val status: Int, val error: String, override val message: String) : IOException(message)
+
+/** The bridge's REST endpoints (contract/bridge-api.yaml). */
+class BridgeApi(
+  private val client: OkHttpClient,
+  private val signer: RequestSigner,
+  private val authenticator: RequestAuthenticator,
+) {
+  @Serializable
+  private data class PairResponse(@SerialName("device_id") val deviceId: String)
+
+  @Serializable
+  private data class ErrorBody(val error: String = "error", val message: String = "")
+
+  /** Creates the device keys if needed and registers them with the bridge. Returns the device ID. */
+  suspend fun pair(invite: PairingInvite, deviceName: String): String = withContext(Dispatchers.IO) {
+    signer.ensureKeys()
+    val body = buildJsonObject {
+      put("code", invite.code)
+      put("name", deviceName.take(64))
+      put("device_key", SigningScheme.encode(signer.publicKey(KeyKind.Device)))
+      put("approval_key", SigningScheme.encode(signer.publicKey(KeyKind.Approval)))
+    }.toString()
+    val request = Request.Builder()
+      .url(invite.bridgeUrl + "/v1/pair")
+      .post(body.toRequestBody(JSON))
+      .build()
+    client.newCall(request).execute().use { response ->
+      val text = response.body.string()
+      if (response.code != 201) throw parseError(response.code, text)
+      GatewayJson.decodeFromString<PairResponse>(text).deviceId
+    }
+  }
+
+  /** Reports the session shown in the foreground, or null when none is. */
+  suspend fun setForeground(creds: BridgeCredentials, sessionId: String?) =
+    signed(creds, "PUT", "/v1/devices/self/foreground", buildJsonObject { put("session_id", sessionId) })
+
+  /** Sets the device's push transport. */
+  suspend fun setPush(creds: BridgeCredentials, body: JsonObject) =
+    signed(creds, "PUT", "/v1/devices/${creds.deviceId}/push", body)
+
+  private suspend fun signed(creds: BridgeCredentials, method: String, path: String, json: JsonObject?): String =
+    withContext(Dispatchers.IO) {
+      val bytes = json?.toString()?.toByteArray() ?: ByteArray(0)
+      val headers = authenticator.headers(creds.deviceId, method, path, bytes)
+      val request = Request.Builder()
+        .url(creds.bridgeUrl + path)
+        .method(method, if (json == null && method == "GET") null else bytes.toRequestBody(JSON))
+        .apply { headers.forEach { (k, v) -> header(k, v) } }
+        .build()
+      client.newCall(request).execute().use { response ->
+        val text = response.body.string()
+        if (!response.isSuccessful) throw parseError(response.code, text)
+        text
+      }
+    }
+
+  private fun parseError(code: Int, text: String): BridgeException {
+    val body = runCatching { GatewayJson.decodeFromString<ErrorBody>(text) }.getOrNull()
+    return BridgeException(code, body?.error ?: "http_$code", body?.message?.ifEmpty { null } ?: "HTTP $code")
+  }
+
+  companion object {
+    private val JSON = "application/json".toMediaType()
+  }
+}

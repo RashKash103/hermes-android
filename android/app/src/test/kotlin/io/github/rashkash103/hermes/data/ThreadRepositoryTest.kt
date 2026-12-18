@@ -1,0 +1,226 @@
+package io.github.rashkash103.hermes.data
+
+import io.github.rashkash103.hermes.core.rpc.ConnectionState
+import io.github.rashkash103.hermes.core.rpc.GatewayEvent
+import io.github.rashkash103.hermes.core.rpc.GatewayJson
+import io.github.rashkash103.hermes.core.rpc.RpcException
+import io.github.rashkash103.hermes.core.rpc.ServerRequest
+import io.github.rashkash103.hermes.core.rpc.string
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ThreadRepositoryTest {
+  /** A scripted gateway: each method answers from [handlers]; calls are recorded. */
+  class FakeGateway : Gateway {
+    override val state = MutableStateFlow<ConnectionState>(ConnectionState.Connected)
+    override val events = MutableSharedFlow<GatewayEvent>(extraBufferCapacity = 64)
+    override val serverRequests = MutableSharedFlow<ServerRequest>()
+    override val connectedCount = MutableStateFlow(1)
+    val calls = mutableListOf<Pair<String, JsonObject>>()
+    val handlers = mutableMapOf<String, suspend (JsonObject) -> JsonElement>()
+
+    override suspend fun call(method: String, params: JsonObject): JsonElement {
+      calls += method to params
+      val h = handlers[method] ?: throw RpcException(-32601, "unknown method: $method", null)
+      return h(params)
+    }
+
+    fun reconnect() {
+      connectedCount.value++
+    }
+  }
+
+  private fun json(s: String): JsonElement = GatewayJson.parseToJsonElement(s)
+
+  private fun event(type: String, payload: String, seq: Long, epoch: String = "e1") =
+    GatewayEvent(type, "s1", json(payload).jsonObject, seq, epoch, 1)
+
+  private fun snapshot(lastSeq: Long, epoch: String = "e1", messages: String = "[]") = json(
+    """{"session_id":"s1","messages":$messages,"running":false,"execution_generation":1,"last_sequence":$lastSeq,"replay_epoch":"$epoch"}""",
+  )
+
+  private fun TestScope.repo(gw: FakeGateway, opened: MutableList<String> = mutableListOf()) =
+    ThreadRepository(gw, backgroundScope) { opened += it }
+
+  @Test
+  fun createsNewSessionWithGuiSource() = runTest(UnconfinedTestDispatcher()) {
+    val gw = FakeGateway()
+    gw.handlers["session.create"] = { snapshot(0) }
+    val opened = mutableListOf<String>()
+    val r = repo(gw, opened)
+    r.open(null)
+    runCurrent()
+    assertEquals("session.create", gw.calls.single().first)
+    assertEquals("gui", gw.calls.single().second.string("source"))
+    assertEquals("s1", r.transcript.value?.sessionId)
+    assertEquals(listOf("s1"), opened)
+  }
+
+  @Test
+  fun resumesExistingAndAppliesEvents() = runTest(UnconfinedTestDispatcher()) {
+    val gw = FakeGateway()
+    gw.handlers["session.resume"] = { snapshot(5) }
+    val r = repo(gw)
+    r.open("s1")
+    runCurrent()
+    gw.events.emit(event("message.delta", """{"text":"Hi","turn_id":"t"}""", 6))
+    assertEquals("Hi", (r.transcript.value!!.items.last() as TranscriptItem.Assistant).text)
+  }
+
+  @Test
+  fun eventsDuringSubscribeAreNotLost() = runTest(UnconfinedTestDispatcher()) {
+    val gw = FakeGateway()
+    val answer = CompletableDeferred<JsonElement>()
+    gw.handlers["session.resume"] = { answer.await() }
+    val r = repo(gw)
+    r.open("s1")
+    runCurrent()
+    // The subscription is live before the snapshot reply is processed.
+    gw.events.emit(event("message.delta", """{"text":"early","turn_id":"t"}""", 6))
+    answer.complete(snapshot(5))
+    runCurrent()
+    assertEquals("early", (r.transcript.value!!.items.last() as TranscriptItem.Assistant).text)
+  }
+
+  @Test
+  fun reconnectCatchesUpInOrder() = runTest(UnconfinedTestDispatcher()) {
+    val gw = FakeGateway()
+    gw.handlers["session.resume"] = { snapshot(5) }
+    val r = repo(gw)
+    r.open("s1")
+    runCurrent()
+    gw.events.emit(event("message.delta", """{"text":"A","turn_id":"t"}""", 6))
+
+    // Reconnect: a live event (seq 9) arrives before the replay of 7 and 8 is applied.
+    val since = CompletableDeferred<JsonElement>()
+    gw.handlers["session.resume"] = { snapshot(8) }
+    gw.handlers["session.events.since"] = { since.await() }
+    gw.reconnect()
+    runCurrent()
+    gw.events.emit(event("message.delta", """{"text":"D","turn_id":"t"}""", 9))
+    since.complete(
+      json(
+        """{"events":[
+        {"type":"message.delta","session_id":"s1","payload":{"text":"B","turn_id":"t"},"replay_epoch":"e1","seq":7},
+        {"type":"message.delta","session_id":"s1","payload":{"text":"C","turn_id":"t"},"replay_epoch":"e1","seq":8}],
+        "snapshot_required":false,"truncated":false}""",
+      ),
+    )
+    runCurrent()
+    val sinceCall = gw.calls.last { it.first == "session.events.since" }.second
+    assertEquals("6", sinceCall["last_sequence"].toString())
+    assertEquals("ABCD", (r.transcript.value!!.items.last() as TranscriptItem.Assistant).text)
+  }
+
+  @Test
+  fun reconnectWithSnapshotRequiredAdoptsSnapshot() = runTest(UnconfinedTestDispatcher()) {
+    val gw = FakeGateway()
+    gw.handlers["session.resume"] = { snapshot(5) }
+    val r = repo(gw)
+    r.open("s1")
+    runCurrent()
+    gw.handlers["session.resume"] = {
+      snapshot(40, "e2", """[{"role":"user","content":"q","row_id":1},{"role":"assistant","content":"done","row_id":2}]""")
+    }
+    gw.handlers["session.events.since"] = { json("""{"events":[],"snapshot_required":true,"truncated":true}""") }
+    gw.reconnect()
+    runCurrent()
+    val t = r.transcript.value!!
+    assertEquals(40, t.lastSequence)
+    assertEquals("e2", t.replayEpoch)
+    assertEquals("done", (t.items.last() as TranscriptItem.Assistant).text)
+  }
+
+  @Test
+  fun submitShowsMessageAndSendsSubmissionId() = runTest(UnconfinedTestDispatcher()) {
+    val gw = FakeGateway()
+    gw.handlers["session.resume"] = { snapshot(0) }
+    gw.handlers["prompt.submit"] = { json("""{"status":"queued"}""") }
+    val r = repo(gw)
+    r.open("s1")
+    runCurrent()
+    r.submit("hello")
+    runCurrent()
+    val p = gw.calls.last().second
+    assertEquals("hello", p.string("text"))
+    assertTrue(p.string("submission_id")!!.startsWith("app-"))
+    val item = r.transcript.value!!.items.last() as TranscriptItem.User
+    assertTrue(item.pending)
+    assertTrue(r.transcript.value!!.running)
+  }
+
+  @Test
+  fun failedSubmitShowsError() = runTest(UnconfinedTestDispatcher()) {
+    val gw = FakeGateway()
+    gw.handlers["session.resume"] = { snapshot(0) }
+    gw.handlers["prompt.submit"] = { throw RpcException(4001, "session_busy", null) }
+    val r = repo(gw)
+    r.open("s1")
+    runCurrent()
+    r.submit("hello")
+    runCurrent()
+    val notice = r.transcript.value!!.items.last() as TranscriptItem.Notice
+    assertTrue(notice.text.contains("session_busy"))
+    assertFalse(r.transcript.value!!.running)
+  }
+
+  @Test
+  fun interruptAndClarifyUseCurrentGeneration() = runTest(UnconfinedTestDispatcher()) {
+    val gw = FakeGateway()
+    gw.handlers["session.resume"] = { snapshot(0) }
+    gw.handlers["session.interrupt"] = { json("{}") }
+    gw.handlers["clarify.respond"] = { json("""{"status":"resolved"}""") }
+    val r = repo(gw)
+    r.open("s1")
+    runCurrent()
+    gw.events.emit(GatewayEvent("message.start", "s1", json("""{"turn_id":"t"}""").jsonObject, 1, "e1", 9))
+    r.interrupt()
+    r.answerQuestion("q1", 9, "main")
+    runCurrent()
+    val interrupt = gw.calls.first { it.first == "session.interrupt" }.second
+    assertEquals("9", interrupt["execution_generation"].toString())
+    val clarify = gw.calls.first { it.first == "clarify.respond" }.second
+    assertEquals("main", clarify.string("answer"))
+    assertEquals("q1", clarify.string("prompt_id"))
+  }
+
+  @Test
+  fun resumeErrorIsReported() = runTest(UnconfinedTestDispatcher()) {
+    val gw = FakeGateway()
+    gw.handlers["session.resume"] = { throw RpcException(4001, "not_found", null) }
+    val r = repo(gw)
+    r.open("gone")
+    runCurrent()
+    assertNotNull(r.error.value)
+  }
+
+  @Test
+  fun waitsForConnectionBeforeOpening() = runTest(UnconfinedTestDispatcher()) {
+    val gw = FakeGateway()
+    gw.state.value = ConnectionState.Connecting(1)
+    gw.handlers["session.resume"] = { snapshot(0) }
+    val r = repo(gw)
+    r.open("s1")
+    runCurrent()
+    assertTrue(gw.calls.isEmpty())
+    gw.state.value = ConnectionState.Connected
+    gw.reconnect()
+    runCurrent()
+    assertEquals("s1", r.transcript.value?.sessionId)
+  }
+}

@@ -1,0 +1,237 @@
+package io.github.rashkash103.hermes.data
+
+import io.github.rashkash103.hermes.core.rpc.GatewayEvent
+import io.github.rashkash103.hermes.core.rpc.GatewayJson
+import io.github.rashkash103.hermes.data.TranscriptItem.Assistant
+import io.github.rashkash103.hermes.data.TranscriptItem.Tool
+import io.github.rashkash103.hermes.data.TranscriptItem.User
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TranscriptReducerTest {
+  private fun obj(json: String): JsonObject = GatewayJson.parseToJsonElement(json).jsonObject
+
+  private var seq = 10L
+
+  private fun ev(type: String, payload: String = "{}", seq: Long? = ++this.seq, session: String = "s1", gen: Long? = 7) =
+    GatewayEvent(type, session, obj(payload), seq, "e1", gen)
+
+  private val base = TranscriptReducer.fromSnapshot(
+    obj(
+      """{"session_id":"s1","messages":[{"role":"user","content":"hi","row_id":1},
+      {"role":"assistant","content":"hello","row_id":2},{"role":"tool","content":"x","row_id":3}],
+      "running":false,"execution_generation":6,"revision":2,"last_sequence":10,"replay_epoch":"e1",
+      "info":{"title":"Garden"},"prompts":[]}""",
+    ),
+  )
+
+  private fun Transcript.apply(vararg events: GatewayEvent) = events.fold(this) { t, e -> TranscriptReducer.apply(t, e) }
+
+  @Test
+  fun snapshotBuildsHistory() {
+    assertEquals("Garden", base.title)
+    assertEquals(listOf(User("row-1", "hi"), Assistant("row-2", "hello", streaming = false)), base.items)
+    assertEquals(10, base.lastSequence)
+    assertEquals(6, base.executionGeneration)
+    assertFalse(base.running)
+  }
+
+  @Test
+  fun snapshotWithOpenPromptsAndCronDelivery() {
+    val t = TranscriptReducer.fromSnapshot(
+      obj(
+        """{"session_id":"s1","running":true,"messages":[
+        {"role":"user","content":"[Cron delivery: Morning brief]\nRain at 3pm.","row_id":4}],
+        "prompts":[{"kind":"approval","prompt_id":"p1","execution_generation":3,"command":"rm -rf build",
+        "description":"recursive delete","choices":["once","deny","always"]}]}""",
+      ),
+    )
+    val delivery = t.items[0] as TranscriptItem.ScheduledDelivery
+    assertEquals("Morning brief", delivery.jobName)
+    assertEquals("Rain at 3pm.", delivery.text)
+    val approval = t.openPrompt as TranscriptItem.Approval
+    assertEquals("rm -rf build", approval.command)
+    assertEquals(listOf("once", "deny", "always"), approval.choices)
+    assertEquals(3, approval.generation)
+  }
+
+  @Test
+  fun streamingTurn() {
+    var t = TranscriptReducer.localSubmit(base, "c1", "list files")
+    assertTrue((t.items.last() as User).pending)
+    assertTrue(t.awaitingReply)
+    t = t.apply(
+      ev("message.start", """{"turn_id":"t1"}"""),
+      ev("message.delta", """{"text":"Here","turn_id":"t1","segment":0,"offset":0}"""),
+      ev("message.delta", """{"text":" you go","turn_id":"t1","segment":0,"offset":4}"""),
+    )
+    assertFalse((t.items[2] as User).pending)
+    assertEquals(Assistant("a-t1", "Here you go", streaming = true), t.items.last())
+    assertTrue(t.running)
+    assertEquals(7, t.executionGeneration)
+    assertFalse(t.awaitingReply)
+    t = t.apply(ev("message.complete", """{"text":"Here you go.","status":"complete","outcome":"completed"}"""))
+    assertEquals(Assistant("a-t1", "Here you go.", streaming = false), t.items.last())
+    assertFalse(t.running)
+  }
+
+  @Test
+  fun replayedEventsAreIgnored() {
+    val delta = ev("message.delta", """{"text":"a","turn_id":"t1"}""")
+    val t = base.apply(delta, delta)
+    assertEquals("a", (t.items.last() as Assistant).text)
+    val old = ev("message.delta", """{"text":"b","turn_id":"t1"}""", seq = 5)
+    assertEquals(t, TranscriptReducer.apply(t, old))
+  }
+
+  @Test
+  fun newEpochResetsDedupe() {
+    val t = base.apply(GatewayEvent("message.delta", "s1", obj("""{"text":"x","turn_id":"t9"}"""), 3, "e2", 1))
+    assertEquals("x", (t.items.last() as Assistant).text)
+    assertEquals("e2", t.replayEpoch)
+  }
+
+  @Test
+  fun eventsForOtherSessionsAreIgnored() {
+    assertEquals(base, base.apply(ev("message.delta", """{"text":"x","turn_id":"t"}""", session = "s2")))
+  }
+
+  @Test
+  fun toolLifecycle() {
+    var t = base.apply(
+      ev("message.start", """{"turn_id":"t1"}"""),
+      ev("tool.generating", """{"name":"terminal"}"""),
+    )
+    assertEquals(ToolStatus.Generating, (t.items.last() as Tool).status)
+    t = t.apply(
+      ev(
+        "tool.start",
+        """{"tool_id":"c1","name":"terminal","context":"ls -la","tool_call_id":"c1","tool_name":"terminal","args":{"command":"ls -la"}}""",
+      ),
+    )
+    val running = t.items.last() as Tool
+    assertEquals("tool-c1", running.key)
+    assertEquals(ToolStatus.Running, running.status)
+    assertEquals("ls -la", running.summary)
+    assertEquals(1, t.items.count { it is Tool })
+    assertTrue(t.awaitingReply.not())
+    t = t.apply(ev("tool.complete", """{"tool_call_id":"c1","tool_name":"terminal","is_error":false,"result":"total 0","duration_s":0.04}"""))
+    val done = t.items.last() as Tool
+    assertEquals(ToolStatus.Succeeded, done.status)
+    assertEquals("total 0", done.output)
+    assertEquals(0.04, done.durationSeconds!!, 1e-9)
+    assertTrue(t.awaitingReply)
+  }
+
+  @Test
+  fun failedTool() {
+    val t = base.apply(
+      ev("tool.start", """{"tool_call_id":"c2","tool_name":"terminal","context":"rm"}"""),
+      ev("tool.complete", """{"tool_call_id":"c2","is_error":true,"result":"BLOCKED: denied by user"}"""),
+    )
+    assertEquals(ToolStatus.Failed, (t.items.last() as Tool).status)
+  }
+
+  @Test
+  fun textAfterToolStartsNewBubbleAndStaysInIt() {
+    val t = base.apply(
+      ev("message.delta", """{"text":"Checking.","turn_id":"t1"}"""),
+      ev("tool.start", """{"tool_call_id":"c1","tool_name":"terminal"}"""),
+      ev("tool.complete", """{"tool_call_id":"c1","is_error":false,"result":"ok"}"""),
+      ev("message.delta", """{"text":"Done","turn_id":"t1"}"""),
+      ev("message.delta", """{"text":" now.","turn_id":"t1"}"""),
+    )
+    val bubbles = t.items.filterIsInstance<Assistant>().drop(1)
+    assertEquals(listOf("Checking.", "Done now."), bubbles.map { it.text })
+    assertEquals(listOf(false, true), bubbles.map { it.streaming })
+    // A final text that does not extend the last segment does not overwrite it.
+    val done = t.apply(ev("message.complete", """{"text":"Checking. Done now.","status":"complete"}"""))
+    assertEquals(listOf("Checking.", "Done now."), done.items.filterIsInstance<Assistant>().drop(1).map { it.text })
+  }
+
+  @Test
+  fun completeWithoutDeltasAddsReply() {
+    val t = base.apply(ev("message.complete", """{"text":"Whole reply","status":"complete"}"""))
+    assertEquals("Whole reply", (t.items.last() as Assistant).text)
+  }
+
+  @Test
+  fun interruptedAndFailedTurns() {
+    var t = base.apply(
+      ev("message.delta", """{"text":"Partial","turn_id":"t1"}"""),
+      ev("message.complete", """{"text":"Partial","status":"interrupted","outcome":"cancelled"}"""),
+    )
+    assertTrue((t.items.last() as Assistant).interrupted)
+    t = base.apply(
+      ev("tool.start", """{"tool_call_id":"c1","tool_name":"terminal"}"""),
+      ev("message.complete", """{"text":"","status":"error","failure_reason":"model unavailable"}"""),
+    )
+    assertEquals(ToolStatus.Failed, (t.items.first { it is Tool } as Tool).status)
+    val notice = t.items.last() as TranscriptItem.Notice
+    assertTrue(notice.isError)
+    assertEquals("model unavailable", notice.text)
+  }
+
+  @Test
+  fun approvalRequestAndSettle() {
+    var t = base.apply(
+      ev("approval.request", """{"kind":"approval","prompt_id":"p1","execution_generation":7,"command":"rm -rf build","description":"d","choices":["once","deny"]}"""),
+    )
+    assertEquals("p1", (t.openPrompt as TranscriptItem.Approval).promptId)
+    // A replayed request does not duplicate the card.
+    t = TranscriptReducer.apply(t, GatewayEvent("approval.request", "s1",
+      obj("""{"kind":"approval","prompt_id":"p1","execution_generation":7,"command":"rm -rf build"}"""), null, null, 7))
+    assertEquals(1, t.items.count { it is TranscriptItem.Approval })
+    t = t.apply(ev("approval.settled", """{"prompt_id":"p1","execution_generation":7}"""))
+    assertNull(t.openPrompt)
+  }
+
+  @Test
+  fun clarifyRequest() {
+    val t = base.apply(
+      ev("clarify.request", """{"kind":"clarify","prompt_id":"q1","execution_generation":7,"question":"Which branch?","choices":["main","dev"],"multi_select":false}"""),
+    )
+    val q = t.openPrompt as TranscriptItem.Question
+    assertEquals("Which branch?", q.question)
+    assertEquals(listOf("main", "dev"), q.choices)
+  }
+
+  @Test
+  fun reasoningStreamsThenCollapses() {
+    val t = base.apply(
+      ev("reasoning.delta", """{"text":"Thinking"}"""),
+      ev("reasoning.delta", """{"text":" hard"}"""),
+    )
+    assertEquals(TranscriptItem.Thinking("think-2", "Thinking hard", streaming = true), t.items.last())
+    val after = t.apply(ev("message.delta", """{"text":"Answer","turn_id":"t1"}"""))
+    assertFalse((after.items[2] as TranscriptItem.Thinking).streaming)
+  }
+
+  @Test
+  fun submitFailureRemovesPendingMessage() {
+    val t = TranscriptReducer.submitFailed(TranscriptReducer.localSubmit(base, "c1", "hi"), "c1", "offline")
+    assertTrue(t.items.none { it is User && it.pending })
+    assertTrue((t.items.last() as TranscriptItem.Notice).isError)
+    assertFalse(t.running)
+  }
+
+  @Test
+  fun titleAndErrorEvents() {
+    val t = base.apply(
+      ev("session.title", """{"session_id":"s1","title":"Renamed"}""", seq = null),
+      ev("error", """{"message":"provider down"}""", seq = null),
+    )
+    assertEquals("Renamed", t.title)
+    assertEquals("provider down", (t.items.last() as TranscriptItem.Notice).text)
+  }
+
+  @Test
+  fun unknownEventsAreHarmless() {
+    assertEquals(base.items, base.apply(ev("pet.changed", """{"mood":"happy"}""")).items)
+  }
+}
