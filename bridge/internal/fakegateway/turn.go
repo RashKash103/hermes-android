@@ -3,6 +3,7 @@ package fakegateway
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -208,12 +209,13 @@ func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen in
 	}
 	s.publish(sess, "message.start", map[string]any{"turn_id": turnID})
 	var reply strings.Builder
+	var reasoning string // stored on the next assistant row, as Hermes does
 	status, outcome := "complete", "completed"
 
 	finish := func() {
 		s.mu.Lock()
-		if status == "complete" || reply.Len() > 0 {
-			sess.appendMessage("assistant", reply.String())
+		if status == "complete" || reply.Len() > 0 || reasoning != "" {
+			sess.appendRow(message{Role: "assistant", Content: reply.String(), Reasoning: reasoning})
 		}
 		payload := map[string]any{"text": reply.String(), "content": reply.String(), "admission_id": sess.admission,
 			"outcome": outcome, "status": status}
@@ -249,6 +251,7 @@ func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen in
 	if strings.Contains(text, "/think") {
 		for _, w := range []string{"Considering", " the", " request…"} {
 			s.publish(sess, "reasoning.delta", map[string]any{"text": w})
+			reasoning += w
 		}
 	}
 	if strings.Contains(text, "/clarify") {
@@ -306,6 +309,13 @@ func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen in
 			complete["is_error"], complete["result"] = true, "BLOCKED: denied by user"
 		}
 		s.publish(sess, "tool.complete", complete)
+		call := toolCall{ID: "call_1", Type: "function"}
+		call.Function.Name, call.Function.Arguments = "terminal", `{"command":"ls -la"}`
+		s.mu.Lock()
+		sess.appendRow(message{Role: "assistant", ToolCalls: []toolCall{call}, Reasoning: reasoning})
+		sess.appendRow(message{Role: "tool", Content: fmt.Sprint(complete["result"]), ToolCallID: "call_1", ToolName: "terminal"})
+		s.mu.Unlock()
+		reasoning = ""
 	}
 	if strings.Contains(text, "/fail") {
 		status, outcome = "error", "failed"

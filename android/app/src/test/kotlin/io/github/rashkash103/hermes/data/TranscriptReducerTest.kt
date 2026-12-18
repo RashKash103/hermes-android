@@ -42,6 +42,33 @@ class TranscriptReducerTest {
   }
 
   @Test
+  fun displayProjectionRebuildsToolsAndThinking() {
+    // Shape from tui_gateway/session_history.py: tool rows without output (except edit tools),
+    // reasoning on the assistant row, raw messages ignored once display rows are present.
+    val t = TranscriptReducer.fromSnapshot(
+      obj(
+        """{"session_id":"s1","messages":[{"role":"user","content":"raw","row_id":1}],
+        "display_messages":[
+        {"role":"user","text":"list files","row_id":1,"timestamp":1.0},
+        {"role":"assistant","text":"","reasoning":"Checking the tree.","row_id":2},
+        {"role":"tool","name":"terminal","context":"ls -la","tool_call_id":"call_1","args":{"command":"ls -la"}},
+        {"role":"tool","name":"patch","context":"app.kt","tool_call_id":"call_2","content":"applied"},
+        {"role":"assistant","text":"Two files.","row_id":4}]}""",
+      ),
+    )
+    assertEquals(
+      listOf(
+        User("row-1", "list files"),
+        TranscriptItem.Thinking("row-2-think", "Checking the tree.", streaming = false),
+        Tool("tool-call_1", "terminal", "ls -la", obj("""{"command":"ls -la"}"""), ToolStatus.Succeeded, null, null),
+        Tool("tool-call_2", "patch", "app.kt", null, ToolStatus.Succeeded, "applied", null),
+        Assistant("row-4", "Two files.", streaming = false),
+      ),
+      t.items,
+    )
+  }
+
+  @Test
   fun snapshotWithOpenPromptsAndCronDelivery() {
     val t = TranscriptReducer.fromSnapshot(
       obj(

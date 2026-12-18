@@ -10,11 +10,69 @@ import (
 
 const ringSize = 512
 
+// message is a stored row as Hermes keeps it: assistant rows may carry tool_calls and
+// reasoning, and each tool result is its own row.
 type message struct {
-	Role      string  `json:"role"`
-	Content   string  `json:"content"`
-	RowID     int64   `json:"row_id"`
-	Timestamp float64 `json:"timestamp"`
+	Role       string     `json:"role"`
+	Content    string     `json:"content"`
+	RowID      int64      `json:"row_id"`
+	Timestamp  float64    `json:"timestamp"`
+	ToolCalls  []toolCall `json:"tool_calls,omitempty"`
+	ToolCallID string     `json:"tool_call_id,omitempty"`
+	ToolName   string     `json:"tool_name,omitempty"`
+	Reasoning  string     `json:"reasoning,omitempty"`
+}
+
+type toolCall struct {
+	ID       string `json:"id"`
+	Type     string `json:"type"`
+	Function struct {
+		Name      string `json:"name"`
+		Arguments string `json:"arguments"`
+	} `json:"function"`
+}
+
+// displayMessages projects stored rows the way Hermes' TUI does for display_projection
+// (tui_gateway/session_history.py _history_to_messages): tool rows become {name, context, args}
+// without their output, assistant rows keep their reasoning, and empty rows are dropped.
+func displayMessages(msgs []message) []map[string]any {
+	calls := map[string]toolCall{}
+	out := []map[string]any{}
+	for _, m := range msgs {
+		for _, c := range m.ToolCalls {
+			calls[c.ID] = c
+		}
+		switch m.Role {
+		case "tool":
+			name := m.ToolName
+			var args map[string]any
+			if c, ok := calls[m.ToolCallID]; ok {
+				name = c.Function.Name
+				_ = json.Unmarshal([]byte(c.Function.Arguments), &args)
+			}
+			if name == "" {
+				name = "tool"
+			}
+			row := map[string]any{"role": "tool", "name": name, "context": "", "tool_call_id": m.ToolCallID, "timestamp": m.Timestamp}
+			if cmd, ok := args["command"].(string); ok {
+				row["context"] = cmd
+			}
+			if len(args) > 0 {
+				row["args"] = args
+			}
+			out = append(out, row)
+		case "user", "assistant":
+			if strings.TrimSpace(m.Content) == "" && m.Reasoning == "" {
+				continue
+			}
+			row := map[string]any{"role": m.Role, "text": m.Content, "timestamp": m.Timestamp}
+			if m.Reasoning != "" {
+				row["reasoning"] = m.Reasoning
+			}
+			out = append(out, row)
+		}
+	}
+	return out
 }
 
 type event struct {
@@ -90,13 +148,18 @@ func (s *Server) CreateSession(source, title string, history ...string) string {
 }
 
 func (sess *session) appendMessage(role, content string) {
+	sess.appendRow(message{Role: role, Content: content})
+}
+
+func (sess *session) appendRow(m message) {
 	sess.nextRow++
 	now := float64(time.Now().UnixMilli()) / 1000
-	sess.messages = append(sess.messages, message{Role: role, Content: content, RowID: sess.nextRow, Timestamp: now})
+	m.RowID, m.Timestamp = sess.nextRow, now
+	sess.messages = append(sess.messages, m)
 	sess.lastActive = now
 }
 
-func (s *Server) subscribe(c *conn, id string) (any, *rpcError) {
+func (s *Server) subscribe(c *conn, id string, display bool) (any, *rpcError) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sess := s.sessions[id]
@@ -108,7 +171,11 @@ func (s *Server) subscribe(c *conn, id string) (any, *rpcError) {
 		sub = fmtID("sub")
 		sess.subs[c] = sub
 	}
-	return s.snapshotLocked(sess, sub), nil
+	snap := s.snapshotLocked(sess, sub)
+	if display {
+		snap["display_messages"] = displayMessages(sess.messages)
+	}
+	return snap, nil
 }
 
 func (s *Server) snapshotLocked(sess *session, sub string) map[string]any {

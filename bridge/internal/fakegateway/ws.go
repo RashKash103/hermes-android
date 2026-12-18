@@ -263,16 +263,17 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 			p.Source = "cli"
 		}
 		sess := s.newSession(p.Source, p.Title)
-		return s.subscribe(c, sess.id)
+		return s.subscribe(c, sess.id, false)
 	case "session.resume":
 		var p struct {
 			SessionID string `json:"session_id"`
+			Display   bool   `json:"display_projection"`
 		}
 		if e := decode(params, []string{"session_id", "profile", "title", "latest", "workspace", "source", "editor",
 			"defer_history", "omit_messages", "cols", "display_projection"}, &p); e != nil {
 			return nil, e
 		}
-		return s.subscribe(c, p.SessionID)
+		return s.subscribe(c, p.SessionID, p.Display)
 	case "session.detach":
 		var p struct {
 			SessionID      string `json:"session_id"`

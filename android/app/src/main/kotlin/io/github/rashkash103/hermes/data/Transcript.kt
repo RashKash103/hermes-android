@@ -8,6 +8,7 @@ import io.github.rashkash103.hermes.core.rpc.obj
 import io.github.rashkash103.hermes.core.rpc.objects
 import io.github.rashkash103.hermes.core.rpc.string
 import io.github.rashkash103.hermes.core.rpc.strings
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -90,13 +91,20 @@ data class Transcript(
 object TranscriptReducer {
   private val cronPrefix = Regex("""^\[Cron delivery: (.+?)]\n""")
 
-  /** Builds a transcript from a session.create / session.resume snapshot. */
+  /**
+   * Builds a transcript from a session.create / session.resume snapshot. With display_projection
+   * the gateway sends display_messages (tui_gateway/session_history.py): tool rows carry the name,
+   * a preview and the args but not the output, and assistant rows carry their reasoning. Without
+   * it only user and assistant text can be shown.
+   */
   fun fromSnapshot(snapshot: JsonObject): Transcript {
     val sessionId = snapshot.string("session_id").orEmpty()
     val items = mutableListOf<TranscriptItem>()
-    snapshot.objects("messages").forEachIndexed { index, m ->
-      val key = "row-" + (m.long("row_id") ?: index.toLong())
-      val content = contentText(m)
+    val display = snapshot["display_messages"] as? JsonArray
+    val rows = if (display != null) snapshot.objects("display_messages") else snapshot.objects("messages")
+    rows.forEachIndexed { index, m ->
+      val key = "row-" + (m.long("row_id")?.toString() ?: "d$index")
+      val content = if (display != null) m.string("text").orEmpty() else contentText(m)
       when (m.string("role")) {
         "user" -> {
           val cron = cronPrefix.find(content)
@@ -106,7 +114,22 @@ object TranscriptReducer {
             TranscriptItem.User(key, content)
           }
         }
-        "assistant" -> if (content.isNotBlank()) items += TranscriptItem.Assistant(key, content, streaming = false)
+        "assistant" -> {
+          val reasoning = m.string("reasoning") ?: m.string("reasoning_content")
+          if (!reasoning.isNullOrBlank()) items += TranscriptItem.Thinking("$key-think", reasoning, streaming = false)
+          if (content.isNotBlank()) items += TranscriptItem.Assistant(key, content, streaming = false)
+        }
+        "tool" -> if (display != null) {
+          items += TranscriptItem.Tool(
+            key = "tool-" + (m.string("tool_call_id") ?: "d$index"),
+            name = m.string("name") ?: "tool",
+            summary = m.string("context").orEmpty(),
+            args = m.obj("args"),
+            status = ToolStatus.Succeeded,
+            output = m.string("content"),
+            durationSeconds = null,
+          )
+        }
       }
     }
     snapshot.objects("prompts").forEach { p -> promptItem(p)?.let(items::add) }

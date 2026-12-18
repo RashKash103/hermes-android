@@ -113,7 +113,7 @@ class ThreadRepository(
       } else {
         val id = wantedSession ?: return@withLock
         try {
-          adopt(gateway.call("session.resume", buildJsonObject { put("session_id", id) }).jsonObject)
+          adopt(gateway.call("session.resume", resumeParams(id)).jsonObject)
         } catch (e: RpcException) {
           if (e.reason != "not_found") throw e
           // The remembered thread was deleted elsewhere: start a fresh one.
@@ -140,7 +140,7 @@ class ThreadRepository(
 
   /** Resubscribes and replays what was missed; falls back to a fresh snapshot. */
   private suspend fun catchUp(t: Transcript) {
-    val snapshot = gateway.call("session.resume", buildJsonObject { put("session_id", t.sessionId) }).jsonObject
+    val snapshot = gateway.call("session.resume", resumeParams(t.sessionId)).jsonObject
     val since = runCatching {
       gateway.call(
         "session.events.since",
@@ -228,4 +228,10 @@ class ThreadRepository(
   fun clearError() {
     _error.value = null
   }
+}
+
+/** Asks for Hermes' display rows, so tool cards and reasoning come back with the history. */
+internal fun resumeParams(sessionId: String) = buildJsonObject {
+  put("session_id", sessionId)
+  put("display_projection", true)
 }

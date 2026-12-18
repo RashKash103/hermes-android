@@ -398,6 +398,32 @@ func TestProxiedTurnStreamsWithTools(t *testing.T) {
 	if p := done["payload"].(map[string]any); p["status"] != "complete" || !strings.Contains(p["text"].(string), "You said: list files") {
 		t.Fatalf("complete %v", done)
 	}
+
+	// History comes back as Hermes' display projection: the tool row without its output, the
+	// reasoning on its assistant row, the empty tool-call row kept only for that reasoning.
+	submit = c.call(ctx, "prompt.submit", map[string]any{"session_id": sid, "text": "/think /tool again", "submission_id": "app-2"})
+	if submit["error"] != nil {
+		t.Fatalf("submit: %v", submit)
+	}
+	c.waitEvent(ctx, "message.complete")
+	resumed := c.call(ctx, "session.resume", map[string]any{"session_id": sid, "display_projection": true})
+	rows := resumed["result"].(map[string]any)["display_messages"].([]any)
+	var kinds []string
+	for _, r := range rows {
+		row := r.(map[string]any)
+		kind := row["role"].(string)
+		if row["reasoning"] != nil {
+			kind += "+reasoning"
+		}
+		if kind == "tool" && (row["name"] != "terminal" || row["context"] != "ls -la" || row["content"] != nil) {
+			t.Fatalf("tool row %v", row)
+		}
+		kinds = append(kinds, kind)
+	}
+	want := "user tool assistant user assistant+reasoning tool assistant"
+	if got := strings.Join(kinds, " "); got != want {
+		t.Fatalf("display rows %q, want %q", got, want)
+	}
 }
 
 func TestApprovalRespondBlockedOnSocket(t *testing.T) {
