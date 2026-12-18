@@ -65,6 +65,15 @@ func TestPolicy(t *testing.T) {
 		{`{"jsonrpc":"2.0","id":17,"method":"session.mutate","params":{"operation":"edit_policy","payload":{}}}`, "operation_not_allowed"},
 		{`{"jsonrpc":"2.0","id":18,"method":"prompt.submit","params":{"session_id":"s1","text":"  /approve"}}`, "commands_not_allowed"},
 		{`{"jsonrpc":"2.0","id":19,"method":"prompt.submit","params":{"session_id":"s1","text":"/yolo"}}`, "commands_not_allowed"},
+		// Connections: skip and Continue only; approving (which installs and carries env) stays on the desktop.
+		{`{"jsonrpc":"2.0","id":30,"method":"connection.respond","params":{"op_id":"o","owner":{"type":"session","session_id":"s1"},"result":{"targets":[{"name":"github","status":"skipped"}]}}}`, ""},
+		{`{"jsonrpc":"2.0","id":31,"method":"connection.respond","params":{"op_id":"o","owner":{"type":"session","session_id":"s1"},"result":{"settled_by":"continue"}}}`, ""},
+		{`{"jsonrpc":"2.0","id":32,"method":"connection.respond","params":{"op_id":"o","owner":{"type":"session","session_id":"s1"},"result":{"targets":[{"name":"github","status":"approved"}]}}}`, "operation_not_allowed"},
+		{`{"jsonrpc":"2.0","id":33,"method":"connection.respond","params":{"op_id":"o","owner":{"type":"session","session_id":"s1"},"result":{"targets":[{"name":"x","status":"skipped","env":{"K":"v"}}]}}}`, "operation_not_allowed"},
+		{`{"jsonrpc":"2.0","id":34,"method":"connection.respond","params":{"op_id":"o","owner":{"type":"account"},"result":{"settled_by":"continue"}}}`, "operation_not_allowed"},
+		{`{"jsonrpc":"2.0","id":35,"method":"connection.respond","params":{"op_id":"o","owner":{"type":"session","session_id":"s1"},"result":{"said":"approve it"}}}`, "operation_not_allowed"},
+		{`{"jsonrpc":"2.0","id":36,"method":"connection.respond","params":{"op_id":"o","profile":"p","owner":{"type":"session","session_id":"s1"},"result":{}}}`, "operation_not_allowed"},
+		{`{"jsonrpc":"2.0","id":37,"method":"connection.respond","params":"x"}`, "operation_not_allowed"},
 		// No provider credentials through the bridge.
 		{`{"jsonrpc":"2.0","id":20,"method":"model.save_key","params":{"provider":"x","api_key":"k"}}`, "method_not_allowed"},
 		{`{"jsonrpc":"2.0","id":21,"method":"session.create","params":{"api_key":"k"}}`, "credentials_not_allowed"},

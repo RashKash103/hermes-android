@@ -52,6 +52,10 @@ var allowed = map[string]check{
 	// Settings the app may change, and reading them.
 	"config.get": nil,
 	"config.set": configSet,
+	// A connections card: skip rows and Continue. Approving a row installs or signs in, can
+	// run code and carries credentials in env, so that stays on the desktop
+	// (tools/connectors/mcp.py:574-604 apply_answer).
+	"connection.respond": connectionRespond,
 	// Models and projects (folders).
 	"model.options":             nil,
 	"projects.list":             nil,
@@ -258,4 +262,58 @@ func (c *connState) add(sessionID, promptID string) {
 		c.open[sessionID] = map[string]bool{}
 	}
 	c.open[sessionID][promptID] = true
+}
+
+// connectionRespond lets the app skip connections and Continue: every row must be
+// "skipped" with no env, settled_by only "continue", no typed "said" answer, and the
+// operation must belong to a session (not the account).
+func connectionRespond(_ *connState, params json.RawMessage) *refusal {
+	deny := &refusal{"operation_not_allowed", "only skipping connections and Continue are available from the app"}
+	var p map[string]json.RawMessage
+	if json.Unmarshal(params, &p) != nil {
+		return deny
+	}
+	for k := range p {
+		if k != "op_id" && k != "owner" && k != "result" {
+			return deny
+		}
+	}
+	var owner struct {
+		Type string `json:"type"`
+	}
+	if json.Unmarshal(p["owner"], &owner) != nil || owner.Type != "session" {
+		return deny
+	}
+	var result map[string]json.RawMessage
+	if json.Unmarshal(p["result"], &result) != nil {
+		return deny
+	}
+	for k, v := range result {
+		switch k {
+		case "settled_by":
+			var by string
+			if json.Unmarshal(v, &by) != nil || by != "continue" {
+				return deny
+			}
+		case "targets":
+			var targets []map[string]json.RawMessage
+			if json.Unmarshal(v, &targets) != nil {
+				return deny
+			}
+			for _, t := range targets {
+				var status string
+				if json.Unmarshal(t["status"], &status) != nil || status != "skipped" {
+					return deny
+				}
+				for tk := range t {
+					if tk != "name" && tk != "status" {
+						return deny
+					}
+				}
+			}
+		default:
+			return deny
+		}
+	}
+	return nil
 }
