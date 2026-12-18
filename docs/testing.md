@@ -59,7 +59,8 @@ The fake gateway starts with two threads. One is a Matrix DM, and it writes
 Main. History comes back through `display_projection`, so a reopened thread keeps its tool and
 thinking cards (tool output is left out, as Hermes leaves it out).
 
-The fake gateway reacts to keywords in the prompt:
+The fake gateway reacts to keywords in the prompt. Don't start a message with one: the bridge
+refuses messages that begin with `/`, because a messaging session would run them as commands.
 
 | Keyword | Behaviour |
 | --- | --- |

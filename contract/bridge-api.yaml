@@ -38,7 +38,10 @@ info:
     - `device_key`: signs every request and the WebSocket upgrade. No user authentication.
     - `approval_key`: requires a biometric for each use. It must sign any answer to an
       approval request (`kind: approval`). The bridge rejects approval answers signed with
-      `device_key`, and drops approval answers sent over the WebSocket.
+      `device_key`. The WebSocket carries only the gateway methods the bridge allows; anything that
+      answers or switches off an approval is refused there with error 4003 and a `data.reason`
+      (`approval_requires_signature`, `commands_not_allowed`, `method_not_allowed`,
+      `setting_not_allowed`, `operation_not_allowed`, `credentials_not_allowed`).
 
     Headers:
 

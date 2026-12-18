@@ -29,8 +29,11 @@ See [docs/testing.md](docs/testing.md) for the emulator loop.
 - The Hermes gateway must stay inside its pod. Do not add anything that exposes it.
 - Push payloads carry IDs only (`contract/push-payload.schema.json`); never message text.
 - The bridge must not hold model-provider, GitHub or Google account credentials.
-- Approvals go only through the signed REST endpoint with the approval key; the WebSocket
-  proxy refuses `approval.respond`. Keep it that way.
+- Approvals go only through the signed REST endpoint with the approval key. The WebSocket proxy
+  allows only the methods in `bridge/internal/proxy/policy.go`: nothing that answers or turns off
+  an approval (`approval.respond`, `/approve` or `/yolo` by command or message, `config.set` of the
+  approval mode, a bare "yes" while an approval is open). Add a method only after checking in the
+  Hermes source that it can't do either; update `scripts/approval-words.py` output with Hermes.
 - Never commit `google-services.json`, keystores, or `HANDOFF.md`.
 - Hermes protocol facts come from the source at the pinned version. When the deployed version
   changes, re-check `docs/spikes` and the vendored contract before relying on them.

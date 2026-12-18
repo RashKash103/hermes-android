@@ -1,7 +1,8 @@
 // Package proxy relays the app's WebSocket to a freshly ticketed gateway
-// socket. Frames pass through unchanged, with one exception: approval answers
-// must arrive through the signed REST endpoint, so approval.respond is refused
-// here and never reaches the gateway.
+// socket. Frames pass through unchanged, but the app may only call the methods
+// in policy.go: approvals must arrive through the signed REST endpoint, so
+// everything that answers or switches off an approval is refused here and never
+// reaches the gateway.
 package proxy
 
 import (
@@ -17,11 +18,6 @@ import (
 	"github.com/RashKash103/hermes-android/bridge/internal/auth"
 	"github.com/RashKash103/hermes-android/bridge/internal/gateway"
 )
-
-// BlockedMethods are refused on the app socket with the reason given.
-var BlockedMethods = map[string]string{
-	"approval.respond": "approval_requires_signature",
-}
 
 // Dialer opens gateway connections. *gateway.Dialer implements it.
 type Dialer interface {
@@ -82,6 +78,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		defer h.OnClose(deviceID)
 	}
 
+	policy := newConnState()
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	appOut := newWriter(ctx, app)
@@ -100,6 +97,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				errc <- upstreamClosed{err}
 				return
 			}
+			policy.fromGateway(raw)
 			if !appOut.send(raw) {
 				errc <- errors.New("app write failed")
 				return
@@ -114,11 +112,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				errc <- err
 				return
 			}
-			if reply := refuse(raw); reply != nil {
+			reply, forward := policy.fromApp(raw)
+			if reply != nil {
+				h.log().Info("refused app request", "device", deviceID, "reply", string(reply))
 				if !appOut.send(reply) {
 					errc <- errors.New("app write failed")
 					return
 				}
+			}
+			if !forward {
 				continue
 			}
 			if !upOut.send(raw) {
@@ -149,28 +151,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 type upstreamClosed struct{ err error }
 
 func (u upstreamClosed) Error() string { return "upstream: " + u.err.Error() }
-
-// refuse returns an error reply for a blocked request, or nil to forward it.
-func refuse(raw []byte) []byte {
-	var f gateway.Frame
-	if json.Unmarshal(raw, &f) != nil || !f.IsRequest() {
-		return nil
-	}
-	reason, blocked := BlockedMethods[f.Method]
-	if !blocked {
-		return nil
-	}
-	out, _ := json.Marshal(map[string]any{
-		"jsonrpc": "2.0",
-		"id":      f.ID,
-		"error": map[string]any{
-			"code":    4003,
-			"message": reason,
-			"data":    map[string]any{"reason": reason, "detail": "answer approvals with POST /v1/requests/{id}/respond signed by the approval key"},
-		},
-	})
-	return out
-}
 
 // writer serializes writes to one socket from several goroutines.
 type writer struct {

@@ -1,0 +1,261 @@
+package proxy
+
+import (
+	"encoding/json"
+	"strings"
+	"sync"
+
+	"github.com/RashKash103/hermes-android/bridge/internal/gateway"
+)
+
+// The app socket carries only the methods below. Anything that answers or bypasses an approval
+// stays off it: approvals go through POST /v1/requests/{id}/respond, signed by the approval key that
+// needs the user's biometric. On the gateway these all resolve or disable approvals
+// (docs/spikes/models-projects-commands.md §6):
+//   - approval.respond itself;
+//   - slash.exec / command.dispatch of /approve, /deny, /yolo, /approvals, or a quick_commands alias
+//     of them, which the gateway resolves where the bridge can't see it;
+//   - config.set of yolo or approvals.mode, and session.create with yolo;
+//   - a message that is a slash command (a messaging session runs /approve from text) or, while an
+//     approval is open, a bare approval word such as "yes" (gateway/run_busy.py:884-912).
+//
+// It also keeps provider credentials off the bridge: model.save_key, model.disconnect and the
+// api_key / base_url parameters are refused.
+
+// check is a method's rule: nil to allow the request, else the refusal.
+type check func(c *connState, params json.RawMessage) *refusal
+
+type refusal struct {
+	Reason string
+	Detail string
+}
+
+var allowed = map[string]check{
+	// Connection.
+	"gateway.ping":        nil,
+	"client.hello":        nil,
+	"client.capabilities": nil,
+	"runtime.describe":    nil,
+	// Sessions.
+	"session.create":       sessionCreate,
+	"session.resume":       noCredentials,
+	"session.detach":       nil,
+	"session.list":         nil,
+	"session.active_list":  nil,
+	"session.events.since": nil,
+	"session.transcript":   nil,
+	"session.interrupt":    nil,
+	"session.steer":        nil, // steer text is the person's words, never a control (run_busy.py:154-160)
+	"session.mutate":       sessionMutate,
+	"prompt.submit":        promptSubmit,
+	"clarify.respond":      nil,
+	// Settings the app may change, and reading them.
+	"config.get": nil,
+	"config.set": configSet,
+	// Models and projects (folders).
+	"model.options":             nil,
+	"projects.list":             nil,
+	"projects.tree":             nil,
+	"projects.get":              nil,
+	"projects.project_sessions": nil,
+	"projects.create":           nil,
+	"projects.update":           nil,
+	"projects.archive":          nil,
+	"projects.delete":           nil,
+	// The command catalog is read-only; running commands is not enabled yet.
+	"commands.catalog": nil,
+}
+
+// Operations that rename, file, branch or reshape a session. edit_policy, editor_mcp, workspace and
+// import change what the agent may do and stay off the app socket.
+var mutateOperations = map[string]bool{
+	"rename": true, "archive": true, "sidebar": true, "delete": true,
+	"model": true, "reasoning": true, "compress": true, "branch": true, "rewind": true, "reset": true,
+}
+
+// configKeys are the settings the app may write.
+var configKeys = map[string]bool{"show_reasoning": true}
+
+func sessionCreate(_ *connState, params json.RawMessage) *refusal {
+	var p struct {
+		Yolo json.RawMessage `json:"yolo"`
+	}
+	_ = json.Unmarshal(params, &p)
+	if v := strings.TrimSpace(string(p.Yolo)); v != "" && v != "false" && v != "null" && v != "0" {
+		return &refusal{"approval_requires_signature", "sessions can't be created with approvals off"}
+	}
+	return noCredentials(nil, params)
+}
+
+func noCredentials(_ *connState, params json.RawMessage) *refusal {
+	var p map[string]json.RawMessage
+	_ = json.Unmarshal(params, &p)
+	for _, k := range []string{"api_key", "base_url"} {
+		if _, ok := p[k]; ok {
+			return &refusal{"credentials_not_allowed", "the bridge does not carry provider credentials"}
+		}
+	}
+	return nil
+}
+
+func sessionMutate(_ *connState, params json.RawMessage) *refusal {
+	var p struct {
+		Operation string `json:"operation"`
+	}
+	_ = json.Unmarshal(params, &p)
+	if !mutateOperations[p.Operation] {
+		return &refusal{"operation_not_allowed", "session.mutate " + p.Operation + " is not available from the app"}
+	}
+	return nil
+}
+
+func configSet(_ *connState, params json.RawMessage) *refusal {
+	var p struct {
+		Key string `json:"key"`
+	}
+	_ = json.Unmarshal(params, &p)
+	if !configKeys[p.Key] {
+		return &refusal{"setting_not_allowed", "config.set " + p.Key + " is not available from the app"}
+	}
+	return nil
+}
+
+func promptSubmit(c *connState, params json.RawMessage) *refusal {
+	var p struct {
+		SessionID string `json:"session_id"`
+		Text      string `json:"text"`
+	}
+	_ = json.Unmarshal(params, &p)
+	text := strings.TrimSpace(p.Text)
+	if strings.HasPrefix(text, "/") {
+		return &refusal{"commands_not_allowed", "slash commands can't be sent as messages"}
+	}
+	if c.approvalOpen(p.SessionID) && approvalWords[strings.ToLower(text)] {
+		return &refusal{"approval_requires_signature", "answer the open approval on its card"}
+	}
+	return nil
+}
+
+// connState is what one app socket's policy remembers: which approvals are open per session, from
+// the events and snapshots the gateway sends, and which requests were resumes, to read their replies.
+type connState struct {
+	mu        sync.Mutex
+	open      map[string]map[string]bool // session id -> open approval prompt ids
+	snapshots map[string]bool            // ids of session.create / session.resume requests
+}
+
+func newConnState() *connState {
+	return &connState{open: map[string]map[string]bool{}, snapshots: map[string]bool{}}
+}
+
+func (c *connState) approvalOpen(sessionID string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.open[sessionID]) > 0
+}
+
+// fromApp decides an app frame: nil to forward it, else the reply to send back instead. ok is false
+// for a frame to drop without a reply (a notification the app may not send).
+func (c *connState) fromApp(raw []byte) (reply []byte, ok bool) {
+	var f gateway.Frame
+	if json.Unmarshal(raw, &f) != nil || f.Method == "" {
+		// Not JSON-RPC, or a response to a server request (sudo, secret): the gateway judges it.
+		return nil, true
+	}
+	rule, known := allowed[f.Method]
+	var r *refusal
+	switch {
+	case !known && f.Method == "approval.respond":
+		r = &refusal{"approval_requires_signature", "answer approvals with POST /v1/requests/{id}/respond signed by the approval key"}
+	case !known:
+		r = &refusal{"method_not_allowed", f.Method + " is not available through the bridge"}
+	case rule != nil:
+		r = rule(c, f.Params)
+	}
+	if !f.IsRequest() {
+		// Notifications get no answer; drop a refused one rather than forward it.
+		return nil, r == nil
+	}
+	if r == nil {
+		if f.Method == "session.create" || f.Method == "session.resume" {
+			c.mu.Lock()
+			c.snapshots[string(f.ID)] = true
+			c.mu.Unlock()
+		}
+		return nil, true
+	}
+	out, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      f.ID,
+		"error": map[string]any{
+			"code":    4003,
+			"message": r.Reason,
+			"data":    map[string]any{"reason": r.Reason, "detail": r.Detail},
+		},
+	})
+	return out, false
+}
+
+// fromGateway watches what the gateway sends the app for approvals opening and closing.
+func (c *connState) fromGateway(raw []byte) {
+	// Cheap test first: most frames are deltas.
+	s := string(raw)
+	if !strings.Contains(s, "approval") && !strings.Contains(s, `"prompts"`) {
+		return
+	}
+	var f gateway.Frame
+	if json.Unmarshal(raw, &f) != nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if f.Method == "event" {
+		var e struct {
+			Type      string `json:"type"`
+			SessionID string `json:"session_id"`
+			Payload   struct {
+				PromptID string `json:"prompt_id"`
+			} `json:"payload"`
+		}
+		if json.Unmarshal(f.Params, &e) != nil || e.Payload.PromptID == "" {
+			return
+		}
+		switch e.Type {
+		case "approval.request":
+			c.add(e.SessionID, e.Payload.PromptID)
+		case "approval.settled", "approval.cancelled":
+			for _, ids := range c.open {
+				delete(ids, e.Payload.PromptID)
+			}
+		}
+		return
+	}
+	if len(f.ID) == 0 || !c.snapshots[string(f.ID)] {
+		return
+	}
+	delete(c.snapshots, string(f.ID))
+	var snap struct {
+		SessionID string `json:"session_id"`
+		Prompts   []struct {
+			Kind     string `json:"kind"`
+			PromptID string `json:"prompt_id"`
+		} `json:"prompts"`
+	}
+	if json.Unmarshal(f.Result, &snap) != nil || snap.SessionID == "" {
+		return
+	}
+	// A snapshot is the whole truth for its session.
+	delete(c.open, snap.SessionID)
+	for _, p := range snap.Prompts {
+		if p.Kind == "approval" && p.PromptID != "" {
+			c.add(snap.SessionID, p.PromptID)
+		}
+	}
+}
+
+func (c *connState) add(sessionID, promptID string) {
+	if c.open[sessionID] == nil {
+		c.open[sessionID] = map[string]bool{}
+	}
+	c.open[sessionID][promptID] = true
+}

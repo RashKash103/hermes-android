@@ -401,7 +401,7 @@ func TestProxiedTurnStreamsWithTools(t *testing.T) {
 
 	// History comes back as Hermes' display projection: the tool row without its output, the
 	// reasoning on its assistant row, the empty tool-call row kept only for that reasoning.
-	submit = c.call(ctx, "prompt.submit", map[string]any{"session_id": sid, "text": "/think /tool again", "submission_id": "app-2"})
+	submit = c.call(ctx, "prompt.submit", map[string]any{"session_id": sid, "text": "again /think /tool", "submission_id": "app-2"})
 	if submit["error"] != nil {
 		t.Fatalf("submit: %v", submit)
 	}
