@@ -81,6 +81,8 @@ class ThreadRepository(
   private val lock = Mutex()
   private var wantedSession: String? = null
   private var wantNew = false
+  /** The folder a new thread goes in (session.create project_id). */
+  private var wantedFolder: String? = null
 
   /** Live events that arrive while a subscribe or catch-up is in flight; null when not buffering. */
   private var buffer: MutableList<GatewayEvent>? = null
@@ -107,9 +109,10 @@ class ThreadRepository(
   }
 
   /** Opens an existing session, or a new one when [sessionId] is null. */
-  fun open(sessionId: String?) {
+  fun open(sessionId: String?, folderId: String? = null) {
     wantedSession = sessionId
     wantNew = sessionId == null
+    wantedFolder = folderId
     _transcript.value = null
     if (gateway.state.value == ConnectionState.Connected) scope.launch { resubscribe() }
   }
@@ -137,7 +140,7 @@ class ThreadRepository(
       if (current != null) {
         catchUp(current)
       } else if (wantNew) {
-        val snapshot = gateway.call("session.create", createParams()).jsonObject
+        val snapshot = gateway.call("session.create", createParams(wantedFolder)).jsonObject
         wantNew = false
         adopt(snapshot, created = true)
       } else {
@@ -147,7 +150,7 @@ class ThreadRepository(
         } catch (e: RpcException) {
           if (e.reason != "not_found") throw e
           // The remembered thread was deleted elsewhere: start a fresh one.
-          adopt(gateway.call("session.create", createParams()).jsonObject, created = true)
+          adopt(gateway.call("session.create", createParams(wantedFolder)).jsonObject, created = true)
         }
       }
     } catch (e: RpcException) {
@@ -376,6 +379,24 @@ class ThreadRepository(
     return null
   }
 
+  /** Files this thread in folder [folderId], or in none with null; returns why it failed, if it did. */
+  suspend fun moveToFolder(folderId: String?): String? {
+    val m = mutate("sidebar") {
+      put(
+        "project_membership",
+        buildJsonObject {
+          if (folderId == null) {
+            put("state", "detached")
+          } else {
+            put("state", "assigned")
+            put("project_id", folderId)
+          }
+        },
+      )
+    }
+    return (m as? Mutation.Refused)?.message
+  }
+
   private sealed interface Mutation {
     data class Done(val result: JsonObject) : Mutation
     data class Refused(val message: String) : Mutation
@@ -389,6 +410,8 @@ class ThreadRepository(
     val t = _transcript.value ?: return Mutation.Refused("No thread is open.")
     var revision = t.revision
     var generation = t.executionGeneration
+    // One id for both attempts: Hermes stores a receipt only for an applied mutation, so the
+    // refused first try leaves none, and a retry after a lost reply returns the stored one.
     val requestId = "app-" + UUID.randomUUID()
     repeat(2) { attempt ->
       val params = buildJsonObject {
@@ -413,6 +436,7 @@ class ThreadRepository(
           "session_busy" -> "Wait for Hermes to finish first."
           "provider_reauth_required" -> "Sign in to that provider again on the Hermes host."
           "model_resolution_failed" -> "Hermes couldn't find that model."
+          "invalid_project" -> "That folder is gone or archived."
           else -> e.describe()
         }
         return Mutation.Refused(message)
@@ -432,8 +456,10 @@ class ThreadRepository(
  * A new thread: source gui, so it streams reasoning and gets the desktop tools the app maps to the
  * phone (previews, reactions, panes); the client label says it is this app (gateway/session_client.py).
  */
-internal fun createParams() = buildJsonObject {
+internal fun createParams(folderId: String? = null) = buildJsonObject {
   put("source", "gui")
+  // Row metadata only: it files the thread, never reaches the prompt (contracts/canonical_sessions.py:27-28).
+  folderId?.let { put("project_id", it) }
   put(
     "client",
     buildJsonObject {

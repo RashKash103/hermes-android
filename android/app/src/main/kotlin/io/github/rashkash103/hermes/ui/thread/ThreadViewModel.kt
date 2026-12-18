@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.rashkash103.hermes.core.rpc.ConnectionState
+import io.github.rashkash103.hermes.data.Folder
+import io.github.rashkash103.hermes.data.FolderRepository
 import io.github.rashkash103.hermes.data.ModelChoice
 import io.github.rashkash103.hermes.data.ModelOptions
 import io.github.rashkash103.hermes.data.ModelSwitch
@@ -36,6 +38,8 @@ data class ThreadUiState(
   val models: ModelPickerState = ModelPickerState(),
   /** A short message about something the user just did, e.g. a model switch that failed. */
   val notice: String? = null,
+  /** Hermes' folders, loaded when the user goes to move this thread. */
+  val folders: List<Folder> = emptyList(),
 ) {
   val canSend: Boolean get() = transcript != null && connection == ConnectionState.Connected
 
@@ -46,7 +50,10 @@ data class ThreadUiState(
 @HiltViewModel
 class ThreadViewModel @Inject constructor(
   private val repository: ThreadRepository,
+  private val folderRepository: FolderRepository? = null,
 ) : ViewModel() {
+  private val folders = MutableStateFlow<List<Folder>>(emptyList())
+  private var folderId: String? = null
   private val mainSession = MutableStateFlow<String?>(null)
   private val models = MutableStateFlow(ModelPickerState())
   private val notice = MutableStateFlow<String?>(null)
@@ -56,7 +63,8 @@ class ThreadViewModel @Inject constructor(
       combine(repository.transcript, repository.connection, repository.error, notice) { t, c, e, n -> ThreadUiState(t, c, e, notice = n) },
       mainSession,
       models,
-    ) { s, main, m -> s.copy(isMain = main != null && s.transcript?.sessionId == main, models = m) }
+      folders,
+    ) { s, main, m, f -> s.copy(isMain = main != null && s.transcript?.sessionId == main, models = m, folders = f) }
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ThreadUiState())
 
   private var started = false
@@ -78,11 +86,42 @@ class ThreadViewModel @Inject constructor(
   }
 
   /** Opens [sessionId], or a new thread when null. Only the first call counts, so a rotation doesn't reopen it. */
-  fun start(sessionId: String?, isMain: Boolean) {
+  fun start(sessionId: String?, isMain: Boolean, folderId: String? = null) {
     if (started) return
     started = true
     if (isMain) mainSession.value = sessionId
-    repository.open(sessionId)
+    this.folderId = folderId
+    repository.open(sessionId, folderId)
+  }
+
+  /** Loads the folders for the move sheet. */
+  fun loadFolders() {
+    val repo = folderRepository ?: return
+    viewModelScope.launch { runCatching { repo.list() }.onSuccess { folders.value = it } }
+  }
+
+  /** Files this thread in [id], or in no folder with null. */
+  fun moveToFolder(id: String?) {
+    viewModelScope.launch {
+      val failed = repository.moveToFolder(id)
+      val name = folders.value.firstOrNull { it.id == id }?.name
+      notice.value = failed ?: if (name != null) "Moved to $name" else "Took it out of its folder"
+    }
+  }
+
+  /** Makes a folder and files this thread in it. */
+  fun createFolderAndMove(name: String, color: String?) {
+    val repo = folderRepository ?: return
+    viewModelScope.launch {
+      try {
+        val f = repo.create(name, color)
+        folders.value = folders.value + f
+        moveToFolder(f.id)
+      } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException) throw e
+        notice.value = "Couldn't make the folder."
+      }
+    }
   }
 
   fun send(text: String) {
@@ -93,7 +132,8 @@ class ThreadViewModel @Inject constructor(
 
   fun answer(promptId: String, generation: Long, answer: String) = repository.answerQuestion(promptId, generation, answer)
 
-  fun newThread() = repository.open(null)
+  /** A new thread, in the folder this one was started in. */
+  fun newThread() = repository.open(null, folderId)
 
   fun dismissError() = repository.clearError()
 

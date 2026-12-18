@@ -16,6 +16,7 @@ import io.github.rashkash103.hermes.core.signing.KeystoreSigner
 import io.github.rashkash103.hermes.core.signing.RequestAuthenticator
 import io.github.rashkash103.hermes.core.signing.RequestSigner
 import io.github.rashkash103.hermes.data.ConnectionGateway
+import io.github.rashkash103.hermes.data.FolderRepository
 import io.github.rashkash103.hermes.data.Gateway
 import io.github.rashkash103.hermes.data.GlobalEvents
 import io.github.rashkash103.hermes.data.SettingsStore
@@ -102,6 +103,10 @@ object AppModule {
   @Provides
   @Singleton
   fun globalEvents(gateway: Gateway, @AppScope scope: CoroutineScope, settings: SettingsStore) = GlobalEvents(gateway, scope, settings)
+
+  @Provides
+  @Singleton
+  fun folders(gateway: Gateway) = FolderRepository(gateway)
 
   @Provides
   @Singleton

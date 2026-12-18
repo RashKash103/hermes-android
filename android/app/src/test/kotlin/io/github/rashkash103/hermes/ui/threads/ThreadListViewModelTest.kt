@@ -2,6 +2,7 @@ package io.github.rashkash103.hermes.ui.threads
 
 import io.github.rashkash103.hermes.core.rpc.GatewayEvent
 import io.github.rashkash103.hermes.core.rpc.GatewayJson
+import io.github.rashkash103.hermes.data.FolderRepository
 import io.github.rashkash103.hermes.data.ThreadListRepository
 import io.github.rashkash103.hermes.data.ThreadRepositoryTest.FakeGateway
 import kotlinx.coroutines.Dispatchers
@@ -53,4 +54,34 @@ class ThreadListViewModelTest {
     assertEquals(listOf("b", "a"), vm.state.value.threads.map { it.id })
   }
 
+
+  @Test
+  fun foldersFilterTheListAndMovingSaysWhere() = runTest(dispatcher) {
+    val gw = FakeGateway()
+    gw.handlers["session.list"] = { page("a", "b") }
+    gw.handlers["projects.tree"] = {
+      GatewayJson.parseToJsonElement("""{"projects":[{"id":"p_1","label":"Work","sessionCount":1,"sessionIds":["a"]}]}""")
+    }
+    gw.handlers["projects.project_sessions"] = {
+      GatewayJson.parseToJsonElement("""{"project":{"id":"p_1","label":"Work","repos":[{"id":"r","label":"r","groups":[{"id":"m","label":"m","sessions":[{"id":"a","title":"a","last_active":1}]}]}]}}""")
+    }
+    gw.handlers["session.resume"] = { GatewayJson.parseToJsonElement("""{"revision":1,"execution_generation":1,"subscription_id":"s"}""") }
+    gw.handlers["session.mutate"] = { GatewayJson.parseToJsonElement("""{"applied":true}""") }
+    gw.handlers["session.detach"] = { GatewayJson.parseToJsonElement("{}") }
+    val vm = ThreadListViewModel(ThreadListRepository(gw) { null }, gw, null, FolderRepository(gw))
+    advanceUntilIdle()
+    assertEquals(listOf("Work"), vm.state.value.folders.map { it.name })
+    assertEquals(listOf("a", "b"), vm.state.value.visibleThreads.map { it.id })
+
+    vm.selectFolder("p_1")
+    advanceUntilIdle()
+    assertEquals(listOf("a"), vm.state.value.visibleThreads.map { it.id })
+
+    vm.moveThread("b", "p_1")
+    advanceUntilIdle()
+    assertEquals("Moved to Work", vm.state.value.notice)
+    vm.moveThread("b", null)
+    advanceUntilIdle()
+    assertEquals("Took it out of its folder", vm.state.value.notice)
+  }
 }

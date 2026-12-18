@@ -1,5 +1,10 @@
 package io.github.rashkash103.hermes.ui.threads
 
+import io.github.rashkash103.hermes.core.rpc.ConnectionState
+import io.github.rashkash103.hermes.data.Folder
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -83,7 +88,7 @@ import java.time.temporal.ChronoUnit
 @Composable
 fun ThreadListRoute(
   onOpen: (ThreadSummary, isMain: Boolean) -> Unit,
-  onNewThread: () -> Unit,
+  onNewThread: (folderId: String?) -> Unit,
   onUnpair: () -> Unit,
   onSettings: () -> Unit = {},
   viewModel: ThreadListViewModel = hiltViewModel(),
@@ -98,12 +103,20 @@ fun ThreadListRoute(
     onRefresh = viewModel::refresh,
     onLoadMore = viewModel::loadMore,
     onOpen = onOpen,
-    onNewThread = onNewThread,
+    onNewThread = { onNewThread(state.folderId) },
     onDismissError = viewModel::dismissError,
     onUnpair = onUnpair,
     onSettings = onSettings,
     onDismissSetup = viewModel::dismissSetupError,
     onDismissChallenge = viewModel::dismissChallenge,
+    folderActions = FolderActions(
+      onSelect = viewModel::selectFolder,
+      onCreate = viewModel::createFolder,
+      onEdit = viewModel::editFolder,
+      onDelete = viewModel::deleteFolder,
+      onMove = viewModel::moveThread,
+      onDismissNotice = viewModel::dismissNotice,
+    ),
   )
 }
 
@@ -121,7 +134,14 @@ fun ThreadListScreen(
   onSettings: () -> Unit = {},
   onDismissSetup: () -> Unit = {},
   onDismissChallenge: () -> Unit = {},
+  folderActions: FolderActions = FolderActions(),
 ) {
+  // Folder dialogs: the thread being filed, the folder being made (and for which thread) or edited.
+  var moving by remember { mutableStateOf<ThreadSummary?>(null) }
+  var creatingFor by remember { mutableStateOf<String?>(null) }
+  var creating by remember { mutableStateOf(false) }
+  var editing by remember { mutableStateOf<Folder?>(null) }
+  var deleting by remember { mutableStateOf<Folder?>(null) }
   val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
   val listState = rememberLazyListState()
   val snackbar = remember { SnackbarHostState() }
@@ -129,6 +149,12 @@ fun ThreadListScreen(
     val error = state.error ?: return@LaunchedEffect
     snackbar.showSnackbar(error, withDismissAction = true)
     onDismissError()
+  }
+  LaunchedEffect(state.notice) {
+    val notice = state.notice ?: return@LaunchedEffect
+    // Show, then clear: clearing first changes the key and cancels this effect before it shows.
+    snackbar.showSnackbar(notice)
+    folderActions.onDismissNotice()
   }
   val nearEnd by remember {
     derivedStateOf {
@@ -184,24 +210,39 @@ fun ThreadListScreen(
           modifier = Modifier.fillMaxSize().testTag("threads-list"),
         ) {
           item(key = "search") {
-            SearchField(state.query, onQueryChange, Modifier.padding(bottom = 16.dp))
+            SearchField(state.query, onQueryChange, Modifier.padding(bottom = 12.dp))
           }
-          val main = state.main
+          if (state.folders.isNotEmpty() || state.connection == ConnectionState.Connected) {
+            item(key = "folders") {
+              FolderChips(state.folders, state.folderId, folderActions.onSelect, onNew = { creating = true }, Modifier.padding(bottom = 16.dp))
+            }
+          }
+          val folder = state.folder
+          val main = state.main.takeIf { folder == null }
+          if (folder != null) {
+            item(key = "folder-header") {
+              FolderHeader(folder, onEdit = { editing = folder }, onDelete = { deleting = folder }, Modifier.padding(bottom = 8.dp).animateItem())
+            }
+          }
+          val threads = state.visibleThreads
           if (main != null && !state.searching) {
             item(key = "main") {
               MainCard(main, now, state.global.thinking[main.id], onClick = { onOpen(main, true) }, modifier = Modifier.padding(bottom = 16.dp).animateItem())
             }
           }
           when {
-            state.loading -> item(key = "loading") { CenteredLoading() }
-            state.threads.isEmpty() && state.searching -> item(key = "none") {
+            state.loading || (folder != null && state.folderLoading) -> item(key = "loading") { CenteredLoading() }
+            threads.isEmpty() && folder != null && !state.searching -> item(key = "none") {
+              EmptyNote("Nothing in this folder yet. Long-press a thread to move it here, or start one.")
+            }
+            threads.isEmpty() && state.searching -> item(key = "none") {
               EmptyNote("No threads match “${state.query.trim()}”.")
             }
-            state.threads.isEmpty() && main == null -> item(key = "none") {
+            threads.isEmpty() && main == null -> item(key = "none") {
               EmptyNote("No threads yet. Start one and it shows up here.")
             }
             else -> {
-              if (state.threads.isNotEmpty() && !state.searching) {
+              if (threads.isNotEmpty() && !state.searching && folder == null) {
                 item(key = "header") {
                   Text(
                     "Recent",
@@ -211,13 +252,14 @@ fun ThreadListScreen(
                   )
                 }
               }
-              itemsIndexed(state.threads, key = { _, t -> t.id }) { index, thread ->
+              itemsIndexed(threads, key = { _, t -> t.id }) { index, thread ->
                 ThreadRow(
                   thread = thread,
                   now = now,
                   thinking = state.global.thinking[thread.id],
-                  shape = segmentShape(index, state.threads.size),
+                  shape = segmentShape(index, threads.size),
                   onClick = { onOpen(thread, false) },
+                  onMove = { moving = thread },
                   modifier = Modifier.animateItem(),
                 )
               }
@@ -227,6 +269,43 @@ fun ThreadListScreen(
         }
       }
     }
+  }
+  moving?.let { thread ->
+    MoveToFolderSheet(
+      label = thread.label,
+      folders = state.folders,
+      current = state.folderId,
+      onPick = { id ->
+        moving = null
+        folderActions.onMove(thread.id, id)
+      },
+      onNewFolder = {
+        moving = null
+        creatingFor = thread.id
+        creating = true
+      },
+      onDismiss = { moving = null },
+    )
+  }
+  if (creating) {
+    FolderDialog(
+      folder = null,
+      onConfirm = { name, color ->
+        folderActions.onCreate(name, color, creatingFor)
+        creating = false
+        creatingFor = null
+      },
+      onDismiss = {
+        creating = false
+        creatingFor = null
+      },
+    )
+  }
+  editing?.let { f ->
+    FolderDialog(f, onConfirm = { name, color -> folderActions.onEdit(f.id, name, color).also { editing = null } }, onDismiss = { editing = null })
+  }
+  deleting?.let { f ->
+    DeleteFolderDialog(f, onConfirm = { folderActions.onDelete(f.id).also { deleting = null } }, onDismiss = { deleting = null })
   }
 }
 
@@ -322,12 +401,23 @@ private fun MainCard(main: ThreadSummary, now: Instant, thinking: String?, onCli
 }
 
 @Composable
-private fun ThreadRow(thread: ThreadSummary, now: Instant, thinking: String?, shape: Shape, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun ThreadRow(
+  thread: ThreadSummary,
+  now: Instant,
+  thinking: String?,
+  shape: Shape,
+  onClick: () -> Unit,
+  onMove: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
   val colors = MaterialTheme.colorScheme
   Surface(
     shape = shape,
     color = colors.surfaceContainer,
-    modifier = modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).testTag("thread-${thread.id}"),
+    modifier = modifier.fillMaxWidth()
+      .combinedClickable(role = Role.Button, onLongClickLabel = "Move to folder", onLongClick = onMove, onClick = onClick)
+      .semantics { customActions = listOf(CustomAccessibilityAction("Move to folder") { onMove(); true }) }
+      .testTag("thread-${thread.id}"),
   ) {
     ListItem(
       colors = ListItemDefaults.colors(containerColor = Color.Transparent),

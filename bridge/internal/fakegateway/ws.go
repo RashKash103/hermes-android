@@ -251,21 +251,29 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 				"session-list-picker-v1", "session-list-cursor-v1", "client-identity-v1"},
 			"session_create": map[string]any{
 				"sources":    []string{"acp", "cli", "gui", "oneshot", "tool", "tui"},
-				"parameters": []string{"client", "model", "reasoning", "request_id", "source", "title"},
+				"parameters": []string{"client", "model", "project_id", "reasoning", "request_id", "source", "title"},
 			},
 		}, nil
 	case "session.create":
 		var p struct {
-			Source string `json:"source"`
-			Title  string `json:"title"`
+			Source    string  `json:"source"`
+			Title     string  `json:"title"`
+			ProjectID *string `json:"project_id"`
 		}
-		if e := decode(params, []string{"client", "model", "reasoning", "request_id", "source", "title", "profile"}, &p); e != nil {
+		if e := decode(params, []string{"client", "model", "project_id", "reasoning", "request_id", "source", "title", "profile"}, &p); e != nil {
 			return nil, e
 		}
 		if p.Source == "" {
 			p.Source = "cli"
 		}
+		// gateway/session_policy.py:508-511: row metadata only, never checked against projects.db.
+		if p.ProjectID != nil && (strings.TrimSpace(*p.ProjectID) == "" || len(*p.ProjectID) > 256) {
+			return nil, refusal("invalid_params", map[string]any{"fields": []string{"project_id"}})
+		}
 		sess := s.newSession(p.Source, p.Title)
+		s.mu.Lock()
+		sess.projectID = p.ProjectID
+		s.mu.Unlock()
 		return s.subscribe(c, sess.id, false)
 	case "session.resume":
 		var p struct {
@@ -410,6 +418,9 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 			return nil, e
 		}
 		return s.mutate(p.SessionID, p.ExpectedRevision, p.ExpectedGen, p.Operation, p.Payload)
+	case "projects.list", "projects.get", "projects.create", "projects.update", "projects.archive", "projects.delete",
+		"projects.tree", "projects.project_sessions":
+		return s.projectMethod(method, params)
 	case "model.options":
 		var p struct {
 			SessionID string `json:"session_id"`

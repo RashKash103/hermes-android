@@ -1,5 +1,8 @@
 package io.github.rashkash103.hermes.ui
 
+import io.github.rashkash103.hermes.ui.threads.MoveToFolderContent
+import io.github.rashkash103.hermes.ui.threads.FolderDialog
+import io.github.rashkash103.hermes.data.Folder
 import android.content.res.Configuration.UI_MODE_NIGHT_YES
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
@@ -248,4 +251,36 @@ fun ModelConfirm() = HermesTheme(dynamicColor = false) {
     ),
     onConfirm = {}, onDismiss = {},
   )
+}
+
+private val sampleFolders = listOf(
+  Folder("p_work", "Work", "#4F6BED", 2),
+  Folder("p_garden", "Garden", "#1E9E75", 1),
+  Folder("p_reading", "Reading list", null, 0),
+)
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ThreadListFolder() = Threads(
+  ThreadListUiState(
+    sampleMain, sampleThreads, loading = false, connection = ConnectionState.Connected,
+    folders = sampleFolders, folderId = "p_work", folderThreads = sampleThreads.take(2),
+  ),
+)
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun FolderEdit() = HermesTheme(dynamicColor = false) {
+  FolderDialog(sampleFolders[0], onConfirm = { _, _ -> }, onDismiss = {})
+}
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun MoveToFolder() = HermesTheme(dynamicColor = false) {
+  Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+    MoveToFolderContent("Garden plan", sampleFolders, current = "p_garden", onPick = {}, onNewFolder = {})
+  }
 }

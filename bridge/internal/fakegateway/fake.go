@@ -69,6 +69,9 @@ type Server struct {
 	skin fakeSkin
 	// calls counts model calls, to vary the thinking phrase.
 	calls int
+	// projects are the profile's projects.db rows; the seqs number change broadcasts.
+	projects               []*project
+	projectSeq, sessionSeq int64
 	// PeerAllowed simulates the SO_PEERCRED same-user check. Default: allowed.
 	peerAllowed bool
 	// Received records every frame clients sent, for assertions.

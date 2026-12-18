@@ -119,6 +119,8 @@ type session struct {
 	srqs       map[string]*serverRequest
 	subs       map[*conn]string // conn -> subscription id
 	deleted    bool
+	// projectID is the row's project_id: nil infers from folders, "" is detached (Home).
+	projectID *string
 }
 
 func (s *Server) newSession(source, title string) *session {
@@ -441,6 +443,13 @@ func (s *Server) mutate(id string, expectedRevision int64, expectedGeneration *i
 		sess.title = p.Title
 		sess.revision++
 		s.publishLocked(sess, "session.title", map[string]any{"session_id": sess.id, "title": sess.title})
+	case "sidebar":
+		out, e := s.sidebarLocked(sess, payload)
+		if e != nil {
+			return nil, e
+		}
+		out["session_id"], out["revision"], out["operation"], out["applied"] = id, sess.revision, op, true
+		return out, nil
 	case "delete":
 		if sess.running {
 			return nil, refusal("session_busy", nil)

@@ -20,7 +20,7 @@ data object SettingsKey : NavKey
 
 /** A thread; [sessionId] null starts a new one. */
 @Serializable
-data class ThreadKey(val sessionId: String?, val isMain: Boolean = false) : NavKey
+data class ThreadKey(val sessionId: String?, val isMain: Boolean = false, val folderId: String? = null) : NavKey
 
 /** Once paired: the thread list, and the threads opened from it. */
 @Composable
@@ -38,7 +38,7 @@ fun PairedNavigation(onUnpair: () -> Unit) {
       entry<ThreadsKey> {
         ThreadListRoute(
           onOpen = { thread, isMain -> backStack.add(ThreadKey(thread.id, isMain)) },
-          onNewThread = { backStack.add(ThreadKey(null)) },
+          onNewThread = { folder -> backStack.add(ThreadKey(null, folderId = folder)) },
           onUnpair = onUnpair,
           onSettings = { backStack.add(SettingsKey) },
         )
@@ -50,6 +50,7 @@ fun PairedNavigation(onUnpair: () -> Unit) {
         ThreadRoute(
           sessionId = key.sessionId,
           isMain = key.isMain,
+          folderId = key.folderId,
           onBack = { backStack.removeLastOrNull() },
           onUnpair = onUnpair,
         )

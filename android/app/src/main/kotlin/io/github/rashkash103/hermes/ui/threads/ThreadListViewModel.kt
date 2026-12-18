@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.rashkash103.hermes.core.rpc.ConnectionState
 import io.github.rashkash103.hermes.core.rpc.RpcException
+import io.github.rashkash103.hermes.data.Folder
+import io.github.rashkash103.hermes.data.FolderRepository
 import io.github.rashkash103.hermes.data.Gateway
 import io.github.rashkash103.hermes.data.GlobalEvents
 import io.github.rashkash103.hermes.data.GlobalState
@@ -33,8 +35,27 @@ data class ThreadListUiState(
   val error: String? = null,
   val connection: ConnectionState = ConnectionState.Idle,
   val global: GlobalState = GlobalState(),
+  /** Hermes' projects, shown as folders. */
+  val folders: List<Folder> = emptyList(),
+  /** The folder being shown, or null for every thread. */
+  val folderId: String? = null,
+  /** The threads in [folderId], newest first. */
+  val folderThreads: List<ThreadSummary> = emptyList(),
+  val folderLoading: Boolean = false,
+  /** A short note after a folder action, e.g. "Moved to Work". */
+  val notice: String? = null,
 ) {
   val searching: Boolean get() = query.isNotBlank()
+  val folder: Folder? get() = folders.firstOrNull { it.id == folderId }
+
+  /** What the list shows under the chips: the folder's threads (searched, if searching), or all. */
+  val visibleThreads: List<ThreadSummary>
+    get() {
+      if (folderId == null) return threads
+      if (!searching) return folderThreads
+      val inFolder = folderThreads.mapTo(HashSet()) { it.id }
+      return threads.filter { it.id in inFolder }
+    }
 }
 
 @OptIn(kotlinx.coroutines.FlowPreview::class)
@@ -43,6 +64,7 @@ class ThreadListViewModel @Inject constructor(
   private val repository: ThreadListRepository,
   private val gateway: Gateway,
   private val global: GlobalEvents? = null,
+  private val folders: FolderRepository? = null,
 ) : ViewModel() {
   private val _state = MutableStateFlow(ThreadListUiState())
   val state: StateFlow<ThreadListUiState> = _state.asStateFlow()
@@ -99,6 +121,87 @@ class ThreadListViewModel @Inject constructor(
 
   fun dismissError() = _state.update { it.copy(error = null) }
 
+  fun dismissNotice() = _state.update { it.copy(notice = null) }
+
+  /** Shows folder [id]'s threads, or every thread with null. */
+  fun selectFolder(id: String?) {
+    _state.update { it.copy(folderId = id, folderThreads = emptyList(), folderLoading = id != null) }
+    loadFolder()
+  }
+
+  /** Makes a folder; files [moveThreadId] in it if given, else opens it. */
+  fun createFolder(name: String, color: String?, moveThreadId: String? = null) = folderAction("Couldn't make the folder.") { repo ->
+    val f = repo.create(name, color)
+    if (moveThreadId != null) {
+      repo.move(moveThreadId, f.id)
+      _state.update { it.copy(notice = "Moved to ${f.name}") }
+    } else {
+      _state.update { it.copy(folderId = f.id, folderThreads = emptyList(), folderLoading = true) }
+    }
+  }
+
+  fun editFolder(id: String, name: String, color: String?) = folderAction("Couldn't change the folder.") { it.update(id, name, color) }
+
+  fun deleteFolder(id: String) = folderAction("Couldn't delete the folder.") { repo ->
+    repo.delete(id)
+    _state.update { if (it.folderId == id) it.copy(folderId = null, folderThreads = emptyList()) else it }
+  }
+
+  /** Files [threadId] in folder [folderId], or takes it out with null. */
+  fun moveThread(threadId: String, folderId: String?) = folderAction("Couldn't move the thread.") { repo ->
+    repo.move(threadId, folderId)
+    val name = _state.value.folders.firstOrNull { it.id == folderId }?.name
+    _state.update { it.copy(notice = if (name != null) "Moved to $name" else "Took it out of its folder") }
+  }
+
+  private fun folderAction(failure: String, action: suspend (FolderRepository) -> Unit) {
+    val repo = folders ?: return
+    viewModelScope.launch {
+      try {
+        action(repo)
+      } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException) throw e
+        _state.update { it.copy(error = (e as? RpcException)?.describe() ?: failure) }
+      }
+      loadFolders()
+      loadFolder()
+    }
+  }
+
+  private suspend fun loadFolders() {
+    val repo = folders ?: return
+    try {
+      val list = repo.list()
+      _state.update { s -> s.copy(folders = list, folderId = s.folderId?.takeIf { id -> list.any { it.id == id } }) }
+    } catch (e: Exception) {
+      if (e is kotlinx.coroutines.CancellationException) throw e
+      // A Hermes without projects (or offline): no folders to show.
+    }
+  }
+
+  private var folderJob: Job? = null
+
+  private fun loadFolder() {
+    val repo = folders ?: return
+    val id = _state.value.folderId ?: return
+    if (gateway.state.value != ConnectionState.Connected) return
+    folderJob?.cancel()
+    folderJob = viewModelScope.launch {
+      try {
+        val rows = repo.threads(id)
+        _state.update { s ->
+          if (s.folderId != id) return@update s
+          // Project rows don't say what's running; the main list does.
+          val running = (s.threads + listOfNotNull(s.main)).filter { it.running }.mapTo(HashSet()) { it.id }
+          s.copy(folderThreads = rows.map { it.copy(running = it.id in running) }, folderLoading = false)
+        }
+      } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException) throw e
+        _state.update { it.copy(folderLoading = false, error = (e as? RpcException)?.describe() ?: "Couldn't load the folder.") }
+      }
+    }
+  }
+
   /**
    * Loads the first page. With [keepLoaded], threads from later pages the user already scrolled
    * to stay below it, so a background refresh doesn't throw away their place.
@@ -111,6 +214,12 @@ class ThreadListViewModel @Inject constructor(
     }
     loadJob?.cancel()
     if (showRefresh) _state.update { it.copy(refreshing = true) }
+    if (debounceMillis == 0L) {
+      viewModelScope.launch {
+        loadFolders()
+        loadFolder()
+      }
+    }
     loadJob = viewModelScope.launch {
       if (debounceMillis > 0) delay(debounceMillis)
       val query = _state.value.query

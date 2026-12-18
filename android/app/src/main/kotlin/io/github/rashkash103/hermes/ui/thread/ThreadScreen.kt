@@ -1,5 +1,7 @@
 package io.github.rashkash103.hermes.ui.thread
 
+import io.github.rashkash103.hermes.ui.threads.MoveToFolderSheet
+import io.github.rashkash103.hermes.ui.threads.FolderDialog
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -81,9 +83,10 @@ fun ThreadRoute(
   isMain: Boolean,
   onBack: () -> Unit,
   onUnpair: () -> Unit,
+  folderId: String? = null,
   viewModel: ThreadViewModel = hiltViewModel(),
 ) {
-  LaunchedEffect(Unit) { viewModel.start(sessionId, isMain) }
+  LaunchedEffect(Unit) { viewModel.start(sessionId, isMain, folderId) }
   val state by viewModel.state.collectAsStateWithLifecycle()
   ThreadScreen(
     state = state,
@@ -107,8 +110,16 @@ fun ThreadRoute(
       onDismissNotification = viewModel::dismissNotification,
       onRevealed = viewModel::revealed,
     ),
+    folders = ThreadFolderActions(viewModel::loadFolders, viewModel::moveToFolder, viewModel::createFolderAndMove),
   )
 }
+
+/** Filing this thread in a folder. */
+data class ThreadFolderActions(
+  val onOpen: () -> Unit = {},
+  val onMove: (String?) -> Unit = {},
+  val onCreate: (String, String?) -> Unit = { _, _ -> },
+)
 
 /** What the cards and status strip can ask for. */
 data class ThreadEventActions(
@@ -139,11 +150,33 @@ fun ThreadScreen(
   onBack: (() -> Unit)? = null,
   models: ModelActions = ModelActions(),
   events: ThreadEventActions = ThreadEventActions(),
+  folders: ThreadFolderActions = ThreadFolderActions(),
   initialSheetOpen: Boolean = false,
   initialProcessesOpen: Boolean = false,
 ) {
   var sheetOpen by rememberSaveable { mutableStateOf(initialSheetOpen) }
   var processesOpen by rememberSaveable { mutableStateOf(initialProcessesOpen) }
+  var moving by rememberSaveable { mutableStateOf(false) }
+  var newFolder by rememberSaveable { mutableStateOf(false) }
+  if (moving) {
+    MoveToFolderSheet(
+      label = state.transcript?.title?.takeIf { it.isNotBlank() } ?: "this thread",
+      folders = state.folders,
+      current = null,
+      onPick = {
+        moving = false
+        folders.onMove(it)
+      },
+      onNewFolder = {
+        moving = false
+        newFolder = true
+      },
+      onDismiss = { moving = false },
+    )
+  }
+  if (newFolder) {
+    FolderDialog(null, onConfirm = { name, color -> folders.onCreate(name, color).also { newFolder = false } }, onDismiss = { newFolder = false })
+  }
   val listState = rememberLazyListState()
   val transcript = state.transcript
   // pane.reveal: Hermes asks for a pane; show the phone's closest equivalent once.
@@ -188,7 +221,17 @@ fun ThreadScreen(
   Scaffold(
     modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
     topBar = {
-      ThreadTopBar(state, scrollBehavior, onNewThread, onUnpair, onBack)
+      ThreadTopBar(
+        state,
+        scrollBehavior,
+        onNewThread,
+        onUnpair,
+        onBack,
+        onMove = {
+          folders.onOpen()
+          moving = true
+        },
+      )
     },
     snackbarHost = { SnackbarHost(snackbar) },
     bottomBar = {
@@ -240,6 +283,7 @@ private fun ThreadTopBar(
   onNewThread: () -> Unit,
   onUnpair: () -> Unit,
   onBack: (() -> Unit)?,
+  onMove: () -> Unit,
 ) {
   var menu by remember { mutableStateOf(false) }
   TopAppBar(
@@ -272,6 +316,18 @@ private fun ThreadTopBar(
           Icon(painterResource(R.drawable.ic_more_vert), contentDescription = "More options")
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+          // Main is the Matrix chat: Hermes keeps messaging sessions out of projects.
+          if (!state.isMain && state.transcript != null) {
+            DropdownMenuItem(
+              text = { Text("Move to folder") },
+              leadingIcon = { Icon(painterResource(R.drawable.ic_drive_file_move), contentDescription = null) },
+              onClick = {
+                menu = false
+                onMove()
+              },
+              modifier = Modifier.testTag("thread-move"),
+            )
+          }
           DropdownMenuItem(text = { Text("Unpair this phone") }, onClick = {
             menu = false
             onUnpair()
