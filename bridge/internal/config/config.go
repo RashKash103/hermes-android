@@ -34,6 +34,9 @@ type Config struct {
 	UnifiedPushHosts []string
 	// LogFormat is "json" or "text". HERMES_BRIDGE_LOG_FORMAT, default json.
 	LogFormat string
+	// MainKey pins the Hermes session key of the Main thread, for setups with more than one
+	// Matrix DM. HERMES_BRIDGE_MAIN_KEY, default: the only Matrix DM.
+	MainKey string
 }
 
 // FromEnv reads the configuration. getenv is usually os.Getenv.
@@ -52,6 +55,7 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 		PublicURL:             strings.TrimRight(get("HERMES_BRIDGE_PUBLIC_URL", ""), "/"),
 		FCMServiceAccountFile: get("FCM_SERVICE_ACCOUNT_FILE", ""),
 		LogFormat:             get("HERMES_BRIDGE_LOG_FORMAT", "json"),
+		MainKey:               get("HERMES_BRIDGE_MAIN_KEY", ""),
 	}
 	if c.ControlSocket == "" {
 		c.ControlSocket = filepath.Join(c.HermesHome, "gateway.sock")

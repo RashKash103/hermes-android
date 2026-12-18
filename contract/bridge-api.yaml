@@ -185,7 +185,7 @@ paths:
   /v1/requests/{id}/respond:
     post:
       summary: Answer a pending request without opening the socket
-      description: Approval answers must be signed with `Hermes-Key: approval`.
+      description: "Approval answers must be signed with `Hermes-Key: approval`."
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
       requestBody:
@@ -245,6 +245,12 @@ paths:
                     type: array
                     items: { type: string }
                     description: Earlier sessions behind the same key, newest first, shown as history
+        "404":
+          description: No Matrix DM has a Hermes session yet (error `no_main`)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: Several Matrix DMs and no HERMES_BRIDGE_MAIN_KEY set (error `main_ambiguous`)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "503": { $ref: "#/components/responses/Error" }
   /v1/uploads:
     post:

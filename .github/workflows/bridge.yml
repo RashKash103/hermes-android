@@ -47,6 +47,9 @@ jobs:
         run: |
           go mod tidy -diff
 
+      - name: Check the API contract parses
+        run: yq . ../contract/bridge-api.yaml > /dev/null
+
       - name: Vet
         run: go vet ./...
 

@@ -34,6 +34,9 @@ Add a container next to `hermes` in the Deployment (pin the image by digest):
       value: /opt/data/android-bridge/bridge.db
     - name: HERMES_BRIDGE_PUBLIC_URL
       value: https://hermes-bridge.<your-tailnet>.ts.net   # what the phone dials
+    # Only if Hermes talks to more than one Matrix DM: which one is the app's Main thread.
+    # - name: HERMES_BRIDGE_MAIN_KEY
+    #   value: "agent:main:matrix:dm:!roomid:example.org"
     # Push (M3). Leave unset until then.
     # - name: FCM_SERVICE_ACCOUNT_FILE
     #   value: /secrets/fcm/service-account.json
@@ -58,7 +61,8 @@ Add a container next to `hermes` in the Deployment (pin the image by digest):
 ```
 
 The pod-level `runAsUser: 10000` applies to the sidecar too, which is what the control socket
-requires. The bridge's database (device public keys, push targets, the audit log) lives on the
+requires. To find the Main thread the bridge reads Hermes' session routing (`state.db`, falling
+back to `sessions/sessions.json`) read-only; it never writes to Hermes' files. The bridge's database (device public keys, push targets, the audit log) lives on the
 same volume; anything running as that UID can already reach the gateway, so this adds no new
 exposure.
 

@@ -22,6 +22,7 @@ import (
 	"github.com/RashKash103/hermes-android/bridge/internal/auth"
 	"github.com/RashKash103/hermes-android/bridge/internal/fakegateway"
 	"github.com/RashKash103/hermes-android/bridge/internal/gateway"
+	"github.com/RashKash103/hermes-android/bridge/internal/mainthread"
 	"github.com/RashKash103/hermes-android/bridge/internal/proxy"
 	"github.com/RashKash103/hermes-android/bridge/internal/push"
 	"github.com/RashKash103/hermes-android/bridge/internal/store"
@@ -450,5 +451,42 @@ func TestRateLimiterWindow(t *testing.T) {
 	got := []bool{l.Allow(), l.Allow(), l.Allow()}
 	if !got[0] || !got[1] || got[2] {
 		t.Fatalf("limiter allowed %v", got)
+	}
+}
+
+type fakeMain struct {
+	m   *mainthread.Main
+	err error
+}
+
+func (f fakeMain) Resolve(context.Context) (*mainthread.Main, error) { return f.m, f.err }
+
+func TestMainThread(t *testing.T) {
+	e := newEnv(t)
+	d := e.pair("phone")
+	if resp, _ := d.do("GET", "/v1/main", nil); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("without resolver: %d", resp.StatusCode)
+	}
+	e.api.Main = fakeMain{m: &mainthread.Main{SessionKey: "agent:main:matrix:dm:!a:b", SessionID: "s2", PreviousSessionIDs: []string{"s1"}}}
+	resp, b := d.do("GET", "/v1/main", nil)
+	if resp.StatusCode != 200 || !strings.Contains(string(b), `"session_id":"s2"`) || !strings.Contains(string(b), `"previous_session_ids":["s1"]`) {
+		t.Fatalf("%d %s", resp.StatusCode, b)
+	}
+	e.api.Main = fakeMain{err: &mainthread.AmbiguousError{Keys: []string{"a", "b"}}}
+	if resp, _ := d.do("GET", "/v1/main", nil); resp.StatusCode != http.StatusConflict {
+		t.Fatalf("ambiguous: %d", resp.StatusCode)
+	}
+	e.api.Main = fakeMain{err: mainthread.ErrUnavailable}
+	if resp, _ := d.do("GET", "/v1/main", nil); resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("unavailable: %d", resp.StatusCode)
+	}
+	// Unsigned requests are refused.
+	r, err := http.Get(e.server.URL + "/v1/main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Body.Close()
+	if r.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unsigned: %d", r.StatusCode)
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/RashKash103/hermes-android/bridge/internal/auth"
+	"github.com/RashKash103/hermes-android/bridge/internal/mainthread"
 	"github.com/RashKash103/hermes-android/bridge/internal/store"
 )
 
@@ -44,6 +45,13 @@ type Server struct {
 	Log         *slog.Logger
 	// PairLimiter throttles pairing attempts. Default: 5 per minute.
 	PairLimiter *RateLimiter
+	// Main finds the Matrix DM's session. Nil disables GET /v1/main.
+	Main MainResolver
+}
+
+// MainResolver is mainthread.Resolver.
+type MainResolver interface {
+	Resolve(ctx context.Context) (*mainthread.Main, error)
 }
 
 // Handler builds the router.
@@ -63,6 +71,7 @@ func (s *Server) Handler() http.Handler {
 	if s.WebSocket != nil {
 		mux.Handle("GET /v1/ws", authed(s.WebSocket))
 	}
+	mux.Handle("GET /v1/main", authed(http.HandlerFunc(s.main)))
 	return mux
 }
 
@@ -304,4 +313,25 @@ func (l *RateLimiter) Allow() bool {
 	}
 	l.count++
 	return true
+}
+
+func (s *Server) main(w http.ResponseWriter, r *http.Request) {
+	if s.Main == nil {
+		writeError(w, http.StatusNotFound, "no_main", "this bridge does not resolve a Main thread")
+		return
+	}
+	m, err := s.Main.Resolve(r.Context())
+	var ambiguous *mainthread.AmbiguousError
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, m)
+	case errors.Is(err, mainthread.ErrNotFound):
+		writeError(w, http.StatusNotFound, "no_main", "no Matrix DM has a Hermes session yet")
+	case errors.As(err, &ambiguous):
+		s.log().Warn("main thread ambiguous", "keys", ambiguous.Keys)
+		writeError(w, http.StatusConflict, "main_ambiguous", ambiguous.Error())
+	default:
+		s.log().Error("main thread", "err", err)
+		writeError(w, http.StatusServiceUnavailable, "main_unavailable", "")
+	}
 }

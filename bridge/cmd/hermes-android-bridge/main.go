@@ -34,6 +34,7 @@ import (
 	"github.com/RashKash103/hermes-android/bridge/internal/auth"
 	"github.com/RashKash103/hermes-android/bridge/internal/config"
 	"github.com/RashKash103/hermes-android/bridge/internal/gateway"
+	"github.com/RashKash103/hermes-android/bridge/internal/mainthread"
 	"github.com/RashKash103/hermes-android/bridge/internal/proxy"
 	"github.com/RashKash103/hermes-android/bridge/internal/push"
 	"github.com/RashKash103/hermes-android/bridge/internal/store"
@@ -151,7 +152,8 @@ func serve(ctx context.Context, cfg *config.Config) error {
 			_, err := dialer.Control.Identify(ctx)
 			return err
 		},
-		Log: log,
+		Log:  log,
+		Main: &mainthread.Resolver{HermesHome: cfg.HermesHome, Key: cfg.MainKey},
 	}
 	if up != nil {
 		server.UnifiedPush = up
