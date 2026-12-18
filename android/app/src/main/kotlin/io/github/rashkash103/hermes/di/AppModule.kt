@@ -1,0 +1,102 @@
+package io.github.rashkash103.hermes.di
+
+import android.content.Context
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import io.github.rashkash103.hermes.BuildConfig
+import io.github.rashkash103.hermes.core.bridge.BridgeApi
+import io.github.rashkash103.hermes.core.rpc.GatewayConnection
+import io.github.rashkash103.hermes.core.signing.KeystoreSigner
+import io.github.rashkash103.hermes.core.signing.RequestAuthenticator
+import io.github.rashkash103.hermes.core.signing.RequestSigner
+import io.github.rashkash103.hermes.data.ConnectionGateway
+import io.github.rashkash103.hermes.data.Gateway
+import io.github.rashkash103.hermes.data.SettingsStore
+import io.github.rashkash103.hermes.data.ThreadRepository
+import java.util.concurrent.TimeUnit
+import javax.inject.Qualifier
+import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+
+/** Scope for work that outlives a screen, such as the gateway connection. */
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class AppScope
+
+@Module
+@InstallIn(SingletonComponent::class)
+object AppModule {
+  @Provides
+  @Singleton
+  @AppScope
+  fun appScope(): CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+  @Provides
+  @Singleton
+  fun okHttp(): OkHttpClient = OkHttpClient.Builder()
+    .connectTimeout(15, TimeUnit.SECONDS)
+    .readTimeout(30, TimeUnit.SECONDS)
+    .writeTimeout(30, TimeUnit.SECONDS)
+    .build()
+
+  @Provides
+  @Singleton
+  fun signer(): RequestSigner = KeystoreSigner()
+
+  @Provides
+  @Singleton
+  fun authenticator(signer: RequestSigner) = RequestAuthenticator(signer)
+
+  @Provides
+  @Singleton
+  fun bridgeApi(client: OkHttpClient, signer: RequestSigner, authenticator: RequestAuthenticator) =
+    BridgeApi(client, signer, authenticator)
+
+  @Provides
+  @Singleton
+  fun settings(@ApplicationContext context: Context) = SettingsStore(context)
+
+  @Provides
+  @Singleton
+  fun connection(
+    client: OkHttpClient,
+    settings: SettingsStore,
+    authenticator: RequestAuthenticator,
+    @AppScope scope: CoroutineScope,
+  ) = GatewayConnection(
+    // WebSocket reads have no timeout: the gateway is quiet between turns and the
+    // app's own gateway.ping heartbeat detects dead sockets.
+    client = client.newBuilder().readTimeout(0, TimeUnit.SECONDS).build(),
+    credentials = { settings.currentCredentials() },
+    authenticator = authenticator,
+    scope = scope,
+    appVersion = BuildConfig.VERSION_NAME,
+  )
+
+  @Provides
+  @Singleton
+  fun gateway(connection: GatewayConnection): Gateway = ConnectionGateway(connection)
+
+  @Provides
+  @Singleton
+  fun threads(gateway: Gateway, settings: SettingsStore, bridge: BridgeApi, @AppScope scope: CoroutineScope) =
+    ThreadRepository(gateway, scope) { sessionId ->
+      settings.setLastSession(sessionId)
+      settings.currentCredentials()?.let { creds ->
+        scope.launch {
+          // Best effort: it only tunes push, which is not wired up until M3.
+          try {
+            bridge.setForeground(creds, sessionId)
+          } catch (_: Exception) {
+          }
+        }
+      }
+    }
+}

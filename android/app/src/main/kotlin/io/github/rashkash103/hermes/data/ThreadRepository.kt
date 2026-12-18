@@ -31,6 +31,9 @@ interface Gateway {
   /** Increments each time a new socket finishes its handshake. */
   val connectedCount: StateFlow<Int>
   suspend fun call(method: String, params: JsonObject = JsonObject(emptyMap())): kotlinx.serialization.json.JsonElement
+
+  /** Refuses a server request (sudo, secret) that the app cannot answer yet. */
+  fun decline(request: ServerRequest)
 }
 
 /** Adapts [GatewayConnection] to [Gateway]. */
@@ -40,6 +43,9 @@ class ConnectionGateway(private val c: GatewayConnection) : Gateway {
   override val serverRequests get() = c.serverRequests
   override val connectedCount get() = c.connectedCount
   override suspend fun call(method: String, params: JsonObject) = c.call(method, params)
+  override fun decline(request: ServerRequest) {
+    c.engine.decline(request.id, message = "${request.method} is not supported by the Android app yet")
+  }
 }
 
 /**
@@ -75,6 +81,11 @@ class ThreadRepository(
       }
     }
     scope.launch {
+      // Password and secret prompts get a UI in a later milestone; refuse them now so the
+      // agent fails fast instead of waiting out the gateway's timeout.
+      gateway.serverRequests.collect { gateway.decline(it) }
+    }
+    scope.launch {
       // Each new socket must re-subscribe: the old subscription died with the old socket.
       gateway.connectedCount.drop(1).collect { resubscribe() }
     }
@@ -101,10 +112,16 @@ class ThreadRepository(
         adopt(snapshot)
       } else {
         val id = wantedSession ?: return@withLock
-        adopt(gateway.call("session.resume", buildJsonObject { put("session_id", id) }).jsonObject)
+        try {
+          adopt(gateway.call("session.resume", buildJsonObject { put("session_id", id) }).jsonObject)
+        } catch (e: RpcException) {
+          if (e.reason != "not_found") throw e
+          // The remembered thread was deleted elsewhere: start a fresh one.
+          adopt(gateway.call("session.create", buildJsonObject { put("source", "gui") }).jsonObject)
+        }
       }
     } catch (e: RpcException) {
-      _error.value = e.message
+      _error.value = e.describe()
     } catch (e: Exception) {
       // Connection dropped mid-call; the next connect retries.
     } finally {
@@ -160,7 +177,7 @@ class ThreadRepository(
           },
         )
       } catch (e: Exception) {
-        _transcript.update { it?.let { cur -> TranscriptReducer.submitFailed(cur, submissionId, e.message ?: "offline") } }
+        _transcript.update { it?.let { cur -> TranscriptReducer.submitFailed(cur, submissionId, (e as? RpcException)?.describe() ?: "offline") } }
       }
     }
   }
@@ -177,13 +194,14 @@ class ThreadRepository(
             put("execution_generation", t.executionGeneration)
           },
         )
-      }.onFailure { _error.value = it.message }
+      }.onFailure { _error.value = (it as? RpcException)?.describe() ?: "Couldn't reach Hermes." }
     }
   }
 
   /** Answers a clarify question; an empty answer skips it. */
   fun answerQuestion(promptId: String, generation: Long, answer: String) {
     val t = _transcript.value ?: return
+    _transcript.update { it?.let { cur -> TranscriptReducer.answered(cur, promptId, answer.ifEmpty { "Skipped" }) } }
     scope.launch {
       runCatching {
         gateway.call(
@@ -195,7 +213,15 @@ class ThreadRepository(
             put("answer", answer)
           },
         )
-      }.onFailure { _error.value = it.message }
+      }.onFailure { e ->
+        // Reopen the card so the user can try again.
+        _transcript.update { cur ->
+          cur?.copy(items = cur.items.map {
+            if (it is TranscriptItem.Question && it.promptId == promptId) it.copy(open = true, answer = null) else it
+          })
+        }
+        _error.value = (e as? RpcException)?.describe() ?: "Couldn't reach Hermes."
+      }
     }
   }
 

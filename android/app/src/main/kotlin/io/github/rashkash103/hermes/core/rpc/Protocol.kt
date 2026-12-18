@@ -56,6 +56,17 @@ class RpcException(val code: Int, override val message: String, val data: JsonOb
   /** The structured refusal reason, e.g. `stale_generation` or `approval_requires_signature`. */
   val reason: String? get() = data?.string("reason")
 
+  /** A sentence for the user. Unknown reasons fall back to the gateway's message. */
+  fun describe(): String = when (reason) {
+    "not_found" -> "That thread no longer exists."
+    "session_busy" -> "Hermes is still working on the last message."
+    "stale_generation", "unknown_execution" -> "That run already finished."
+    "runtime_draining", "runtime_retired" -> "Hermes is restarting. Try again in a moment."
+    "permission_denied" -> "Hermes refused that request."
+    "approval_requires_signature" -> "Approvals need your fingerprint."
+    else -> if (code == UNKNOWN_METHOD) "This Hermes version doesn't support that yet." else message
+  }
+
   companion object {
     const val UNKNOWN_METHOD = -32601
   }

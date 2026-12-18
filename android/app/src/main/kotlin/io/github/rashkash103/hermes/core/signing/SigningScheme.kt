@@ -91,3 +91,7 @@ class RequestAuthenticator(
     )
   }
 }
+
+/** Pairing needs a strong biometric (fingerprint or face) enrolled: approvals are signed with it. */
+class BiometricRequiredException(cause: Throwable? = null) :
+  IllegalStateException("A fingerprint or face unlock must be set up", cause)

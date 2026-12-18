@@ -17,8 +17,15 @@ class KeystoreSigner : RequestSigner {
   private val keyStore: KeyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
 
   override fun ensureKeys() {
+    if (!keyStore.containsAlias(APPROVAL_ALIAS)) {
+      try {
+        generate(APPROVAL_ALIAS, userAuth = true)
+      } catch (e: IllegalStateException) {
+        // Thrown when no strong biometric is enrolled.
+        throw BiometricRequiredException(e)
+      }
+    }
     if (!keyStore.containsAlias(DEVICE_ALIAS)) generate(DEVICE_ALIAS, userAuth = false)
-    if (!keyStore.containsAlias(APPROVAL_ALIAS)) generate(APPROVAL_ALIAS, userAuth = true)
   }
 
   override fun deleteKeys() {

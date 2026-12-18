@@ -1,18 +1,53 @@
 package io.github.rashkash103.hermes
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.material3.Text
+import androidx.activity.viewModels
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import dagger.hilt.android.AndroidEntryPoint
+import io.github.rashkash103.hermes.ui.AppViewModel
+import io.github.rashkash103.hermes.ui.HermesAppContent
 import io.github.rashkash103.hermes.ui.theme.HermesTheme
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+  private val appViewModel: AppViewModel by viewModels()
+
+  /** A `hermesbridge://pair` link the app was opened with. */
+  private var pairingLink by mutableStateOf<String?>(null)
+
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
-    setContent { HermesTheme { Text("Hermes") } }
+    if (savedInstanceState == null) pairingLink = pairingLinkOf(intent)
+    setContent {
+      HermesTheme {
+        HermesAppContent(appViewModel, pairingLink)
+      }
+    }
   }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    pairingLinkOf(intent)?.let { pairingLink = it }
+  }
+
+  override fun onStart() {
+    super.onStart()
+    appViewModel.onVisible()
+  }
+
+  override fun onStop() {
+    super.onStop()
+    // Push takes over while the app is in the background (M3).
+    if (!isChangingConfigurations) appViewModel.onHidden()
+  }
+
+  private fun pairingLinkOf(intent: Intent?): String? =
+    intent?.data?.takeIf { it.scheme == "hermesbridge" }?.toString()
 }

@@ -19,7 +19,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -29,7 +28,11 @@ class ThreadRepositoryTest {
   class FakeGateway : Gateway {
     override val state = MutableStateFlow<ConnectionState>(ConnectionState.Connected)
     override val events = MutableSharedFlow<GatewayEvent>(extraBufferCapacity = 64)
-    override val serverRequests = MutableSharedFlow<ServerRequest>()
+    override val serverRequests = MutableSharedFlow<ServerRequest>(extraBufferCapacity = 8)
+    val declined = mutableListOf<String>()
+    override fun decline(request: ServerRequest) {
+      declined += request.id
+    }
     override val connectedCount = MutableStateFlow(1)
     val calls = mutableListOf<Pair<String, JsonObject>>()
     val handlers = mutableMapOf<String, suspend (JsonObject) -> JsonElement>()
@@ -168,14 +171,16 @@ class ThreadRepositoryTest {
   fun failedSubmitShowsError() = runTest(UnconfinedTestDispatcher()) {
     val gw = FakeGateway()
     gw.handlers["session.resume"] = { snapshot(0) }
-    gw.handlers["prompt.submit"] = { throw RpcException(4001, "session_busy", null) }
+    gw.handlers["prompt.submit"] = {
+      throw RpcException(4001, "session_busy", json("""{"reason":"session_busy"}""").jsonObject)
+    }
     val r = repo(gw)
     r.open("s1")
     runCurrent()
     r.submit("hello")
     runCurrent()
     val notice = r.transcript.value!!.items.last() as TranscriptItem.Notice
-    assertTrue(notice.text.contains("session_busy"))
+    assertTrue(notice.text, notice.text.contains("still working"))
     assertFalse(r.transcript.value!!.running)
   }
 
@@ -202,11 +207,35 @@ class ThreadRepositoryTest {
   @Test
   fun resumeErrorIsReported() = runTest(UnconfinedTestDispatcher()) {
     val gw = FakeGateway()
-    gw.handlers["session.resume"] = { throw RpcException(4001, "not_found", null) }
+    gw.handlers["session.resume"] = {
+      throw RpcException(4001, "permission_denied", json("""{"reason":"permission_denied"}""").jsonObject)
+    }
+    val r = repo(gw)
+    r.open("s1")
+    runCurrent()
+    assertEquals("Hermes refused that request.", r.error.value)
+  }
+
+  @Test
+  fun missingThreadStartsNewOne() = runTest(UnconfinedTestDispatcher()) {
+    val gw = FakeGateway()
+    gw.handlers["session.resume"] = { throw RpcException(4001, "not_found", json("""{"reason":"not_found"}""").jsonObject) }
+    gw.handlers["session.create"] = { snapshot(0) }
     val r = repo(gw)
     r.open("gone")
     runCurrent()
-    assertNotNull(r.error.value)
+    assertEquals(listOf("session.resume", "session.create"), gw.calls.map { it.first })
+    assertEquals("s1", r.transcript.value?.sessionId)
+    assertEquals(null, r.error.value)
+  }
+
+  @Test
+  fun serverRequestsAreDeclined() = runTest(UnconfinedTestDispatcher()) {
+    val gw = FakeGateway()
+    repo(gw)
+    runCurrent()
+    gw.serverRequests.emit(ServerRequest("srq-1", "sudo", json("{}").jsonObject))
+    assertEquals(listOf("srq-1"), gw.declined)
   }
 
   @Test

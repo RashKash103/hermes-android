@@ -126,6 +126,13 @@ object TranscriptReducer {
   fun localSubmit(t: Transcript, submissionId: String, text: String): Transcript =
     t.copy(items = t.items + TranscriptItem.User("local-$submissionId", text, pending = true), running = true)
 
+  /** Records the user's answer to a question and closes it, before the gateway confirms. */
+  fun answered(t: Transcript, promptId: String, answer: String): Transcript = t.copy(
+    items = t.items.map {
+      if (it is TranscriptItem.Question && it.promptId == promptId) it.copy(open = false, answer = answer) else it
+    },
+  )
+
   /** Marks a local submission as failed to send. */
   fun submitFailed(t: Transcript, submissionId: String, reason: String): Transcript = t.copy(
     items = t.items.filterNot { it.key == "local-$submissionId" } +

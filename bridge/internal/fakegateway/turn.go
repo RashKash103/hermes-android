@@ -313,6 +313,10 @@ func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen in
 		return
 	}
 	body := "You said: " + strings.TrimSpace(text)
+	if strings.Contains(text, "/slow") {
+		// Long enough to stop part-way through.
+		body += strings.Repeat(" Still writing, one careful word at a time.", 6)
+	}
 	s.mu.Lock()
 	steers := sess.steers
 	sess.steers = nil
