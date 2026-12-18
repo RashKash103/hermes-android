@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/RashKash103/hermes-android/bridge/internal/store"
+	"github.com/RashKash103/hermes-android/bridge/internal/userauth"
 )
 
 // MaxSignedBody is the default cap on the body the verifier buffers to hash.
@@ -102,6 +103,11 @@ func (v *Verifier) Authenticate(r *http.Request) (Identity, error) {
 	if err := sr.VerifySignature(pub, r.Method, r.URL.RequestURI(), body); err != nil {
 		return Identity{}, err
 	}
+	// A device paired by a signed-in user answers only to that user. The pin applies only while
+	// the bridge asks for a sign-in, so turning sign-in off does not lock out paired phones.
+	if subject := userauth.Subject(r.Context()); subject != "" && dev.AuthSubject != "" && subject != dev.AuthSubject {
+		return Identity{}, ErrWrongUser
+	}
 	// Record the nonce only after the signature verifies, so unauthenticated
 	// callers cannot fill the table.
 	if err := v.Store.UseNonce(r.Context(), dev.ID, sr.Nonce, 2*MaxClockSkew); err != nil {
@@ -127,7 +133,7 @@ func (v *Verifier) Middleware(next http.Handler) http.Handler {
 			case errors.Is(err, errBodyTooLarge):
 				status = http.StatusRequestEntityTooLarge
 			case errors.Is(err, ErrMissingHeaders), errors.Is(err, ErrBadTimestamp),
-				errors.Is(err, ErrBadNonce), errors.Is(err, ErrBadSignature):
+				errors.Is(err, ErrBadNonce), errors.Is(err, ErrBadSignature), errors.Is(err, ErrWrongUser):
 			default:
 				if v.Log != nil {
 					v.Log.Error("authenticate", "err", err)

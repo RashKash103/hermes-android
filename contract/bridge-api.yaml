@@ -7,9 +7,31 @@ info:
     Hermes gateway's JSON-RPC WebSocket plus a few REST endpoints for pairing, push and
     answering pending requests without a socket.
 
+    ## Sign-in
+
+    A bridge may also ask for a user sign-in, carried in the `Authorization` header of every
+    request except `GET /healthz` and `GET /v1/auth`, including `POST /v1/pair` and the
+    WebSocket upgrade. `GET /v1/auth` and the pairing code say which one:
+
+    | `type` | `Authorization` |
+    | --- | --- |
+    | `none` | Not sent. The bridge is reachable only over a VPN |
+    | `oidc` | `Bearer <token>` from the OpenID Connect `issuer`, for public client `client_id` (PKCE). `bearer` names the token: `id_token` or `access_token` |
+    | `token` | `Bearer <shared token>` |
+    | `basic` | `Basic <base64 user:password>` |
+
+    An edge proxy may check the same header first (forward auth). A missing or rejected
+    sign-in answers 401 with `WWW-Authenticate` and error `sign_in_required` or
+    `sign_in_rejected`; an unreachable OIDC issuer answers 503 `sign_in_unavailable`. A device
+    is pinned to the user who paired it: a request signed by the device under another user's
+    sign-in answers 401.
+
+    The pairing code is `hermesbridge://pair?v=1&url=<bridge>&code=<code>`, plus for a sign-in
+    `auth=<type>` and, for `oidc`, `issuer`, `client_id`, `scopes` (space separated) and `bearer`.
+
     ## Request signing
 
-    Every endpoint except `POST /v1/pair` and `GET /healthz` requires a signature made
+    Every endpoint except `POST /v1/pair`, `GET /healthz` and `GET /v1/auth` requires a signature made
     with a key that lives in the device's Android Keystore. A paired device registers two
     ECDSA P-256 public keys:
 
@@ -60,6 +82,16 @@ paths:
                 properties:
                   status: { type: string, enum: [ok, degraded] }
                   gateway: { type: string, enum: [connected, disconnected] }
+  /v1/auth:
+    get:
+      summary: The sign-in this bridge asks for
+      security: []
+      responses:
+        "200":
+          description: Sign-in method. Holds nothing secret.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthMethod" }
   /v1/pair:
     post:
       summary: Exchange a one-time pairing code for a device registration
@@ -285,6 +317,15 @@ components:
       name: Hermes-Signature
       description: See "Request signing" above.
   schemas:
+    AuthMethod:
+      type: object
+      required: [type]
+      properties:
+        type: { type: string, enum: [none, oidc, token, basic] }
+        issuer: { type: string, format: uri, description: OIDC only }
+        client_id: { type: string, description: OIDC only }
+        scopes: { type: array, items: { type: string }, description: OIDC only }
+        bearer: { type: string, enum: [id_token, access_token], description: OIDC only }
     PublicKey:
       type: string
       description: X.509 SubjectPublicKeyInfo DER of an ECDSA P-256 key, base64url without padding

@@ -143,7 +143,14 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	}
 	log.Info("push transports", "fcm", fcmEnabled, "unifiedpush", up != nil)
 
+	userAuth, err := cfg.UserAuth(&http.Client{Timeout: 15 * time.Second})
+	if err != nil {
+		return fmt.Errorf("sign-in: %w", err)
+	}
+	log.Info("sign-in", "method", userAuth.Method().Type, "issuer", userAuth.Method().Issuer)
+
 	server := &api.Server{
+		UserAuth:   userAuth,
 		Store:      s,
 		Verifier:   &auth.Verifier{Store: s, Log: log},
 		WebSocket:  &proxy.Handler{Dialer: dialer, Log: log},
@@ -217,13 +224,20 @@ func pair(ctx context.Context, cfg *config.Config, out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		uri := config.PairingURI(cfg.PublicURL, code)
+		method, err := cfg.AuthMethod()
+		if err != nil {
+			return err
+		}
+		uri := config.PairingURI(cfg.PublicURL, code, method)
 		qrCode, err := qr.Encode(uri, qr.M)
 		if err != nil {
 			return err
 		}
 		fmt.Fprintln(out, renderQR(qrCode))
 		fmt.Fprintf(out, "Bridge: %s\nCode:   %s\nValid for %s, once.\n", cfg.PublicURL, code, cfg.PairingTTL)
+		if method.Type != "none" {
+			fmt.Fprintf(out, "Sign-in: %s %s\n", method.Type, method.Issuer)
+		}
 		return nil
 	})
 }

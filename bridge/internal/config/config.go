@@ -4,12 +4,15 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/RashKash103/hermes-android/bridge/internal/userauth"
 )
 
 // Config is the bridge configuration.
@@ -34,6 +37,18 @@ type Config struct {
 	UnifiedPushHosts []string
 	// LogFormat is "json" or "text". HERMES_BRIDGE_LOG_FORMAT, default json.
 	LogFormat string
+	// Auth is the sign-in the app must present besides its device signature: none, oidc, token
+	// or basic. HERMES_BRIDGE_AUTH, default none (the bridge is reachable only over a VPN).
+	Auth string
+	// OIDC: HERMES_BRIDGE_OIDC_ISSUER, HERMES_BRIDGE_OIDC_CLIENT_ID (a public client),
+	// HERMES_BRIDGE_OIDC_SCOPES (default "openid profile offline_access"),
+	// HERMES_BRIDGE_OIDC_BEARER (id_token, the default, or access_token).
+	OIDCIssuer, OIDCClientID, OIDCBearer string
+	OIDCScopes                           []string
+	// TokenFile holds the shared token for auth=token. HERMES_BRIDGE_TOKEN_FILE.
+	TokenFile string
+	// HtpasswdFile holds one "user:bcrypt-hash" line for auth=basic. HERMES_BRIDGE_HTPASSWD_FILE.
+	HtpasswdFile string
 	// MainKey pins the Hermes session key of the Main thread, for setups with more than one
 	// Matrix DM. HERMES_BRIDGE_MAIN_KEY, default: the only Matrix DM.
 	MainKey string
@@ -56,6 +71,13 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 		FCMServiceAccountFile: get("FCM_SERVICE_ACCOUNT_FILE", ""),
 		LogFormat:             get("HERMES_BRIDGE_LOG_FORMAT", "json"),
 		MainKey:               get("HERMES_BRIDGE_MAIN_KEY", ""),
+		Auth:                  get("HERMES_BRIDGE_AUTH", userauth.TypeNone),
+		OIDCIssuer:            get("HERMES_BRIDGE_OIDC_ISSUER", ""),
+		OIDCClientID:          get("HERMES_BRIDGE_OIDC_CLIENT_ID", ""),
+		OIDCBearer:            get("HERMES_BRIDGE_OIDC_BEARER", ""),
+		OIDCScopes:            strings.Fields(strings.ReplaceAll(get("HERMES_BRIDGE_OIDC_SCOPES", ""), ",", " ")),
+		TokenFile:             get("HERMES_BRIDGE_TOKEN_FILE", ""),
+		HtpasswdFile:          get("HERMES_BRIDGE_HTPASSWD_FILE", ""),
 	}
 	if c.ControlSocket == "" {
 		c.ControlSocket = filepath.Join(c.HermesHome, "gateway.sock")
@@ -76,6 +98,23 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 			return nil, errors.New("HERMES_BRIDGE_PUBLIC_URL must be an absolute http(s) URL")
 		}
 	}
+	switch c.Auth {
+	case userauth.TypeNone:
+	case userauth.TypeOIDC:
+		if c.OIDCIssuer == "" || c.OIDCClientID == "" {
+			return nil, errors.New("HERMES_BRIDGE_AUTH=oidc needs HERMES_BRIDGE_OIDC_ISSUER and HERMES_BRIDGE_OIDC_CLIENT_ID")
+		}
+	case userauth.TypeToken:
+		if c.TokenFile == "" {
+			return nil, errors.New("HERMES_BRIDGE_AUTH=token needs HERMES_BRIDGE_TOKEN_FILE")
+		}
+	case userauth.TypeBasic:
+		if c.HtpasswdFile == "" {
+			return nil, errors.New("HERMES_BRIDGE_AUTH=basic needs HERMES_BRIDGE_HTPASSWD_FILE")
+		}
+	default:
+		return nil, errors.New("HERMES_BRIDGE_AUTH must be none, oidc, token or basic")
+	}
 	if c.LogFormat != "json" && c.LogFormat != "text" {
 		return nil, errors.New("HERMES_BRIDGE_LOG_FORMAT must be json or text")
 	}
@@ -93,12 +132,56 @@ func (c *Config) UnifiedPushAllowList() []string {
 	return c.UnifiedPushHosts
 }
 
-// PairingURI builds the payload of the pairing QR code.
-func PairingURI(publicURL, code string) string {
+// UserAuth builds the sign-in checker. It reads the secret files, so call it at startup.
+func (c *Config) UserAuth(client *http.Client) (userauth.Checker, error) {
+	switch c.Auth {
+	case userauth.TypeOIDC:
+		return userauth.NewOIDC(c.OIDCIssuer, c.OIDCClientID, c.OIDCScopes, c.OIDCBearer, client)
+	case userauth.TypeToken:
+		b, err := os.ReadFile(c.TokenFile)
+		if err != nil {
+			return nil, err
+		}
+		return userauth.NewToken(string(b))
+	case userauth.TypeBasic:
+		b, err := os.ReadFile(c.HtpasswdFile)
+		if err != nil {
+			return nil, err
+		}
+		return userauth.NewBasic(string(b))
+	default:
+		return userauth.None{}, nil
+	}
+}
+
+// AuthMethod is the public description of the sign-in, for the pairing code and GET /v1/auth.
+func (c *Config) AuthMethod() (userauth.Method, error) {
+	if c.Auth == userauth.TypeOIDC {
+		o, err := userauth.NewOIDC(c.OIDCIssuer, c.OIDCClientID, c.OIDCScopes, c.OIDCBearer, nil)
+		if err != nil {
+			return userauth.Method{}, err
+		}
+		return o.Method(), nil
+	}
+	return userauth.Method{Type: c.Auth}, nil
+}
+
+// PairingURI builds the payload of the pairing QR code. It carries the sign-in method, so the
+// app can sign in before its first request, which an edge proxy doing forward auth would block.
+func PairingURI(publicURL, code string, m userauth.Method) string {
 	q := url.Values{}
 	q.Set("v", "1")
 	q.Set("url", publicURL)
 	q.Set("code", code)
+	if m.Type != "" && m.Type != userauth.TypeNone {
+		q.Set("auth", m.Type)
+	}
+	if m.Type == userauth.TypeOIDC {
+		q.Set("issuer", m.Issuer)
+		q.Set("client_id", m.ClientID)
+		q.Set("scopes", strings.Join(m.Scopes, " "))
+		q.Set("bearer", m.Bearer)
+	}
 	return "hermesbridge://pair?" + q.Encode()
 }
 

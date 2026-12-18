@@ -45,7 +45,7 @@ func TestOpenFileAndReopenKeepsData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := s.RedeemPairingCode(ctx, code, "Pixel", "dk", "ak")
+	d, err := s.RedeemPairingCode(ctx, code, "Pixel", "dk", "ak", "oidc:u1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestOpenFileAndReopenKeepsData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Name != "Pixel" || got.DeviceKey != "dk" || got.ApprovalKey != "ak" || got.PushTransport != "none" {
+	if got.Name != "Pixel" || got.DeviceKey != "dk" || got.ApprovalKey != "ak" || got.PushTransport != "none" || got.AuthSubject != "oidc:u1" {
 		t.Fatalf("unexpected device %+v", got)
 	}
 }
@@ -75,10 +75,10 @@ func TestPairingCodeIsSingleUse(t *testing.T) {
 	if len(code) != 11 || code[5] != '-' {
 		t.Fatalf("unexpected code format %q", code)
 	}
-	if _, err := s.RedeemPairingCode(ctx, code, "a", "k1", "k2"); err != nil {
+	if _, err := s.RedeemPairingCode(ctx, code, "a", "k1", "k2", ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.RedeemPairingCode(ctx, code, "b", "k1", "k2"); !errors.Is(err, ErrConflict) {
+	if _, err := s.RedeemPairingCode(ctx, code, "b", "k1", "k2", ""); !errors.Is(err, ErrConflict) {
 		t.Fatalf("second redeem: got %v, want ErrConflict", err)
 	}
 }
@@ -87,7 +87,7 @@ func TestPairingCodeIsCaseAndSpaceInsensitive(t *testing.T) {
 	ctx := context.Background()
 	s, _ := newStore(t)
 	code, _ := s.NewPairingCode(ctx, time.Minute)
-	if _, err := s.RedeemPairingCode(ctx, "  "+toLower(code)+" ", "a", "k1", "k2"); err != nil {
+	if _, err := s.RedeemPairingCode(ctx, "  "+toLower(code)+" ", "a", "k1", "k2", ""); err != nil {
 		t.Fatalf("redeem with lower case: %v", err)
 	}
 }
@@ -107,14 +107,14 @@ func TestPairingCodeExpires(t *testing.T) {
 	s, c := newStore(t)
 	code, _ := s.NewPairingCode(ctx, 5*time.Minute)
 	c.advance(5*time.Minute + time.Second)
-	if _, err := s.RedeemPairingCode(ctx, code, "a", "k1", "k2"); !errors.Is(err, ErrConflict) {
+	if _, err := s.RedeemPairingCode(ctx, code, "a", "k1", "k2", ""); !errors.Is(err, ErrConflict) {
 		t.Fatalf("got %v, want ErrConflict", err)
 	}
 }
 
 func TestUnknownPairingCode(t *testing.T) {
 	s, _ := newStore(t)
-	if _, err := s.RedeemPairingCode(context.Background(), "NOPE-NOPE1", "a", "k1", "k2"); !errors.Is(err, ErrConflict) {
+	if _, err := s.RedeemPairingCode(context.Background(), "NOPE-NOPE1", "a", "k1", "k2", ""); !errors.Is(err, ErrConflict) {
 		t.Fatalf("got %v, want ErrConflict", err)
 	}
 }
@@ -126,7 +126,7 @@ func pair(t *testing.T, s *Store) *Device {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := s.RedeemPairingCode(ctx, code, "phone", "dk", "ak")
+	d, err := s.RedeemPairingCode(ctx, code, "phone", "dk", "ak", "")
 	if err != nil {
 		t.Fatal(err)
 	}

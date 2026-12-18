@@ -84,6 +84,8 @@ var (
 	ErrBadTimestamp   = errors.New("timestamp outside allowed window")
 	ErrBadNonce       = errors.New("nonce must be 16 to 64 random bytes, base64url")
 	ErrBadSignature   = errors.New("signature does not verify")
+	// ErrWrongUser means the device was paired by another signed-in user.
+	ErrWrongUser = errors.New("this phone was paired by another user")
 )
 
 // SignedRequest is the signature material extracted from a request.

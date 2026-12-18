@@ -15,12 +15,13 @@ import (
 	"github.com/RashKash103/hermes-android/bridge/internal/auth"
 	"github.com/RashKash103/hermes-android/bridge/internal/mainthread"
 	"github.com/RashKash103/hermes-android/bridge/internal/store"
+	"github.com/RashKash103/hermes-android/bridge/internal/userauth"
 )
 
 // Store is the subset of store.Store the API needs.
 type Store interface {
 	auth.DeviceStore
-	RedeemPairingCode(ctx context.Context, code, name, deviceKey, approvalKey string) (*store.Device, error)
+	RedeemPairingCode(ctx context.Context, code, name, deviceKey, approvalKey, authSubject string) (*store.Device, error)
 	SetPush(ctx context.Context, id, transport, target string) error
 	Ping(ctx context.Context) error
 }
@@ -35,6 +36,9 @@ type GatewayStatus func(ctx context.Context) error
 
 // Server holds the API's dependencies.
 type Server struct {
+	// UserAuth is the sign-in every request but /healthz and GET /v1/auth must carry, on top of
+	// the device signature. Nil means none.
+	UserAuth    userauth.Checker
 	Store       Store
 	Verifier    *auth.Verifier
 	WebSocket   http.Handler
@@ -62,8 +66,10 @@ func (s *Server) Handler() http.Handler {
 	if s.Foreground == nil {
 		s.Foreground = NewForeground()
 	}
+	if s.UserAuth == nil {
+		s.UserAuth = userauth.None{}
+	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", s.healthz)
 	mux.HandleFunc("POST /v1/pair", s.pair)
 	authed := s.Verifier.Middleware
 	mux.Handle("PUT /v1/devices/{id}/push", authed(http.HandlerFunc(s.setPush)))
@@ -72,7 +78,13 @@ func (s *Server) Handler() http.Handler {
 		mux.Handle("GET /v1/ws", authed(s.WebSocket))
 	}
 	mux.Handle("GET /v1/main", authed(http.HandlerFunc(s.main)))
-	return mux
+
+	// Only these two answer without a sign-in.
+	public := http.NewServeMux()
+	public.HandleFunc("GET /healthz", s.healthz)
+	public.HandleFunc("GET /v1/auth", s.authMethod)
+	public.Handle("/", userauth.Middleware(s.UserAuth, mux))
+	return public
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -158,7 +170,8 @@ func (s *Server) pair(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_key", "device_key and approval_key must differ")
 		return
 	}
-	dev, err := s.Store.RedeemPairingCode(r.Context(), req.Code, req.Name, req.DeviceKey, req.ApprovalKey)
+	subject := userauth.Subject(r.Context())
+	dev, err := s.Store.RedeemPairingCode(r.Context(), req.Code, req.Name, req.DeviceKey, req.ApprovalKey, subject)
 	if errors.Is(err, store.ErrConflict) {
 		writeError(w, http.StatusForbidden, "invalid_code", "pairing code is unknown, expired or already used")
 		return
@@ -168,7 +181,7 @@ func (s *Server) pair(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal", "")
 		return
 	}
-	s.log().Info("device paired", "device", dev.ID, "name", dev.Name)
+	s.log().Info("device paired", "device", dev.ID, "name", dev.Name, "user", subject)
 	writeJSON(w, http.StatusCreated, map[string]string{"device_id": dev.ID})
 }
 
@@ -334,4 +347,11 @@ func (s *Server) main(w http.ResponseWriter, r *http.Request) {
 		s.log().Error("main thread", "err", err)
 		writeError(w, http.StatusServiceUnavailable, "main_unavailable", "")
 	}
+}
+
+// authMethod tells the app which sign-in the bridge wants. Behind an edge proxy that does forward
+// auth this is not reachable before signing in; the pairing code carries the same description.
+func (s *Server) authMethod(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, s.UserAuth.Method())
 }

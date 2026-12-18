@@ -133,7 +133,7 @@ func newHarness(t *testing.T) *harness {
 	h := &harness{store: s, devKey: mustKey(t), apprKey: mustKey(t), now: time.Unix(1_766_059_200, 0)}
 	s.SetClock(func() time.Time { return h.now })
 	code, _ := s.NewPairingCode(ctx, time.Minute)
-	h.device, err = s.RedeemPairingCode(ctx, code, "phone", mustEncode(t, &h.devKey.PublicKey), mustEncode(t, &h.apprKey.PublicKey))
+	h.device, err = s.RedeemPairingCode(ctx, code, "phone", mustEncode(t, &h.devKey.PublicKey), mustEncode(t, &h.apprKey.PublicKey), "")
 	if err != nil {
 		t.Fatal(err)
 	}

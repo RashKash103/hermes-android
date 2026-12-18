@@ -26,6 +26,7 @@ import (
 	"github.com/RashKash103/hermes-android/bridge/internal/proxy"
 	"github.com/RashKash103/hermes-android/bridge/internal/push"
 	"github.com/RashKash103/hermes-android/bridge/internal/store"
+	"github.com/RashKash103/hermes-android/bridge/internal/userauth"
 )
 
 type env struct {
@@ -71,6 +72,7 @@ func newEnv(t *testing.T) *env {
 }
 
 type device struct {
+	bearer  string
 	id      string
 	devKey  *ecdsa.PrivateKey
 	apprKey *ecdsa.PrivateKey
@@ -86,7 +88,10 @@ func newKey(t *testing.T) (*ecdsa.PrivateKey, string) {
 	return k, enc
 }
 
-func (e *env) pair(name string) *device {
+func (e *env) pair(name string) *device { return e.pairAs(name, "") }
+
+// pairAs pairs with bearer as the sign-in credential.
+func (e *env) pairAs(name, bearer string) *device {
 	e.t.Helper()
 	code, err := e.store.NewPairingCode(context.Background(), time.Minute)
 	if err != nil {
@@ -95,7 +100,12 @@ func (e *env) pair(name string) *device {
 	dk, dkEnc := newKey(e.t)
 	ak, akEnc := newKey(e.t)
 	body, _ := json.Marshal(map[string]string{"code": code, "name": name, "device_key": dkEnc, "approval_key": akEnc})
-	resp, err := http.Post(e.server.URL+"/v1/pair", "application/json", bytes.NewReader(body))
+	req, _ := http.NewRequest("POST", e.server.URL+"/v1/pair", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	if bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+bearer)
+	}
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -108,7 +118,7 @@ func (e *env) pair(name string) *device {
 		DeviceID string `json:"device_id"`
 	}
 	_ = json.NewDecoder(resp.Body).Decode(&out)
-	return &device{id: out.DeviceID, devKey: dk, apprKey: ak, env: e}
+	return &device{id: out.DeviceID, devKey: dk, apprKey: ak, env: e, bearer: bearer}
 }
 
 func (d *device) do(method, path string, body any) (*http.Response, []byte) {
@@ -120,6 +130,9 @@ func (d *device) do(method, path string, body any) (*http.Response, []byte) {
 	hdr, _ := auth.Signer{DeviceID: d.id, Private: d.devKey}.Sign(method, path, raw)
 	req, _ := http.NewRequest(method, d.env.server.URL+path, bytes.NewReader(raw))
 	req.Header = hdr
+	if d.bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+d.bearer)
+	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		d.env.t.Fatal(err)
@@ -488,5 +501,66 @@ func TestMainThread(t *testing.T) {
 	r.Body.Close()
 	if r.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("unsigned: %d", r.StatusCode)
+	}
+}
+
+// userChecker accepts "Bearer user-<name>" and names that user.
+type userChecker struct{}
+
+func (userChecker) Method() userauth.Method { return userauth.Method{Type: "token"} }
+func (userChecker) Check(r *http.Request) (string, error) {
+	h := r.Header.Get("Authorization")
+	if !strings.HasPrefix(h, "Bearer user-") {
+		return "", userauth.ErrMissing
+	}
+	return strings.TrimPrefix(h, "Bearer "), nil
+}
+
+func TestSignIn(t *testing.T) {
+	e := newEnv(t)
+	e.api.UserAuth = userChecker{}
+	srv := httptest.NewServer(e.api.Handler())
+	t.Cleanup(srv.Close)
+	e.server = srv
+
+	// Public: health and the method description.
+	for _, path := range []string{"/healthz", "/v1/auth"} {
+		r, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(r.Body)
+		r.Body.Close()
+		if r.StatusCode != 200 {
+			t.Fatalf("%s: %d", path, r.StatusCode)
+		}
+		if path == "/v1/auth" && !strings.Contains(string(b), `"type":"token"`) {
+			t.Fatalf("auth: %s", b)
+		}
+	}
+	// Pairing without a sign-in is refused before the code is looked at.
+	code, _ := e.store.NewPairingCode(context.Background(), time.Minute)
+	r, _ := http.Post(srv.URL+"/v1/pair", "application/json", strings.NewReader(`{"code":"`+code+`"}`))
+	r.Body.Close()
+	if r.StatusCode != 401 || r.Header.Get("WWW-Authenticate") != "Bearer" {
+		t.Fatalf("pair without sign-in: %d", r.StatusCode)
+	}
+
+	d := e.pairAs("phone", "user-rony")
+	dev, err := e.store.Device(context.Background(), d.id)
+	if err != nil || dev.AuthSubject != "user-rony" {
+		t.Fatalf("subject not pinned: %+v %v", dev, err)
+	}
+	if resp, _ := d.do("PUT", "/v1/devices/self/foreground", map[string]any{"session_id": nil}); resp.StatusCode != 204 {
+		t.Fatalf("signed and signed-in: %d", resp.StatusCode)
+	}
+	d.bearer = ""
+	if resp, _ := d.do("PUT", "/v1/devices/self/foreground", map[string]any{"session_id": nil}); resp.StatusCode != 401 {
+		t.Fatalf("signed but not signed in: %d", resp.StatusCode)
+	}
+	d.bearer = "user-eve"
+	resp, b := d.do("PUT", "/v1/devices/self/foreground", map[string]any{"session_id": nil})
+	if resp.StatusCode != 401 || !strings.Contains(string(b), "another user") {
+		t.Fatalf("another user's sign-in: %d %s", resp.StatusCode, b)
 	}
 }

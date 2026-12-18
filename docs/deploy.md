@@ -70,14 +70,63 @@ exposure.
 to five minutes for a compatible gateway and exits if the gateway's protocol is one it does not
 understand.
 
-## Network
+## Network and sign-in
 
-- Expose port 8080 only through the VPN (for example a Tailscale operator Service) or an
-  ingress that requires client certificates. Never publicly.
-- With a default-deny NetworkPolicy, allow ingress to port 8080 from the VPN or ingress pods
-  only. The bridge needs egress only for push (M3): HTTPS to `fcm.googleapis.com` and
-  `oauth2.googleapis.com`, or to your UnifiedPush server.
-- Keep `API_SERVER_ENABLED=false` on Hermes; the bridge does not use the HTTP API server.
+The bridge can be reached two ways. Either way every request is also signed by the phone's
+Keystore key, so a sign-in alone is not enough.
+
+**Over a VPN only.** Expose port 8080 to the VPN (for example a Tailscale operator Service) and
+leave `HERMES_BRIDGE_AUTH` unset.
+
+**Through a reverse proxy, with a sign-in.** The app supports the same methods as the Hermes
+web app, chosen with `HERMES_BRIDGE_AUTH`:
+
+| `HERMES_BRIDGE_AUTH` | Settings | The app sends |
+| --- | --- | --- |
+| `oidc` | `HERMES_BRIDGE_OIDC_ISSUER`, `HERMES_BRIDGE_OIDC_CLIENT_ID`, optionally `HERMES_BRIDGE_OIDC_SCOPES` (default `openid profile offline_access`) and `HERMES_BRIDGE_OIDC_BEARER` (`id_token`, the default, or `access_token`) | `Authorization: Bearer <token>`, refreshed in the background |
+| `token` | `HERMES_BRIDGE_TOKEN_FILE`: a file holding a random token of 32+ characters | `Authorization: Bearer <token>` |
+| `basic` | `HERMES_BRIDGE_HTPASSWD_FILE`: one `user:hash` line from `htpasswd -nB user` | `Authorization: Basic …` |
+
+The bridge checks the credential itself, and pins each phone to the user who paired it. The
+OIDC check needs only the issuer's public keys, which the bridge fetches from
+`{issuer}/.well-known/openid-configuration`; it holds no client secret.
+
+### Authentik and Traefik forward auth
+
+1. In Authentik, create an **OAuth2/OpenID provider** for the app:
+   - Client type **Public**.
+   - Redirect URI `io.github.rashkash103.hermes:/oauth2redirect` (strict).
+   - Scopes `openid`, `profile` and `offline_access`, so the app stays signed in.
+   - Bind it to an application that only you can use.
+   The issuer is `https://<authentik>/application/o/<application slug>/`.
+2. In the **proxy provider** behind the Traefik middleware, add that OAuth2 provider under the
+   trusted/federated OIDC providers, so the outpost accepts the app's bearer token instead of
+   redirecting it to a login page. Keep it from overwriting the request's `Authorization`
+   header (leave "Send HTTP-Basic Authentication" off), so the bridge sees the token too.
+3. Route a hostname to the bridge Service on port 8080 through the forward-auth middleware.
+4. Set on the bridge:
+
+   ```yaml
+   - name: HERMES_BRIDGE_PUBLIC_URL
+     value: https://hermes-bridge.example.com
+   - name: HERMES_BRIDGE_AUTH
+     value: oidc
+   - name: HERMES_BRIDGE_OIDC_ISSUER
+     value: https://auth.example.com/application/o/hermes-android/
+   - name: HERMES_BRIDGE_OIDC_CLIENT_ID
+     value: <client id from step 1>
+   ```
+
+5. NetworkPolicy: allow ingress to port 8080 from Traefik only, and egress to the issuer over
+   HTTPS. If the issuer's hostname resolves inside the cluster, that egress goes to Traefik or
+   the Authentik Service rather than the public internet.
+
+The pairing code carries the sign-in method, so the app signs in before its first request
+even when the proxy answers everything else with a login redirect.
+
+Push (M3) needs egress to `fcm.googleapis.com` and `oauth2.googleapis.com`, or to your
+UnifiedPush server. Keep `API_SERVER_ENABLED=false` on Hermes; the bridge does not use the
+HTTP API server.
 
 ## Pairing a phone
 

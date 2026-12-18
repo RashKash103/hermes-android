@@ -119,6 +119,9 @@ var migrations = []string{
 		action     TEXT NOT NULL,
 		detail     TEXT NOT NULL DEFAULT ''
 	);`,
+	// The signed-in user a device paired as (userauth subject); empty when the bridge asks
+	// for no sign-in.
+	`ALTER TABLE devices ADD COLUMN auth_subject TEXT NOT NULL DEFAULT ''`,
 }
 
 func (s *Store) migrate(ctx context.Context) error {
@@ -196,11 +199,13 @@ type Device struct {
 	CreatedAt     time.Time
 	LastSeenAt    *time.Time
 	RevokedAt     *time.Time
+	// AuthSubject is the signed-in user the device paired as, or "".
+	AuthSubject string
 }
 
 // RedeemPairingCode consumes code and registers a device in one transaction.
 // It returns ErrConflict if the code is unknown, expired or used.
-func (s *Store) RedeemPairingCode(ctx context.Context, code, name, deviceKey, approvalKey string) (*Device, error) {
+func (s *Store) RedeemPairingCode(ctx context.Context, code, name, deviceKey, approvalKey, authSubject string) (*Device, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -223,10 +228,11 @@ func (s *Store) RedeemPairingCode(ctx context.Context, code, name, deviceKey, ap
 		ApprovalKey:   approvalKey,
 		PushTransport: "none",
 		CreatedAt:     time.Unix(now.Unix(), 0),
+		AuthSubject:   authSubject,
 	}
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO devices (id, name, device_key, approval_key, created_at) VALUES (?, ?, ?, ?, ?)`,
-		d.ID, d.Name, d.DeviceKey, d.ApprovalKey, now.Unix()); err != nil {
+		`INSERT INTO devices (id, name, device_key, approval_key, created_at, auth_subject) VALUES (?, ?, ?, ?, ?, ?)`,
+		d.ID, d.Name, d.DeviceKey, d.ApprovalKey, now.Unix(), d.AuthSubject); err != nil {
 		return nil, err
 	}
 	return d, tx.Commit()
@@ -234,13 +240,13 @@ func (s *Store) RedeemPairingCode(ctx context.Context, code, name, deviceKey, ap
 
 // ---- Devices ----
 
-const deviceCols = `id, name, device_key, approval_key, push_transport, push_target, created_at, last_seen_at, revoked_at`
+const deviceCols = `id, name, device_key, approval_key, push_transport, push_target, created_at, last_seen_at, revoked_at, auth_subject`
 
 func scanDevice(row interface{ Scan(...any) error }) (*Device, error) {
 	var d Device
 	var created int64
 	var seen, revoked sql.NullInt64
-	if err := row.Scan(&d.ID, &d.Name, &d.DeviceKey, &d.ApprovalKey, &d.PushTransport, &d.PushTarget, &created, &seen, &revoked); err != nil {
+	if err := row.Scan(&d.ID, &d.Name, &d.DeviceKey, &d.ApprovalKey, &d.PushTransport, &d.PushTarget, &created, &seen, &revoked, &d.AuthSubject); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}

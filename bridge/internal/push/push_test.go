@@ -245,7 +245,7 @@ func TestDispatcher(t *testing.T) {
 	defer s.Close()
 	mk := func(name, transport, target string) *store.Device {
 		code, _ := s.NewPairingCode(ctx, time.Minute)
-		d, err := s.RedeemPairingCode(ctx, code, name, "k", "k")
+		d, err := s.RedeemPairingCode(ctx, code, name, "k", "k", "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -301,7 +301,7 @@ func TestDispatcherUnconfiguredTransport(t *testing.T) {
 	s, _ := store.Open(ctx, ":memory:")
 	defer s.Close()
 	code, _ := s.NewPairingCode(ctx, time.Minute)
-	dev, _ := s.RedeemPairingCode(ctx, code, "p", "k", "k")
+	dev, _ := s.RedeemPairingCode(ctx, code, "p", "k", "k", "")
 	_ = s.SetPush(ctx, dev.ID, "fcm", "tok")
 	d := &Dispatcher{Store: s, Senders: map[string]Sender{}}
 	if err := d.Notify(ctx, Payload{V: 1, Kind: KindDone, ID: "d", SessionID: "s"}); err == nil || !strings.Contains(err.Error(), "not configured") {
