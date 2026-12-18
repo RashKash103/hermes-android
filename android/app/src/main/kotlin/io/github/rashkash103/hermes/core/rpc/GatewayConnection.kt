@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -209,8 +210,9 @@ class GatewayConnection(
             code == 401 -> Outcome.Unauthorized
             else -> Outcome.Failed(code?.let { "HTTP $it" } ?: (t.message ?: t.javaClass.simpleName))
           }
-          opened.complete(Unit)
+          // closed first: a waiter woken by opened must already see why the socket failed.
           closed.complete(outcome)
+          opened.complete(Unit)
         }
       },
     )
@@ -225,8 +227,20 @@ class GatewayConnection(
     try {
       opened.await()
       if (closed.isCompleted) return closed.await()
-      withTimeoutOrNull(15.seconds) { ready.await() }
-        ?: return closed.takeIf { it.isCompleted }?.await() ?: Outcome.Failed("no gateway.ready")
+      // Wait for gateway.ready, but stop as soon as the socket closes instead of sitting out the timeout.
+      val early: Outcome? = withTimeoutOrNull(15.seconds) {
+        select<Outcome?> {
+          ready.onAwait { null }
+          closed.onAwait { it }
+        }
+      }.let { result ->
+        when {
+          result != null -> result // closed before ready
+          ready.isCompleted -> null // ready: go on
+          else -> Outcome.Failed("no gateway.ready") // timed out
+        }
+      }
+      if (early != null) return early
       if (!handshake()) {
         ws.close(1002, "handshake failed")
         return Outcome.Failed("handshake failed")
