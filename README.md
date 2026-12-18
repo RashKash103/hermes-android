@@ -1,0 +1,68 @@
+# hermes-android
+
+A native Android client for a self-hosted [Hermes Agent](https://github.com/NousResearch/hermes-agent),
+and the small bridge that connects it to the agent's gateway.
+
+```
+ phone ──TLS (VPN or client-cert ingress)──▶ bridge ──loopback──▶ Hermes gateway
+ (Compose app)    signed requests, WS        (sidecar)   tickets    (same pod)
+```
+
+- **`android/`**: the app. Kotlin, Jetpack Compose, Material 3 Expressive, minSdk 36.
+  Two flavors: `fcm` (push through Firebase) and `foss` (UnifiedPush only).
+- **`bridge/`**: a Go service that runs as a second container in the Hermes pod. It pairs
+  devices, verifies their request signatures, mints gateway tickets over the control socket,
+  relays the gateway's JSON-RPC WebSocket, and (from M3) sends push notifications.
+- **`contract/`**: what the two share: the bridge's OpenAPI description, the push payload
+  schema, signing test vectors, and the vendored upstream Hermes gateway contract.
+- **`docs/`**: [spike findings](docs/spikes/README.md), [deployment](docs/deploy.md) and
+  [testing](docs/testing.md).
+
+## Status
+
+| Milestone | Scope | State |
+| --- | --- | --- |
+| M0 | Protocol spikes, bridge placement | Done |
+| M1 | Pairing, one streaming thread with tool cards | Done |
+| M2 | Thread list, history, search, cache, Main thread | Next |
+| M3 | Approvals, questions, inbox, push | |
+| M4 | Stop/steer, slash commands, models, usage | Stop is in |
+| M5 | Share sheet, attachments, voice, widget, offline outbox | |
+| M6 | PR cards, routines, scheduled deliveries | |
+
+## Security model
+
+- The Hermes gateway never leaves the pod. Only the bridge talks to it, over loopback, with
+  single-use tickets from the control socket.
+- The bridge should only be reachable over a VPN or through an ingress that requires client
+  certificates.
+- Each phone holds two P-256 keys in the Android Keystore. Every request is signed with the
+  device key; approvals are signed with a second key that needs a fingerprint or face unlock
+  for each use. The bridge refuses approvals sent any other way and logs every one.
+- Push messages carry IDs only. The phone fetches the content over the authenticated channel.
+- The bridge holds no model, GitHub or Google account credentials.
+
+## Quick start (no Hermes needed)
+
+```sh
+# Terminal 1: a fake gateway that speaks the Hermes protocol.
+cd bridge && go run ./cmd/fake-hermes -dir /tmp/fake-hermes
+
+# Terminal 2: the bridge, reachable from the Android emulator as 10.0.2.2.
+cd bridge && HERMES_HOME=/tmp/fake-hermes HERMES_BRIDGE_DB=/tmp/bridge.db \
+  HERMES_BRIDGE_LISTEN=127.0.0.1:18080 HERMES_BRIDGE_PUBLIC_URL=http://10.0.2.2:18080 \
+  go run ./cmd/hermes-android-bridge serve
+
+# Terminal 3: a pairing code, then install the app.
+cd bridge && HERMES_HOME=/tmp/fake-hermes HERMES_BRIDGE_DB=/tmp/bridge.db \
+  HERMES_BRIDGE_PUBLIC_URL=http://10.0.2.2:18080 go run ./cmd/hermes-android-bridge pair
+cd android && ./gradlew installFossDebug
+```
+
+Pairing needs a fingerprint enrolled on the device (Settings → Security). Debug builds accept
+plain HTTP only to `10.0.2.2` and `localhost`. See [docs/testing.md](docs/testing.md) for the
+prompt keywords the fake understands.
+
+## License
+
+Apache-2.0. `contract/upstream/hermes/` is from Hermes Agent and keeps its MIT license.
