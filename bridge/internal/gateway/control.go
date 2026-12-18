@@ -146,8 +146,19 @@ func (c *Control) Identify(ctx context.Context) (*Identity, error) {
 	return &id, nil
 }
 
-// Check validates the descriptor the way Hermes's own clients do.
+// NotReadyError means the gateway is starting, draining or settling a conflict: wait and retry.
+// Until it is ready, identify can lack the runtime fields (capabilities among them), so nothing
+// else in it is judged yet.
+type NotReadyError struct{ State string }
+
+func (e *NotReadyError) Error() string { return fmt.Sprintf("gateway not ready (state %q)", e.State) }
+
+// Check validates the descriptor the way Hermes's own clients do
+// (hermes_cli/gateway_runtime.py, discover): readiness first, then what the bridge needs.
 func (id *Identity) Check() error {
+	if id.State != "ready" {
+		return &NotReadyError{State: id.State}
+	}
 	if id.RuntimeProtocol != RuntimeProtocol {
 		return &IncompatibleError{Reason: fmt.Sprintf("runtime_protocol %d, bridge supports %d", id.RuntimeProtocol, RuntimeProtocol)}
 	}

@@ -89,3 +89,25 @@ one shows "The bridge didn't accept that sign-in". Changing the password and res
 sends the paired app to "Sign in again". OIDC is covered by unit tests against a mock provider
 (`OidcClientTest`, `SignInManagerTest`, and `userauth` on the bridge); on a device it needs a real
 provider with the redirect URI `io.github.rashkash103.hermes:/oauth2redirect`.
+
+## Against a real Hermes, with a model (local only)
+
+`scripts/real-hermes.sh up` runs the pinned Hermes image and the bridge the way the pod does: the
+bridge shares Hermes' network namespace, and only the bridge's port is published, on 127.0.0.1.
+Both containers are read-only with every capability dropped, and approvals stay `manual`.
+
+- The model key goes in `~/.config/hermes-sandbox/deepseek.env` (one line, `DEEPSEEK_API_KEY=...`,
+  mode 600). Keep it outside the repo. Docker reads it into the Hermes container only; the bridge
+  never sees it.
+- Build the bridge image first: `docker build -t hermes-android-bridge:dev bridge`.
+- Bridge settings (`HERMES_BRIDGE_*`) go in `~/.local/state/hermes-sandbox/bridge/bridge.env`; the
+  state directory is `/state` inside the container.
+- Keep model calls few and short, and run `scripts/real-hermes.sh down` when done. CI never runs
+  this with a key.
+
+What it has shown so far (Hermes v1.0.7, `deepseek-v4-flash`):
+
+- identify omits capabilities until the gateway is `ready`; the bridge now waits rather than
+  failing.
+- Hermes' own `desktop_project switch` refuses a project with no folder on disk ("project has no
+  folder"), so it can't file chats into folders made in the app.

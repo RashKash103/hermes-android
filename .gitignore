@@ -25,3 +25,8 @@ bridge/coverage.out
 *.db
 *.db-wal
 *.db-shm
+
+# Local secrets (keep keys outside the repo anyway)
+.env
+.env.*
+*.env

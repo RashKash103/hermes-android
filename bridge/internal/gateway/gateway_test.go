@@ -78,7 +78,7 @@ func TestSessionTicketRequestMatchesUpstreamShape(t *testing.T) {
 
 func TestIdentityCheck(t *testing.T) {
 	good := func() *Identity {
-		id := &Identity{RuntimeProtocol: 1, InstanceID: "i", APIOrigin: "http://127.0.0.1:9119",
+		id := &Identity{RuntimeProtocol: 1, State: "ready", InstanceID: "i", APIOrigin: "http://127.0.0.1:9119",
 			Capabilities: []string{"session-authority-v1"}}
 		id.ServedProfiles = append(id.ServedProfiles, struct {
 			Home      string `json:"home"`
@@ -108,6 +108,18 @@ func TestIdentityCheck(t *testing.T) {
 				t.Fatalf("got %v", err)
 			}
 		})
+	}
+}
+
+// A gateway still starting answers identify without its runtime fields; that is a wait, not an
+// incompatibility (seen with real Hermes v1.0.7 when the bridge starts with it).
+func TestIdentityCheckWaitsUntilReady(t *testing.T) {
+	for _, state := range []string{"", "starting", "draining", "conflict"} {
+		id := &Identity{State: state}
+		var wait *NotReadyError
+		if err := id.Check(); !errors.As(err, &wait) {
+			t.Errorf("state %q: got %v, want NotReadyError", state, err)
+		}
 	}
 }
 
