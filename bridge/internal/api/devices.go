@@ -60,6 +60,11 @@ func (s *Server) revoke(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "no such device")
 		return
 	}
+	// A phone may unpair itself; removing another needs the approval key (biometrics).
+	if target != id.Device.ID && id.Key != auth.KeyApproval {
+		writeError(w, http.StatusForbidden, "approval_key_required", "sign removing another phone with the approval key")
+		return
+	}
 	if err := s.Store.RevokeDevice(r.Context(), target); err != nil && !errors.Is(err, store.ErrNotFound) {
 		s.log().Error("revoke", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal", "")
@@ -74,8 +79,14 @@ func (s *Server) revoke(w http.ResponseWriter, r *http.Request) {
 }
 
 // newPairingCode lets a paired phone invite the next one, as `hermes-android-bridge pair` does.
-// Pairing with it still needs the bridge's sign-in, as the user.
+// A new phone gets its own approval key, so inviting one needs the approval key (biometrics),
+// and only the same signed-in user can redeem the invite.
 func (s *Server) newPairingCode(w http.ResponseWriter, r *http.Request) {
+	id, _ := auth.FromContext(r.Context())
+	if id.Key != auth.KeyApproval {
+		writeError(w, http.StatusForbidden, "approval_key_required", "sign invites with the approval key")
+		return
+	}
 	if s.Invite == nil {
 		writeError(w, http.StatusNotFound, "no_public_url", "this bridge has no public URL to put in an invite")
 		return
@@ -88,8 +99,7 @@ func (s *Server) newPairingCode(w http.ResponseWriter, r *http.Request) {
 	if ttl <= 0 {
 		ttl = 10 * time.Minute
 	}
-	id, _ := auth.FromContext(r.Context())
-	code, err := s.Store.NewPairingCode(r.Context(), ttl)
+	code, err := s.Store.NewInvite(r.Context(), ttl, id.Device.AuthSubject)
 	if err != nil {
 		s.log().Error("pairing code", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal", "")

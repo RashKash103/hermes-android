@@ -130,6 +130,9 @@ var migrations = []string{
 		body       TEXT NOT NULL,
 		updated_at INTEGER NOT NULL
 	)`,
+	// The signed-in user a phone's invite is for: only they can redeem it. NULL for a code from
+	// the CLI, which the server's operator hands to whoever they choose.
+	`ALTER TABLE pairing_codes ADD COLUMN for_subject TEXT`,
 }
 
 func (s *Store) migrate(ctx context.Context) error {
@@ -172,6 +175,16 @@ const pairingAlphabet = "ABCDEFGHJKMNPQRSTVWXYZ23456789"
 
 // NewPairingCode creates a single-use code valid for ttl. Only its hash is stored.
 func (s *Store) NewPairingCode(ctx context.Context, ttl time.Duration) (string, error) {
+	return s.newCode(ctx, ttl, nil)
+}
+
+// NewInvite is a pairing code only the signed-in user subject can redeem: one phone inviting the
+// owner's next one.
+func (s *Store) NewInvite(ctx context.Context, ttl time.Duration, subject string) (string, error) {
+	return s.newCode(ctx, ttl, &subject)
+}
+
+func (s *Store) newCode(ctx context.Context, ttl time.Duration, subject *string) (string, error) {
 	buf := make([]byte, 10)
 	if _, err := rand.Read(buf); err != nil {
 		return "", err
@@ -186,8 +199,8 @@ func (s *Store) NewPairingCode(ctx context.Context, ttl time.Duration) (string, 
 	code := b.String()
 	now := s.now()
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO pairing_codes (code_hash, created_at, expires_at) VALUES (?, ?, ?)`,
-		hashCode(code), now.Unix(), now.Add(ttl).Unix())
+		`INSERT INTO pairing_codes (code_hash, created_at, expires_at, for_subject) VALUES (?, ?, ?, ?)`,
+		hashCode(code), now.Unix(), now.Add(ttl).Unix(), subject)
 	return code, err
 }
 
@@ -221,8 +234,9 @@ func (s *Store) RedeemPairingCode(ctx context.Context, code, name, deviceKey, ap
 	defer func() { _ = tx.Rollback() }()
 	now := s.now()
 	res, err := tx.ExecContext(ctx,
-		`UPDATE pairing_codes SET used_at = ? WHERE code_hash = ? AND used_at IS NULL AND expires_at > ?`,
-		now.Unix(), hashCode(code), now.Unix())
+		`UPDATE pairing_codes SET used_at = ? WHERE code_hash = ? AND used_at IS NULL AND expires_at > ?
+		 AND (for_subject IS NULL OR for_subject = ?)`,
+		now.Unix(), hashCode(code), now.Unix(), authSubject)
 	if err != nil {
 		return nil, err
 	}

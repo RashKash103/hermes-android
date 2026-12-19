@@ -243,7 +243,8 @@ its open connection within 30 seconds; one removed in the app's Devices screen l
 
 After the first phone, you rarely need this: in the app, **Settings › Devices › Add a phone**
 shows the same kind of code for the next phone, and **Remove** unpairs one you no longer use.
-Pairing still needs the bridge's sign-in, as the same user. Phones paired as one user share
+Both ask for biometrics, as an approval does: a new phone can approve too. Only the user who made
+an invite can pair with it, signed in to the bridge as themselves. Phones paired as one user share
 their settings through the bridge (`/v1/state`), so a new phone starts where the old one was;
 threads and folders already live in Hermes. Each phone keeps its own keys: they never leave the
 Keystore, so nothing that can approve is copied. Invites and removals are in the audit log.

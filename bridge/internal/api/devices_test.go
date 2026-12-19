@@ -89,7 +89,11 @@ func TestDevicesListAndRevoke(t *testing.T) {
 	if resp, _ := next.do("DELETE", "/v1/devices/"+eve.id, nil); resp.StatusCode != 404 {
 		t.Fatalf("revoke another user's: %d", resp.StatusCode)
 	}
-	if resp, _ := next.do("DELETE", "/v1/devices/"+old.id, nil); resp.StatusCode != 204 {
+	// Removing another phone needs the approval key (security audit, finding 2).
+	if resp, _ := next.do("DELETE", "/v1/devices/"+old.id, nil); resp.StatusCode != 403 {
+		t.Fatalf("revoke with the device key: %d", resp.StatusCode)
+	}
+	if resp, _ := next.doApproval("DELETE", "/v1/devices/"+old.id, nil); resp.StatusCode != 204 {
 		t.Fatalf("revoke: %d", resp.StatusCode)
 	}
 	// Its keys stop working at once.
@@ -102,24 +106,36 @@ func TestDevicesListAndRevoke(t *testing.T) {
 	if _, b := eve.do("GET", "/v1/devices", nil); len(decode[devicesBody](t, b).Devices) != 1 {
 		t.Fatalf("eve's: %s", b)
 	}
+	// A phone unpairs itself with its device key.
+	if resp, _ := eve.do("DELETE", "/v1/devices/"+eve.id, nil); resp.StatusCode != 204 {
+		t.Fatalf("unpair self: %d", resp.StatusCode)
+	}
 }
 
 func TestPhoneInvitesTheNextOne(t *testing.T) {
 	e := newEnv(t)
 	d := e.pair("old")
-	if resp, _ := d.do("POST", "/v1/pairing-codes", nil); resp.StatusCode != 404 {
+	// A new phone gets its own approval key, so inviting one needs this one's (finding 2).
+	if resp, _ := d.do("POST", "/v1/pairing-codes", nil); resp.StatusCode != 403 {
+		t.Fatalf("invite with the device key: %d", resp.StatusCode)
+	}
+	if resp, _ := d.doApproval("POST", "/v1/pairing-codes", nil); resp.StatusCode != 404 {
 		t.Fatalf("no public URL: %d", resp.StatusCode)
 	}
 	e.api.Invite = func(code string) string { return "hermesbridge://pair?v=1&code=" + code }
 	e.server = httptest.NewServer(e.api.Handler())
 	t.Cleanup(e.server.Close)
-	resp, b := d.do("POST", "/v1/pairing-codes", nil)
+	resp, b := d.doApproval("POST", "/v1/pairing-codes", nil)
 	out := decode[struct {
 		Code   string `json:"code"`
 		Invite string `json:"invite"`
 	}](t, b)
 	if resp.StatusCode != 201 || out.Code == "" || !strings.HasSuffix(out.Invite, out.Code) {
 		t.Fatalf("invite: %d %s", resp.StatusCode, b)
+	}
+	// Only the inviting user can redeem it.
+	if _, err := e.store.RedeemPairingCode(t.Context(), out.Code, "new", "k1", "k2", "oidc:someone-else"); err == nil {
+		t.Fatal("another user redeemed the invite")
 	}
 	if _, err := e.store.RedeemPairingCode(t.Context(), out.Code, "new", "k1", "k2", ""); err != nil {
 		t.Fatalf("code does not pair: %v", err)

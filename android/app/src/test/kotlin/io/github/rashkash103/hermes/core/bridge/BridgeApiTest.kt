@@ -232,7 +232,21 @@ class BridgeApiTest {
     val list = api.devices(creds)
     assertTrue(list.single().thisDevice)
     assertNull(list.single().lastSeenAt)
-    assertEquals("ABCDE-FGHIJ", api.invite(creds).code)
+    assertEquals("ABCDE-FGHIJ", api.invite(creds) { signer.sign(KeyKind.Approval, it) }.code)
+    server.takeRequest()
+    assertEquals("approval", server.takeRequest().headers[SigningScheme.HEADER_KEY])
+  }
+
+  @Test
+  fun removingAnotherPhoneIsSignedWithTheApprovalKey() = runTest {
+    signer.ensureKeys()
+    server.enqueue(MockResponse.Builder().code(204).build())
+    api.revokeOther(BridgeCredentials(base, "dev_abc"), "dev_old") { signer.sign(KeyKind.Approval, it) }
+    val request = server.takeRequest()
+    assertEquals("DELETE", request.method)
+    assertEquals("/v1/devices/dev_old", request.url.encodedPath)
+    assertEquals(0L, request.bodySize)
+    assertEquals("approval", request.headers[SigningScheme.HEADER_KEY])
   }
 
   @Test

@@ -314,14 +314,22 @@ class BridgeApi(
   suspend fun devices(creds: BridgeCredentials): List<PairedDevice> =
     GatewayJson.decodeFromString<DevicesBody>(signed(creds, "GET", "/v1/devices", null)).devices
 
-  /** Unpairs one of the user's phones; its keys stop working at once. */
+  /** Unpairs this phone; its keys stop working at once. */
   suspend fun revoke(creds: BridgeCredentials, deviceId: String) {
     signed(creds, "DELETE", "/v1/devices/$deviceId", null)
   }
 
-  /** A single-use invite for another phone. */
-  suspend fun invite(creds: BridgeCredentials): DeviceInvite =
-    GatewayJson.decodeFromString(signed(creds, "POST", "/v1/pairing-codes", null))
+  /** Unpairs another of the user's phones, signed with the approval key ([sign], called once). */
+  suspend fun revokeOther(creds: BridgeCredentials, deviceId: String, sign: (ByteArray) -> ByteArray) {
+    approvalRequest(creds, "DELETE", "/v1/devices/${enc(deviceId)}", null, sign)
+  }
+
+  /**
+   * A single-use invite for another phone, which only the same signed-in user can redeem. The
+   * new phone gets an approval key of its own, so this is signed with this one's ([sign]).
+   */
+  suspend fun invite(creds: BridgeCredentials, sign: (ByteArray) -> ByteArray): DeviceInvite =
+    GatewayJson.decodeFromString(approvalRequest(creds, "POST", "/v1/pairing-codes", JsonObject(emptyMap()), sign))
 
   suspend fun state(creds: BridgeCredentials): UserState =
     GatewayJson.decodeFromString(signed(creds, "GET", "/v1/state", null))
@@ -359,13 +367,22 @@ class BridgeApi(
     path: String,
     body: JsonObject,
     sign: (ByteArray) -> ByteArray,
+  ): String = approvalRequest(creds, "POST", path, body, sign)
+
+  /** Sends a request signed with the approval key ([sign], called once); returns the reply. */
+  private suspend fun approvalRequest(
+    creds: BridgeCredentials,
+    method: String,
+    path: String,
+    body: JsonObject?,
+    sign: (ByteArray) -> ByteArray,
   ): String = withContext(Dispatchers.IO) {
-    val bytes = body.toString().toByteArray()
-    val headers = authenticator.approvalHeaders(creds.deviceId, "POST", path, bytes, sign)
+    val bytes = body?.toString()?.toByteArray() ?: ByteArray(0)
+    val headers = authenticator.approvalHeaders(creds.deviceId, method, path, bytes, sign)
     val (code, text) = execute { authorization ->
       Request.Builder()
         .url(creds.bridgeUrl + path)
-        .post(bytes.toRequestBody(JSON))
+        .method(method, body?.let { bytes.toRequestBody(JSON) })
         .apply { headers.forEach { (k, v) -> header(k, v) } }
         .apply { authorization?.let { header("Authorization", it) } }
         .build()

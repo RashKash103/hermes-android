@@ -1036,7 +1036,7 @@ func TestRevokingClosesOpenSockets(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ws.CloseNow()
-	if resp, body := phone.do("DELETE", "/v1/devices/"+tablet.id, nil); resp.StatusCode != 204 {
+	if resp, body := phone.doApproval("DELETE", "/v1/devices/"+tablet.id, nil); resp.StatusCode != 204 {
 		t.Fatalf("revoke: %d %s", resp.StatusCode, body)
 	}
 	if code := closed(ws); code != websocket.StatusPolicyViolation {

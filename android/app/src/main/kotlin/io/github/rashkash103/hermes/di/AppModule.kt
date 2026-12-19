@@ -244,6 +244,15 @@ object AppModule {
 
   @Provides
   @Singleton
+  fun approvalKey(settings: SettingsStore, signer: RequestSigner, gate: BiometricGate) =
+    io.github.rashkash103.hermes.data.ApprovalKey(
+      credentials = { settings.currentCredentials() },
+      newSignature = { (signer as KeystoreSigner).approvalSignature() },
+      unlock = gate::unlock,
+    )
+
+  @Provides
+  @Singleton
   fun liveArtifacts(gateway: Gateway) = io.github.rashkash103.hermes.data.LiveArtifacts(gateway)
 
   @Provides

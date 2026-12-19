@@ -28,6 +28,7 @@ type Store interface {
 	UserDevices(ctx context.Context, subject string) ([]*store.Device, error)
 	RevokeDevice(ctx context.Context, id string) error
 	NewPairingCode(ctx context.Context, ttl time.Duration) (string, error)
+	NewInvite(ctx context.Context, ttl time.Duration, subject string) (string, error)
 	UserState(ctx context.Context, subject string) (int64, string, error)
 	PutUserState(ctx context.Context, subject string, expected int64, body string) (int64, error)
 	Audit(ctx context.Context, deviceID, requestID, action, detail string) error

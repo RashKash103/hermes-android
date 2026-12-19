@@ -66,7 +66,9 @@ import io.github.rashkash103.hermes.core.bridge.BridgeCredentials
 import io.github.rashkash103.hermes.core.bridge.BridgeException
 import io.github.rashkash103.hermes.core.bridge.DeviceInvite
 import io.github.rashkash103.hermes.core.bridge.PairedDevice
+import io.github.rashkash103.hermes.data.ApprovalKey
 import io.github.rashkash103.hermes.data.SettingsStore
+import io.github.rashkash103.hermes.data.Signed
 import io.github.rashkash103.hermes.ui.threads.relativeTime
 import java.time.Instant
 import java.time.ZoneId
@@ -100,6 +102,7 @@ class DevicesActions(
 class DevicesViewModel @Inject constructor(
   private val settings: SettingsStore,
   private val bridge: BridgeApi,
+  private val approvalKey: ApprovalKey,
 ) : ViewModel() {
   private val _state = MutableStateFlow(DevicesUiState())
   val state: StateFlow<DevicesUiState> = _state.asStateFlow()
@@ -119,9 +122,16 @@ class DevicesViewModel @Inject constructor(
 
   fun remove(device: PairedDevice) {
     viewModelScope.launch {
-      attempt { creds ->
-        bridge.revoke(creds, device.id)
-        _state.update { s -> s.copy(devices = s.devices?.filterNot { it.id == device.id }, error = null) }
+      attempt { _ ->
+        // Removing another phone needs biometrics, like an approval.
+        val done = approvalKey.use("Remove ${device.name}?", "It is unpaired and can't reach Hermes until it pairs again.") { creds, sign ->
+          bridge.revokeOther(creds, device.id, sign)
+        }
+        when (done) {
+          is Signed.Done -> _state.update { s -> s.copy(devices = s.devices?.filterNot { it.id == device.id }, error = null) }
+          Signed.Cancelled -> Unit
+          is Signed.Failed -> _state.update { it.copy(error = done.message) }
+        }
       }
     }
   }
@@ -130,9 +140,13 @@ class DevicesViewModel @Inject constructor(
     if (_state.value.inviting) return
     _state.update { it.copy(inviting = true) }
     viewModelScope.launch {
-      attempt { creds ->
-        val invite = bridge.invite(creds)
-        _state.update { it.copy(invite = invite, error = null) }
+      attempt { _ ->
+        // The new phone gets an approval key of its own, so inviting it needs biometrics.
+        when (val done = approvalKey.use("Invite a phone?", "It will be able to answer approvals as you.") { creds, sign -> bridge.invite(creds, sign) }) {
+          is Signed.Done -> _state.update { it.copy(invite = done.value, error = null) }
+          Signed.Cancelled -> Unit
+          is Signed.Failed -> _state.update { it.copy(error = done.message) }
+        }
       }
       _state.update { it.copy(inviting = false) }
     }
@@ -162,6 +176,7 @@ class DevicesViewModel @Inject constructor(
       "Run hermes-android-bridge pair on the server instead."
     "rate_limited" -> "Too many invites just now. Wait a minute and try again."
     "not_found" -> "That phone is already gone."
+    "approval_key_required" -> "The bridge wants this confirmed with biometrics. Update the app and try again."
     else -> e.message
   }
 }
