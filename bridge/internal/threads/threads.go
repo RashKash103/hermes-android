@@ -46,6 +46,9 @@ const MaxPreview = 600
 // Client talks to the gateway for one thread at a time.
 type Client struct {
 	Dialer Dialer
+	// ApprovalOpen, if set, reports an approval the inbox watcher sees open in a session, on top
+	// of the one in the thread's snapshot.
+	ApprovalOpen func(sessionID string) bool
 }
 
 type snapshot struct {
@@ -234,7 +237,8 @@ func (c *Client) Send(ctx context.Context, sessionID, text, submission string) e
 	if err != nil {
 		return err
 	}
-	if code, msg := proxy.MessageRefusal(text, snap.Approval); code != "" {
+	open := snap.Approval || (c.ApprovalOpen != nil && c.ApprovalOpen(sessionID))
+	if code, msg := proxy.MessageRefusal(text, open); code != "" {
 		return &RefusedError{code, msg}
 	}
 	if submission == "" {

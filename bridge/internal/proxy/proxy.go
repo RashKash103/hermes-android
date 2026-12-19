@@ -38,6 +38,10 @@ type Handler struct {
 	// runs in another process, loses its socket within that time. CloseDevice is immediate.
 	Paired       func(ctx context.Context, deviceID string) bool
 	RecheckEvery time.Duration
+	// ApprovalOpen, if set, says whether an approval is open in a session as the inbox watcher,
+	// which follows every thread, sees it. A socket also refuses an approval word for an approval
+	// it saw itself; either is enough.
+	ApprovalOpen func(sessionID string) bool
 
 	mu   sync.Mutex
 	live map[string]map[chan string]struct{} // device id -> its relays' close channels
@@ -122,6 +126,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	policy := newConnState()
+	policy.elsewhere = h.ApprovalOpen
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	appOut := newWriter(ctx, app)

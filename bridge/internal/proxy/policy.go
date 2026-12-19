@@ -158,6 +158,10 @@ func promptSubmit(c *connState, params json.RawMessage) *refusal {
 		Text      string `json:"text"`
 	}
 	_ = json.Unmarshal(params, &p)
+	// Only into a thread this socket opened: its own view of open approvals covers only those.
+	if !c.isAttached(p.SessionID) {
+		return &refusal{"session_not_attached", "open the thread (session.create or session.resume) on this connection first"}
+	}
 	if code, msg := MessageRefusal(p.Text, c.approvalOpen(p.SessionID)); code != "" {
 		return &refusal{code, msg}
 	}
@@ -186,19 +190,29 @@ type connState struct {
 	snapshots map[string]bool            // ids of session.create / session.resume requests
 	catalogs  map[string]*catalog        // session id -> its last commands.catalog reply
 	asked     map[string]string          // commands.catalog request id -> session id
+	attached  map[string]bool            // sessions this socket created or resumed
+	// elsewhere, if set, reports an approval the inbox watcher sees open in a session.
+	elsewhere func(sessionID string) bool
 }
 
 func newConnState() *connState {
 	return &connState{
 		open: map[string]map[string]bool{}, snapshots: map[string]bool{},
-		catalogs: map[string]*catalog{}, asked: map[string]string{},
+		catalogs: map[string]*catalog{}, asked: map[string]string{}, attached: map[string]bool{},
 	}
 }
 
 func (c *connState) approvalOpen(sessionID string) bool {
 	c.mu.Lock()
+	seen := len(c.open[sessionID]) > 0
+	c.mu.Unlock()
+	return seen || (c.elsewhere != nil && c.elsewhere(sessionID))
+}
+
+func (c *connState) isAttached(sessionID string) bool {
+	c.mu.Lock()
 	defer c.mu.Unlock()
-	return len(c.open[sessionID]) > 0
+	return c.attached[sessionID]
 }
 
 // fromApp decides an app frame. It returns the bytes to forward to the gateway (nil: forward
@@ -296,7 +310,10 @@ func refuse(id json.RawMessage, r *refusal) []byte {
 func (c *connState) fromGateway(raw []byte) {
 	// Cheap test first: most frames are deltas.
 	s := string(raw)
-	if !strings.Contains(s, "approval") && !strings.Contains(s, `"prompts"`) && !strings.Contains(s, `"skills"`) {
+	c.mu.Lock()
+	awaiting := len(c.snapshots) > 0
+	c.mu.Unlock()
+	if !awaiting && !strings.Contains(s, "approval") && !strings.Contains(s, `"prompts"`) && !strings.Contains(s, `"skills"`) {
 		return
 	}
 	var f gateway.Frame
@@ -348,6 +365,7 @@ func (c *connState) fromGateway(raw []byte) {
 		return
 	}
 	// A snapshot is the whole truth for its session.
+	c.attached[snap.SessionID] = true
 	delete(c.open, snap.SessionID)
 	for _, p := range snap.Prompts {
 		if p.Kind == "approval" && p.PromptID != "" {

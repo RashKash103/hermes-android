@@ -167,14 +167,42 @@ func TestPolicy(t *testing.T) {
 		{`{"jsonrpc":"2.0","id":23,"method":"shell.exec","params":{}}`, "method_not_allowed"},
 	}
 	for _, tc := range cases {
-		if got := reasonOf(t, newConnState(), tc.frame); got != tc.want {
+		if got := reasonOf(t, attachedTo("s1", "s2"), tc.frame); got != tc.want {
 			t.Errorf("%s: got %q, want %q", tc.frame, got, tc.want)
 		}
 	}
 }
 
-func TestApprovalWordsOnlyWhileAnApprovalIsOpen(t *testing.T) {
+// attachedTo is a socket's policy after it opened the sessions.
+func attachedTo(ids ...string) *connState {
 	c := newConnState()
+	for _, id := range ids {
+		c.attached[id] = true
+	}
+	return c
+}
+
+// A message goes only into a thread the socket opened, and an approval the inbox watcher sees
+// counts as open though this socket never saw it (security audit, finding 5).
+func TestMessagesOnlyIntoOpenedThreadsAndApprovalsSeenAnywhere(t *testing.T) {
+	c := newConnState()
+	yes := `{"jsonrpc":"2.0","id":1,"method":"prompt.submit","params":{"session_id":"s1","text":"yes"}}`
+	if got := reasonOf(t, c, yes); got != "session_not_attached" {
+		t.Fatalf("not opened: got %q", got)
+	}
+	c.snapshots["7"] = true
+	c.fromGateway([]byte(`{"jsonrpc":"2.0","id":7,"result":{"session_id":"s1"}}`))
+	if got := reasonOf(t, c, yes); got != "" {
+		t.Fatalf("opened: got %q", got)
+	}
+	c.elsewhere = func(id string) bool { return id == "s1" }
+	if got := reasonOf(t, c, yes); got != "approval_requires_signature" {
+		t.Fatalf("open elsewhere: got %q", got)
+	}
+}
+
+func TestApprovalWordsOnlyWhileAnApprovalIsOpen(t *testing.T) {
+	c := attachedTo("s1", "s2")
 	yes := `{"jsonrpc":"2.0","id":1,"method":"prompt.submit","params":{"session_id":"s1","text":" Yes "}}`
 	if got := reasonOf(t, c, yes); got != "" {
 		t.Fatalf("no approval open: got %q", got)

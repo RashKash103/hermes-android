@@ -186,7 +186,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	}
 	log.Info("sign-in", "method", userAuth.Method().Type, "issuer", userAuth.Method().Issuer)
 
-	sockets := &proxy.Handler{Dialer: dialer, Log: log,
+	sockets := &proxy.Handler{Dialer: dialer, Log: log, ApprovalOpen: watcher.ApprovalOpen,
 		Paired: func(ctx context.Context, deviceID string) bool {
 			_, err := s.Device(ctx, deviceID)
 			// Only a missing or revoked row closes the socket; a database hiccup doesn't.
@@ -207,7 +207,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 		Log:        log,
 		Main:       &mainthread.Resolver{HermesHome: cfg.HermesHome, Key: cfg.MainKey},
 		Approvals:  &approvals.Responder{Dialer: dialer},
-		Threads:    &threads.Client{Dialer: dialer},
+		Threads:    &threads.Client{Dialer: dialer, ApprovalOpen: watcher.ApprovalOpen},
 		Memory:     &memwrites.Store{Home: cfg.HermesHome, Dialer: dialer},
 		Artifacts:  filepath.Join(cfg.HermesHome, "hermes-android", "artifacts"),
 		Inbox:      watcher,

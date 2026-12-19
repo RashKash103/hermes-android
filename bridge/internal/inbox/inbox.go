@@ -121,6 +121,18 @@ func (w *Watcher) Open() []Prompt {
 	return out
 }
 
+// ApprovalOpen reports whether an approval is open in a session.
+func (w *Watcher) ApprovalOpen(sessionID string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, p := range w.open {
+		if p.SessionID == sessionID && p.Kind == "approval" {
+			return true
+		}
+	}
+	return false
+}
+
 // Get returns one open prompt.
 func (w *Watcher) Get(id string) (Prompt, bool) {
 	w.mu.Lock()
