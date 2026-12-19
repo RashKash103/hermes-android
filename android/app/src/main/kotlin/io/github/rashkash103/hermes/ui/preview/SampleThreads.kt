@@ -1,6 +1,7 @@
 package io.github.rashkash103.hermes.ui.preview
 
 import io.github.rashkash103.hermes.core.rpc.GatewayJson
+import io.github.rashkash103.hermes.data.ChildTranscript
 import io.github.rashkash103.hermes.data.ConnectionTarget
 import io.github.rashkash103.hermes.data.Goal
 import io.github.rashkash103.hermes.data.Heartbeat
@@ -25,6 +26,19 @@ import kotlinx.serialization.json.jsonObject
 
 /** Sample threads for previews, UI tests and screenshot tests. */
 object SampleThreads {
+  /** A delegated child part-way through, as session.transcript {subagent_id} pages it. */
+  fun child(running: Boolean): ChildTranscript = ChildTranscript().merge(
+    GatewayJson.parseToJsonElement(
+      """{"session_id":"s1","subagent_id":"sa_1","next_cursor":"5","reset":false,"available":true,"running":$running,"rows":[
+        {"role":"user","text":"Check the changelog against the merged PRs","row_id":1,"row_kind":"message"},
+        {"role":"tool","name":"read_file","context":"CHANGELOG.md","args":{"path":"CHANGELOG.md"},"tool_call_id":"c1","row_kind":"message"},
+        {"role":"tool","name":"terminal","context":"git log --oneline -20","args":{"command":"git log --oneline -20"},"tool_call_id":"c2","row_kind":"message"},
+        {"role":"user","text":"Skip the dependency bumps","row_id":4,"row_kind":"message"},
+        {"role":"assistant","text":"Understood: leaving out the dependency bumps. Two PRs are missing from the changelog.","row_id":5,"row_kind":"message"}
+      ]}""",
+    ).jsonObject,
+  )
+
   val running = Transcript(
     sessionId = "s1",
     title = "Clean up the build cache",
@@ -108,7 +122,7 @@ object SampleThreads {
         "sub-d1",
         listOf(
           Subagent("a", null, "Check the changelog against merged PRs", 0, 2, "completed", durationSeconds = 8.2, summary = "All 14 PRs listed."),
-          Subagent("b", null, "Run the Android tests", 1, 2, "running", tools = listOf("terminal  ./gradlew test")),
+          Subagent("b", null, "Run the Android tests", 1, 2, "running", tools = listOf("terminal  ./gradlew test"), openable = true),
           Subagent("b1", "b", "Fix the flaky screenshot test", 0, 1, "queued"),
         ),
       ),

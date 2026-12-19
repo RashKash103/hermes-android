@@ -74,6 +74,8 @@ data class TranscriptActions(
   val approvals: Map<String, ApprovalAnswer> = emptyMap(),
   /** Answer a sudo or secret request with a value, or skip it with null. */
   val onValue: (TranscriptItem.ValueRequest, String?) -> Unit = { _, _ -> },
+  /** Open a subagent's own transcript; null where that can't be done. */
+  val onOpenSubagent: ((Subagent) -> Unit)? = null,
 )
 
 /** A small label row: icon and text, used as the header of every card here. */
@@ -134,7 +136,7 @@ fun TurnFailureCard(item: TranscriptItem.TurnFailure, actions: TranscriptActions
 
 /** Subagents of a delegation, nested by parent; each opens to its tools, reasoning and summary. */
 @Composable
-fun SubagentsCard(item: TranscriptItem.Subagents, modifier: Modifier = Modifier) {
+fun SubagentsCard(item: TranscriptItem.Subagents, modifier: Modifier = Modifier, onOpen: ((Subagent) -> Unit)? = null) {
   val running = item.agents.count { !it.finished }
   Card(
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -151,13 +153,13 @@ fun SubagentsCard(item: TranscriptItem.Subagents, modifier: Modifier = Modifier)
         item.agents.filter { it.parentId == parent || (parent == null && item.agents.none { p -> p.id == it.parentId }) }
       fun draw(agent: Subagent, depth: Int): List<Pair<Subagent, Int>> =
         listOf(agent to depth) + item.agents.filter { it.parentId == agent.id }.flatMap { draw(it, depth + 1) }
-      children(null).flatMap { draw(it, 0) }.forEach { (agent, depth) -> SubagentRow(agent, depth) }
+      children(null).flatMap { draw(it, 0) }.forEach { (agent, depth) -> SubagentRow(agent, depth, onOpen?.takeIf { agent.openable }) }
     }
   }
 }
 
 @Composable
-private fun SubagentRow(agent: Subagent, depth: Int) {
+private fun SubagentRow(agent: Subagent, depth: Int, onOpen: ((Subagent) -> Unit)?) {
   var open by rememberSaveable(agent.id) { mutableStateOf(false) }
   val colors = MaterialTheme.colorScheme
   val statusIcon = when (agent.status) {
@@ -204,6 +206,11 @@ private fun SubagentRow(agent: Subagent, depth: Int) {
           agent.filesRead.size.takeIf { it > 0 }?.let { "$it read" },
         )
         if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+        if (onOpen != null) {
+          FilledTonalButton(onClick = { onOpen(agent) }, modifier = Modifier.testTag("subagent-open-${agent.id}")) {
+            Text(if (agent.finished) "Open transcript" else "Open, steer or stop")
+          }
+        }
       }
     }
   }

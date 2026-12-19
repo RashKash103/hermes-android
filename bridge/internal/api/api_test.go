@@ -745,3 +745,47 @@ func TestSlashCommandsThroughTheProxy(t *testing.T) {
 		}
 	}
 }
+
+// A delegated child can be read, steered and stopped through the proxy.
+func TestSubagentDrillDownThroughTheProxy(t *testing.T) {
+	e := newEnv(t)
+	d := e.pair("phone")
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	ws, _, err := d.dialWS(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	c := &rpc{t: t, ws: ws}
+	c.read(ctx)
+	sid := c.call(ctx, "session.create", map[string]any{"source": "gui"})["result"].(map[string]any)["session_id"].(string)
+	// /slow paces the child's steps two seconds apart.
+	if r := c.call(ctx, "prompt.submit", map[string]any{"session_id": sid, "text": "check it /delegate /slow", "submission_id": "sub_1"}); r["error"] != nil {
+		t.Fatal(r)
+	}
+	child := c.waitEvent(ctx, "subagent.start")["payload"].(map[string]any)["subagent_id"].(string)
+	ids := map[string]any{"session_id": sid, "subagent_id": child}
+
+	steer := c.call(ctx, "subagent.steer", map[string]any{"session_id": sid, "subagent_id": child, "text": "be brief"})
+	if r, _ := steer["result"].(map[string]any); r["status"] != "queued" {
+		t.Fatalf("steer: %v", steer)
+	}
+	read := c.call(ctx, "session.transcript", ids)
+	page, _ := read["result"].(map[string]any)
+	if page["available"] != true || page["running"] != true || len(page["rows"].([]any)) == 0 {
+		t.Fatalf("transcript: %v", read)
+	}
+	stop := c.call(ctx, "subagent.interrupt", ids)
+	if r, _ := stop["result"].(map[string]any); r["found"] != true {
+		t.Fatalf("interrupt: %v", stop)
+	}
+	done := c.waitEvent(ctx, "subagent.complete")["payload"].(map[string]any)
+	if done["status"] != "interrupted" {
+		t.Fatalf("complete: %v", done)
+	}
+	// The roster and tail stay closed; the app reads the child through session.transcript.
+	if r := c.call(ctx, "subagent.list", map[string]any{"session_id": sid}); r["error"] == nil {
+		t.Fatalf("subagent.list passed: %v", r)
+	}
+}

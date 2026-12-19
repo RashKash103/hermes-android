@@ -381,6 +381,10 @@ func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen in
 		s.mu.Unlock()
 		reasoning = ""
 	}
+	if strings.Contains(text, "/delegate") && !s.delegate(ctx, sess, delay) {
+		cancelled()
+		return
+	}
 	if strings.Contains(text, "/events") && !s.demoEvents(ctx, sess, turnID, userRow, delay) {
 		cancelled()
 		return

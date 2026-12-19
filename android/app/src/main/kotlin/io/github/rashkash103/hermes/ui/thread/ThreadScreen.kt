@@ -80,6 +80,7 @@ import io.github.rashkash103.hermes.data.Transcript
 import io.github.rashkash103.hermes.data.TranscriptItem
 import io.github.rashkash103.hermes.data.SlashCommand
 import io.github.rashkash103.hermes.data.SlashCommands
+import io.github.rashkash103.hermes.data.Subagent
 import io.github.rashkash103.hermes.ui.components.TranscriptActions
 import io.github.rashkash103.hermes.ui.components.TranscriptRow
 
@@ -90,6 +91,7 @@ fun ThreadRoute(
   onBack: () -> Unit,
   onUnpair: () -> Unit,
   folderId: String? = null,
+  onOpenSubagent: (sessionId: String, Subagent) -> Unit = { _, _ -> },
   viewModel: ThreadViewModel = hiltViewModel(),
 ) {
   LaunchedEffect(Unit) { viewModel.start(sessionId, isMain, folderId) }
@@ -122,6 +124,7 @@ fun ThreadRoute(
       onApprove = viewModel::approve,
       onValue = viewModel::answerValue,
       onPrefillUsed = viewModel::prefillUsed,
+      onOpenSubagent = onOpenSubagent,
     ),
     folders = ThreadFolderActions(viewModel::loadFolders, viewModel::moveToFolder, viewModel::createFolderAndMove, viewModel::undoFiling, viewModel::filedShown),
   )
@@ -138,6 +141,8 @@ data class ThreadFolderActions(
 
 /** What the cards and status strip can ask for. */
 data class ThreadEventActions(
+  /** Open a subagent of this thread: session id, then the subagent. */
+  val onOpenSubagent: (sessionId: String, Subagent) -> Unit = { _, _ -> },
   val onConnection: (opId: String, skip: List<String>, finish: Boolean) -> Unit = { _, _, _ -> },
   val onSwitchModel: (model: String, provider: String?) -> Unit = { _, _ -> },
   val onDismissNotification: (String) -> Unit = {},
@@ -308,6 +313,7 @@ fun ThreadScreen(
           onApprove = events.onApprove,
           approvals = state.approvals,
           onValue = events.onValue,
+          onOpenSubagent = { agent -> events.onOpenSubagent(transcript.sessionId, agent) },
         )
         Box(Modifier.fillMaxSize()) {
           TranscriptList(transcript, actions, listState)
@@ -433,7 +439,7 @@ private fun EmptyThread() {
 }
 
 @Composable
-private fun TranscriptList(transcript: Transcript, actions: TranscriptActions, listState: LazyListState) {
+internal fun TranscriptList(transcript: Transcript, actions: TranscriptActions, listState: LazyListState) {
   // Stuck to the newest message until the reader scrolls away; scrolling back to the end sticks
   // again. Only the reader's own scrolling changes it: a tall new item or the keyboard opening
   // must not count as "scrolled away".

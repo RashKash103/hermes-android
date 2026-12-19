@@ -161,6 +161,33 @@ fun ThreadCommandPalette() = Thread(
   text = "/s",
 )
 
+@Composable
+private fun Subagent(running: Boolean) {
+  val child = SampleThreads.child(running)
+  HermesTheme(dynamicColor = false) {
+    io.github.rashkash103.hermes.ui.thread.SubagentScreen(
+      io.github.rashkash103.hermes.ui.thread.SubagentUiState(
+        goal = "Check the changelog against the merged PRs",
+        transcript = child.transcript().copy(running = running),
+        running = running,
+        loaded = true,
+        connection = ConnectionState.Connected,
+      ),
+      onSteer = {}, onStop = {}, onDismissError = {}, onBack = {},
+    )
+  }
+}
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun SubagentRunning() = Subagent(running = true)
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun SubagentFinished() = Subagent(running = false)
+
 @PreviewTest
 @PhonePreviews
 @Composable

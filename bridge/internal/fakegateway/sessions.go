@@ -85,7 +85,7 @@ func displayMessages(msgs []message) []map[string]any {
 			if strings.TrimSpace(m.Content) == "" && m.Reasoning == "" {
 				continue
 			}
-			row := map[string]any{"role": m.Role, "text": m.Content, "timestamp": m.Timestamp}
+			row := map[string]any{"role": m.Role, "text": m.Content, "timestamp": m.Timestamp, "row_id": m.RowID}
 			if invocation, ok := skillInvocation(m); ok {
 				row["text"], row["display_kind"] = invocation, "skill_invocation"
 			}
@@ -139,6 +139,7 @@ type session struct {
 	cancelTurn context.CancelFunc
 	admission  string
 	steers     []string
+	children   map[string]*child // delegated children by subagent_id
 	prompts    map[string]*prompt
 	srqs       map[string]*serverRequest
 	subs       map[*conn]string // conn -> subscription id

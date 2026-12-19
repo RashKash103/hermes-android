@@ -132,6 +132,7 @@ internal object Payloads {
     val merged = base.copy(
       model = p.string("model") ?: base.model,
       childSessionId = p.string("child_session_id") ?: base.childSessionId,
+      openable = base.openable || p.string("subagent_id") != null,
       inputTokens = p.long("input_tokens") ?: base.inputTokens,
       outputTokens = p.long("output_tokens") ?: base.outputTokens,
       filesRead = p.strings("files_read").ifEmpty { base.filesRead },

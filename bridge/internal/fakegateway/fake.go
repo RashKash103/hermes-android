@@ -72,6 +72,8 @@ type Server struct {
 	skin fakeSkin
 	// calls counts model calls, to vary the thinking phrase.
 	calls int
+	// childCount numbers delegated children.
+	childCount int
 	// projects are the profile's projects.db rows; the seqs number change broadcasts.
 	projects               []*project
 	projectSeq, sessionSeq int64

@@ -26,7 +26,7 @@ and the small bridge that connects it to the agent's gateway.
 | M1 | Pairing, one streaming thread with tool cards | Done |
 | M2 | Thread list, history, search, cache, Main thread, folders | In, except the offline cache |
 | M3 | Approvals, questions, inbox, push | Done: approve or answer from the notification too; sudo passwords and secrets from the thread, with biometrics |
-| M4 | Stop/steer, slash commands, models, usage | In: Stop, Steer, slash commands and skills, models, usage, thinking. Subagent drill-down next |
+| M4 | Stop/steer, slash commands, models, usage | Done: Stop, Steer, slash commands and skills, models, usage, thinking, subagents (read, steer, stop) |
 | M5 | Share sheet, attachments, voice, widget, offline outbox | |
 | M6 | PR cards, routines, scheduled deliveries | |
 

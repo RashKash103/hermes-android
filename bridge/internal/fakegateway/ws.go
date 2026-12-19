@@ -327,14 +327,38 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 		return s.eventsSince(p.SessionID, p.LastSequence, p.ReplayEpoch), nil
 	case "session.transcript":
 		var p struct {
-			SessionID string `json:"session_id"`
-			Limit     int    `json:"limit"`
-			Order     string `json:"order"`
+			SessionID  string `json:"session_id"`
+			SubagentID string `json:"subagent_id"`
+			Cursor     string `json:"cursor"`
+			Limit      int    `json:"limit"`
+			Order      string `json:"order"`
 		}
 		if e := decode(params, []string{"session_id", "subagent_id", "cursor", "limit", "order", "inline_images"}, &p); e != nil {
 			return nil, e
 		}
+		if p.SubagentID != "" {
+			if p.Limit <= 0 || p.Limit > 500 {
+				p.Limit = 100
+			}
+			return s.childTranscript(p.SessionID, p.SubagentID, p.Cursor, p.Limit)
+		}
 		return s.transcript(p.SessionID, p.Limit, p.Order)
+	case "subagent.steer", "subagent.interrupt":
+		var p struct {
+			SessionID  string `json:"session_id"`
+			SubagentID string `json:"subagent_id"`
+			Text       string `json:"text"`
+		}
+		if e := decode(params, []string{"session_id", "subagent_id", "text"}, &p); e != nil {
+			return nil, e
+		}
+		if p.SubagentID == "" {
+			return nil, &rpcError{Code: 4000, Message: "subagent_id required"}
+		}
+		if method == "subagent.steer" {
+			return s.steerChild(p.SessionID, p.SubagentID, p.Text)
+		}
+		return s.interruptChild(p.SessionID, p.SubagentID)
 	case "prompt.submit":
 		var p struct {
 			SessionID    string `json:"session_id"`

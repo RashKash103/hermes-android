@@ -84,6 +84,27 @@ class ThreadScreenTest {
   }
 
   @Test
+  fun aSubagentOpensToItsOwnTranscript() {
+    val opened = mutableListOf<String>()
+    compose.setContent {
+      HermesTheme(dynamicColor = false) {
+        ThreadScreen(
+          state = ThreadUiState(SampleThreads.agents, ConnectionState.Connected),
+          onSend = {}, onStop = {}, onAnswer = { _, _, _ -> }, onNewThread = {}, onDismissError = {}, onUnpair = {},
+          events = ThreadEventActions(onOpenSubagent = { session, agent -> opened += "$session/${agent.id}" }),
+        )
+      }
+    }
+    scrollTo("subagent-b")
+    compose.onNodeWithTag("subagent-b").performClick()
+    // Only a subagent Hermes named can be opened.
+    compose.onNodeWithTag("subagent-open-a").assertDoesNotExist()
+    scrollTo("subagent-open-b")
+    compose.onNodeWithTag("subagent-open-b").performClick()
+    assertEquals(listOf("s3/b"), opened)
+  }
+
+  @Test
   fun aCommandWhileRunningStillRuns() {
     show(ThreadUiState(SampleThreads.running, ConnectionState.Connected))
     compose.onNodeWithTag("composer-input").performTextInput("/status")

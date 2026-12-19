@@ -226,6 +226,8 @@ data class Subagent(
   val filesRead: List<String> = emptyList(),
   val filesWritten: List<String> = emptyList(),
   val childSessionId: String? = null,
+  /** Hermes named it (subagent_id), so its transcript can be opened. */
+  val openable: Boolean = false,
 ) {
   val finished: Boolean get() = status in FINISHED
 

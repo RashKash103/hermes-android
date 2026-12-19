@@ -49,6 +49,12 @@ var allowed = map[string]check{
 	"session.mutate":       sessionMutate,
 	"prompt.submit":        promptSubmit,
 	"clarify.respond":      nil,
+	// One delegated child of a session the socket owns. Steer text is queued as the child's next
+	// user row (agent/interrupt_control.py steer), never read as an approval answer; interrupt stops
+	// only that child (tui_gateway/methods_session.py "subagent.steer", methods_subagents.py).
+	// session.transcript with subagent_id reads the child's rows.
+	"subagent.steer":     nil,
+	"subagent.interrupt": nil,
 	// Settings the app may change, and reading them.
 	"config.get": nil,
 	"config.set": configSet,
@@ -66,7 +72,7 @@ var allowed = map[string]check{
 	"projects.update":           nil,
 	"projects.archive":          nil,
 	"projects.delete":           nil,
-	// The command catalog is read-only; running commands is not enabled yet.
+	// The command catalog, and the commands and skills reviewed in commands.go.
 	"commands.catalog": commandsCatalog,
 	"slash.exec":       slashExec, // only the commands in commands.go
 	// One stateless completion with no tools (agent/oneshot.py run_oneshot: a system and a user

@@ -10,6 +10,7 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import io.github.rashkash103.hermes.ui.settings.DevicesRoute
 import io.github.rashkash103.hermes.ui.settings.SettingsRoute
+import io.github.rashkash103.hermes.ui.thread.SubagentRoute
 import io.github.rashkash103.hermes.ui.thread.ThreadRoute
 import io.github.rashkash103.hermes.ui.threads.ThreadListRoute
 import kotlinx.serialization.Serializable
@@ -26,6 +27,10 @@ data object DevicesKey : NavKey
 /** A thread; [sessionId] null starts a new one. */
 @Serializable
 data class ThreadKey(val sessionId: String?, val isMain: Boolean = false, val folderId: String? = null) : NavKey
+
+/** One delegated child of [sessionId]'s thread. */
+@Serializable
+data class SubagentKey(val sessionId: String, val subagentId: String, val goal: String) : NavKey
 
 /** Once paired: the thread list, and the threads opened from it. */
 @Composable
@@ -72,7 +77,11 @@ fun PairedNavigation(onUnpair: () -> Unit, openSession: String? = null, onOpened
           folderId = key.folderId,
           onBack = pop,
           onUnpair = onUnpair,
+          onOpenSubagent = { session, agent -> backStack.add(SubagentKey(session, agent.id, agent.goal)) },
         )
+      }
+      entry<SubagentKey> { key ->
+        SubagentRoute(sessionId = key.sessionId, subagentId = key.subagentId, goal = key.goal, onBack = pop)
       }
     },
   )

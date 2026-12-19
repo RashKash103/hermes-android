@@ -408,6 +408,11 @@ by the payload builder; they are not in `_SUBAGENT_FIELDS`.
   batch, shown as "set N · i/n" in the CLI (`agent/subagents/progress.py:280-296`).
 - `child_session_id` opens the child's own session: `session.transcript {session_id, subagent_id}`
   (protocol.md §2.5). Other methods: `subagent.list`, `subagent.tail`, `subagent.interrupt`, `subagent.steer`.
+  The app reads a child with `session.transcript {session_id, subagent_id, cursor}`, polled while
+  `running`, and the proxy allows `subagent.steer` (text queued as the child's next user row,
+  `agent/interrupt_control.py` `steer`; it never reaches an approval) and `subagent.interrupt` (stops
+  that child only). All of them check the socket owns the session (`_current_session_steer_authority`).
+  `subagent.list` and `subagent.tail` are read-only but unused, so they stay closed.
 - The identity kwargs ride on every relayed event (`progress.py:337-351`).
 - Desktop falls back to `${parent_id||'root'}:${task_index}:${goal}` when `subagent_id` is missing.
 
