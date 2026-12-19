@@ -1,5 +1,7 @@
 package io.github.rashkash103.hermes.data
 
+import io.github.rashkash103.hermes.core.rpc.bool
+import io.github.rashkash103.hermes.core.rpc.long
 import io.github.rashkash103.hermes.core.rpc.ConnectionState
 import io.github.rashkash103.hermes.core.rpc.GatewayEvent
 import io.github.rashkash103.hermes.core.rpc.GatewayJson
@@ -368,6 +370,77 @@ class ThreadRepositoryTest {
     val refused = r.runCommand("/yolo")
     assertTrue(refused is CommandOutcome.Failed)
     assertTrue((r.transcript.value!!.items.last() as TranscriptItem.CommandResult).isError)
+  }
+
+  private val threeTurns = """[
+    {"row_id":1,"role":"user","content":"one"},{"row_id":2,"role":"assistant","content":"First"},
+    {"row_id":3,"role":"user","content":"two"},{"row_id":4,"role":"assistant","content":"Second"},
+    {"row_id":5,"role":"user","content":"three"},{"row_id":6,"role":"assistant","content":"Third"}]"""
+
+  @Test
+  fun editCutsBeforeTheMessageAndAsksForConsent() = runTest(UnconfinedTestDispatcher()) {
+    val gw = FakeGateway()
+    gw.handlers["session.resume"] = { snapshot(5, messages = threeTurns) }
+    gw.handlers["prompt.submit"] = { json("""{"status":"queued"}""") }
+    val r = repo(gw)
+    r.open("s1")
+    runCurrent()
+
+    assertEquals(null, r.rewind(3, "two, better"))
+    val submit = gw.calls.last { it.first == "prompt.submit" }.second
+    assertEquals("two, better", submit.string("text"))
+    assertEquals(3L, submit.long("truncate_before_row_id"))
+    assertEquals(true, submit.bool("confirm_truncate"))
+    // Two of the user's messages go (two and three): the deep-cut consent too; not empty.
+    assertEquals(true, submit.bool("confirm_deep_truncate"))
+    assertEquals(null, submit["confirm_empty_truncate"])
+    val texts = r.transcript.value!!.items.map {
+      when (it) {
+        is TranscriptItem.User -> it.text
+        is TranscriptItem.Assistant -> it.text
+        else -> "?"
+      }
+    }
+    assertEquals(listOf("one", "First", "two, better"), texts)
+  }
+
+  @Test
+  fun editingTheFirstMessageSaysTheThreadEmpties() = runTest(UnconfinedTestDispatcher()) {
+    val gw = FakeGateway()
+    gw.handlers["session.resume"] = { snapshot(5, messages = threeTurns) }
+    gw.handlers["prompt.submit"] = { json("""{"status":"queued"}""") }
+    val r = repo(gw)
+    r.open("s1")
+    runCurrent()
+    r.rewind(1, "uno")
+    assertEquals(true, gw.calls.last { it.first == "prompt.submit" }.second.bool("confirm_empty_truncate"))
+  }
+
+  @Test
+  fun aRefusedEditReloadsTheThread() = runTest(UnconfinedTestDispatcher()) {
+    val gw = FakeGateway()
+    gw.handlers["session.resume"] = { snapshot(5, messages = threeTurns) }
+    gw.handlers["prompt.submit"] = { throw RpcException(4018, "stale", null) }
+    val r = repo(gw)
+    r.open("s1")
+    runCurrent()
+    assertEquals("That message changed on another device. Try again.", r.rewind(3, "two, better"))
+    assertEquals(6, r.transcript.value!!.items.size)
+    assertEquals(2, gw.calls.count { it.first == "session.resume" })
+  }
+
+  @Test
+  fun branchOpensWhereHermesPutIt() = runTest(UnconfinedTestDispatcher()) {
+    val gw = FakeGateway()
+    gw.handlers["session.resume"] = { snapshot(5, messages = threeTurns) }
+    gw.handlers["session.mutate"] = { json("""{"session_id":"s1","revision":2,"operation":"branch","applied":true,"branched_session_id":"s9"}""") }
+    val r = repo(gw)
+    r.open("s1")
+    runCurrent()
+    assertEquals("s9", r.branch(4).getOrThrow())
+    val mutate = gw.calls.last { it.first == "session.mutate" }.second
+    assertEquals("branch", mutate.string("operation"))
+    assertEquals(4L, (mutate["payload"] as JsonObject).long("through_message_id"))
   }
 }
 

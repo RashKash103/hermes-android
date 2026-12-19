@@ -120,6 +120,25 @@ object TranscriptReducer {
     suggestion = null,
   )
 
+  /**
+   * The thread cut just before the user message at [rowId], for an edit or a regenerate, and how
+   * many of the user's messages the cut drops (Hermes asks for consent past one). Null when that
+   * message isn't in the thread or has no stored row yet.
+   */
+  fun cutBefore(t: Transcript, rowId: Long): Pair<Transcript, Int>? {
+    val index = t.items.indexOfFirst { it is TranscriptItem.User && it.rowId == rowId && !it.steer }
+    if (index < 0) return null
+    val dropped = t.items.drop(index).count { it is TranscriptItem.User && !it.steer }
+    return t.copy(items = t.items.take(index), suggestion = null) to dropped
+  }
+
+  /** The user message that started the turn [item] belongs to, if any. */
+  fun turnPrompt(t: Transcript, key: String): TranscriptItem.User? {
+    val index = t.items.indexOfFirst { it.key == key }
+    if (index < 0) return null
+    return t.items.take(index).lastOrNull { it is TranscriptItem.User && !it.steer } as TranscriptItem.User?
+  }
+
   /** Records the user's answer to a question and closes it, before the gateway confirms. */
   fun answered(t: Transcript, promptId: String, answer: String): Transcript = t.copy(
     items = t.items.map {

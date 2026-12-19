@@ -116,6 +116,8 @@ fun ThreadRoute(
   dictate: Boolean = false,
   onOpenSubagent: (sessionId: String, Subagent) -> Unit = { _, _ -> },
   onReviewMemory: (() -> Unit)? = null,
+  /** Opens another thread, e.g. a branch just made from this one. */
+  onOpenThread: (String) -> Unit = {},
   viewModel: ThreadViewModel = hiltViewModel(),
 ) {
   LaunchedEffect(Unit) { viewModel.start(sessionId, isMain, folderId) }
@@ -132,6 +134,12 @@ fun ThreadRoute(
     onPauseOrDispose { viewModel.setOnScreen(false) }
   }
   val state by viewModel.state.collectAsStateWithLifecycle()
+  LaunchedEffect(state.branchedTo) {
+    state.branchedTo?.let {
+      viewModel.branchOpened()
+      onOpenThread(it)
+    }
+  }
   ThreadScreen(
     state = state,
     onSend = viewModel::send,
@@ -161,6 +169,10 @@ fun ThreadRoute(
       onOpenSubagent = onOpenSubagent,
       onStopSubagent = viewModel::stopSubagent,
       onRefreshProcesses = viewModel::refreshProcesses,
+      onEdit = viewModel::startEdit,
+      onRegenerate = viewModel::regenerate,
+      onBranch = viewModel::branch,
+      onCancelEdit = viewModel::cancelEdit,
       onKillProcess = viewModel::killProcess,
       onReviewMemory = onReviewMemory,
       onQueued = viewModel::queued,
@@ -190,6 +202,11 @@ data class ThreadEventActions(
   val onOpenSubagent: (sessionId: String, Subagent) -> Unit = { _, _ -> },
   /** Stop a running subagent from its row. */
   val onStopSubagent: ((Subagent) -> Unit)? = null,
+  /** Edit a message, ask again, or branch the thread from a reply. */
+  val onEdit: ((TranscriptItem.User) -> Unit)? = null,
+  val onRegenerate: ((String) -> Unit)? = null,
+  val onBranch: ((TranscriptItem.Assistant) -> Unit)? = null,
+  val onCancelEdit: () -> Unit = {},
   /** Read the thread's background processes again, and stop one. */
   val onRefreshProcesses: () -> Unit = {},
   val onKillProcess: ((String) -> Unit)? = null,
@@ -347,6 +364,7 @@ fun ThreadScreen(
         onRemoveAttachment = events.onRemoveAttachment,
         onVoiceNote = events.onVoiceNote,
         transcribing = state.transcribing,
+        onCancelEdit = events.onCancelEdit.takeIf { state.editing != null },
         suggestion = transcript?.liveSuggestion?.text,
         status = transcript?.takeIf(::hasStatus)?.let { t -> { ThreadStatusStrip(t, onProcesses = { processesOpen = true }) } },
         accessory = if ((state.canPickModel && route != null) || transcript?.usage?.contextPercent != null) {
@@ -382,6 +400,10 @@ fun ThreadScreen(
           onStopSubagent = events.onStopSubagent,
           onReviewMemory = events.onReviewMemory,
           onQueued = events.onQueued,
+          onEdit = events.onEdit.takeIf { !transcript.running && state.canSend },
+          onRegenerate = events.onRegenerate.takeIf { !transcript.running && state.canSend },
+          onBranch = events.onBranch.takeIf { !transcript.running && state.canSend },
+          turnEnds = io.github.rashkash103.hermes.ui.components.turnEnds(transcript.items, transcript.running),
         )
         val shown = if (state.outbox.isEmpty()) {
           transcript
@@ -575,6 +597,8 @@ fun Composer(
   /** Send a recorded voice note (bytes, extension); null offers dictation only. */
   onVoiceNote: ((ByteArray, String) -> Unit)? = null,
   transcribing: Boolean = false,
+  /** Sending replaces one of the user's earlier messages; null when not editing. */
+  onCancelEdit: (() -> Unit)? = null,
 ) {
   var text by rememberSaveable { mutableStateOf(initialText) }
   var recordingSince by remember { mutableStateOf<Long?>(null) }
@@ -611,6 +635,24 @@ fun Composer(
       }
       if (status != null) {
         Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) { status() }
+      }
+      AnimatedVisibility(onCancelEdit != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 4.dp).testTag("editing-banner"),
+        ) {
+          Icon(painterResource(R.drawable.ic_edit), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+          Text(
+            "  Editing · sending replaces it and everything after",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.weight(1f),
+          )
+          androidx.compose.material3.TextButton(onClick = {
+            text = ""
+            onCancelEdit?.invoke()
+          }) { Text("Cancel") }
+        }
       }
       AnimatedVisibility(recordingSince != null || transcribing, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
         VoiceStatus(recordingSince, transcribing)

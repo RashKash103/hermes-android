@@ -307,6 +307,57 @@ class ThreadRepository(
   }
 
   /**
+   * Edit or regenerate: cuts the thread just before the user message at [rowId] and sends [text]
+   * in its place (prompt.submit with truncate_before_row_id and the consent Hermes asks for,
+   * tui_gateway/methods_prompt.py). Returns why it couldn't, or null. A refusal reloads the thread,
+   * so nothing stays cut that Hermes kept.
+   */
+  suspend fun rewind(rowId: Long, text: String): String? {
+    val t = _transcript.value ?: return "This thread isn't open yet."
+    if (t.running) return "Wait for Hermes to finish first."
+    val (cut, dropped) = TranscriptReducer.cutBefore(t, rowId) ?: return "That message can't be changed yet."
+    val submissionId = "app-" + UUID.randomUUID()
+    _transcript.value = TranscriptReducer.localSubmit(cut, submissionId, text)
+    return try {
+      gateway.call(
+        "prompt.submit",
+        buildJsonObject {
+          put("session_id", t.sessionId)
+          put("text", text)
+          put("submission_id", submissionId)
+          put("truncate_before_row_id", rowId)
+          put("confirm_truncate", true)
+          if (cut.items.none { it is TranscriptItem.User }) put("confirm_empty_truncate", true)
+          if (dropped > 1) put("confirm_deep_truncate", true)
+        },
+      )
+      null
+    } catch (e: kotlinx.coroutines.CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      lock.withLock {
+        runCatching { adopt(gateway.call("session.resume", resumeParams(t.sessionId)).jsonObject) }
+      }
+      when ((e as? RpcException)?.code) {
+        4018 -> "That message changed on another device. Try again."
+        4009 -> "Wait for Hermes to finish first."
+        else -> (e as? RpcException)?.describe() ?: "Couldn't reach Hermes."
+      }
+    }
+  }
+
+  /**
+   * A new thread with this one's history through the row [throughRowId] (session.mutate branch).
+   * Returns the new thread's session id, or why it couldn't.
+   */
+  suspend fun branch(throughRowId: Long?): Result<String> =
+    when (val m = mutate("branch") { throughRowId?.let { put("through_message_id", it) } }) {
+      is Mutation.Done -> m.result.string("branched_session_id")?.let { Result.success(it) }
+        ?: Result.failure(IllegalStateException("Hermes didn't say where the branch went."))
+      is Mutation.Refused -> Result.failure(IllegalStateException(m.message))
+    }
+
+  /**
    * A voice note to text, with Hermes' own speech-to-text (the hermes-android plugin). Throws
    * [VoiceUnavailable] when the plugin isn't there, [RpcException] for other refusals.
    */

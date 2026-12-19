@@ -97,8 +97,24 @@ fun TranscriptRow(
   modifier: Modifier = Modifier,
 ) {
   when (item) {
-    is TranscriptItem.User -> UserMessage(item, modifier, onQueued = actions.onQueued)
-    is TranscriptItem.Assistant -> AssistantMessage(item, modifier)
+    is TranscriptItem.User -> UserMessage(
+      item,
+      modifier,
+      onQueued = actions.onQueued,
+      onEdit = actions.onEdit?.takeIf { item.rowId != null && !item.steer && !item.pending }?.let { edit -> { edit(item) } },
+    )
+    is TranscriptItem.Assistant -> AssistantMessage(
+      item,
+      modifier,
+      replyActions = if (item.key in actions.turnEnds) {
+        ReplyActions(
+          onRegenerate = actions.onRegenerate?.let { r -> { r(item.key) } },
+          onBranch = actions.onBranch?.takeIf { item.rowId != null }?.let { b -> { b(item) } },
+        )
+      } else {
+        null
+      },
+    )
     is TranscriptItem.Thinking -> ThinkingBlock(item, modifier)
     is TranscriptItem.Tool -> ToolCard(item, modifier, onReviewMemory = actions.onReviewMemory)
     is TranscriptItem.Question -> QuestionCard(item, actions.onAnswer, modifier)
@@ -119,7 +135,12 @@ fun TranscriptRow(
 }
 
 @Composable
-fun UserMessage(item: TranscriptItem.User, modifier: Modifier = Modifier, onQueued: (key: String, retry: Boolean) -> Unit = { _, _ -> }) {
+fun UserMessage(
+  item: TranscriptItem.User,
+  modifier: Modifier = Modifier,
+  onQueued: (key: String, retry: Boolean) -> Unit = { _, _ -> },
+  onEdit: (() -> Unit)? = null,
+) {
   Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
     if (item.steer) {
       Text("Steered the run", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 2.dp, end = 8.dp))
@@ -144,6 +165,30 @@ fun UserMessage(item: TranscriptItem.User, modifier: Modifier = Modifier, onQueu
     }
     if (item.queued) QueuedNote(item, onQueued)
     Reactions(item.reactions, alignEnd = true)
+    if (onEdit != null) {
+      Row {
+        CopyButton(item.text)
+        SmallAction(R.drawable.ic_edit, "Edit this message", "message-edit", onEdit)
+      }
+    }
+  }
+}
+
+/** What the end of a reply offers: Copy always, Regenerate and Branch when Hermes is idle. */
+class ReplyActions(val onRegenerate: (() -> Unit)?, val onBranch: (() -> Unit)?)
+
+@Composable
+private fun SmallAction(icon: Int, description: String, tag: String, onClick: () -> Unit) {
+  androidx.compose.material3.IconButton(onClick = onClick, modifier = Modifier.size(36.dp).testTag(tag)) {
+    Icon(painterResource(icon), description, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+  }
+}
+
+@Composable
+private fun CopyButton(text: String) {
+  val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+  SmallAction(R.drawable.ic_content_copy, "Copy", "message-copy") {
+    clipboard.setText(androidx.compose.ui.text.AnnotatedString(text))
   }
 }
 
@@ -177,7 +222,7 @@ private fun QueuedNote(item: TranscriptItem.User, onQueued: (key: String, retry:
 }
 
 @Composable
-fun AssistantMessage(item: TranscriptItem.Assistant, modifier: Modifier = Modifier) {
+fun AssistantMessage(item: TranscriptItem.Assistant, modifier: Modifier = Modifier, replyActions: ReplyActions? = null) {
   Column(modifier.fillMaxWidth().testTag("assistant-message")) {
     val state = rememberMarkdownState(item.text, retainState = true, immediate = true)
     SelectionContainer {
@@ -192,7 +237,34 @@ fun AssistantMessage(item: TranscriptItem.Assistant, modifier: Modifier = Modifi
       )
     }
     Reactions(item.reactions, alignEnd = false)
+    if (replyActions != null) {
+      Row(Modifier.padding(top = 2.dp)) {
+        CopyButton(item.text)
+        replyActions.onRegenerate?.let { SmallAction(R.drawable.ic_refresh, "Ask again", "reply-regenerate", it) }
+        replyActions.onBranch?.let { SmallAction(R.drawable.ic_alt_route, "Branch from here", "reply-branch", it) }
+      }
+    }
   }
+}
+
+/**
+ * The replies that end a turn: the last text of the reply before each of the user's messages,
+ * and the last one in the thread once Hermes is done.
+ */
+fun turnEnds(items: List<TranscriptItem>, running: Boolean): Set<String> {
+  val ends = HashSet<String>()
+  var last: String? = null
+  for (item in items) {
+    when {
+      item is TranscriptItem.User && !item.steer -> {
+        last?.let(ends::add)
+        last = null
+      }
+      item is TranscriptItem.Assistant -> last = item.key
+    }
+  }
+  if (!running) last?.let(ends::add)
+  return ends
 }
 
 /**

@@ -147,6 +147,7 @@ fun PairedNavigation(
           onUnpair = onUnpair,
           onOpenSubagent = { session, agent -> backStack.add(SubagentKey(session, agent.id, agent.goal)) },
           onReviewMemory = { backStack.add(MemoryKey) },
+          onOpenThread = { backStack.add(ThreadKey(it)) },
         )
       }
       entry<SubagentKey>(metadata = ListDetailSceneStrategy.extraPane()) { key ->

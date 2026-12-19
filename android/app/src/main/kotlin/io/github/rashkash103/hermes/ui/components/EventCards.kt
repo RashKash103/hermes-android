@@ -78,6 +78,14 @@ data class TranscriptActions(
   val onValue: (TranscriptItem.ValueRequest, String?) -> Unit = { _, _ -> },
   /** Open a subagent's own transcript; null where that can't be done. */
   val onOpenSubagent: ((Subagent) -> Unit)? = null,
+  /** Edit one of the user's messages; null while that can't be done (Hermes is working). */
+  val onEdit: ((TranscriptItem.User) -> Unit)? = null,
+  /** Ask again for the reply ending at this key; null while that can't be done. */
+  val onRegenerate: ((String) -> Unit)? = null,
+  /** A new thread with the history through this reply; null while that can't be done. */
+  val onBranch: ((TranscriptItem.Assistant) -> Unit)? = null,
+  /** Keys of the replies that end a turn: they get Copy, Regenerate and Branch. */
+  val turnEnds: Set<String> = emptySet(),
   /** Stop a running subagent from its row; null where that can't be done. */
   val onStopSubagent: ((Subagent) -> Unit)? = null,
   /** Open the memory writes waiting for review; null where that can't be done. */

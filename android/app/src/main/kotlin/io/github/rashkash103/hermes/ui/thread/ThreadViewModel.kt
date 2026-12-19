@@ -1,5 +1,6 @@
 package io.github.rashkash103.hermes.ui.thread
 
+import io.github.rashkash103.hermes.data.TranscriptReducer
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -79,6 +80,10 @@ data class ThreadUiState(
   val outbox: List<OutboxItem> = emptyList(),
   /** A voice note is being turned into text. */
   val transcribing: Boolean = false,
+  /** The user message being edited in the composer, by stored row. */
+  val editing: Long? = null,
+  /** A branch was made: the screen opens this thread once, then calls branchOpened. */
+  val branchedTo: String? = null,
 ) {
   val canSend: Boolean get() = transcript != null && connection == ConnectionState.Connected
 
@@ -118,6 +123,8 @@ class ThreadViewModel @Inject constructor(
   private val prefill = MutableStateFlow<String?>(null)
   private val attachments = MutableStateFlow<List<Attachment>>(emptyList())
   private val transcribing = MutableStateFlow(false)
+  private val editing = MutableStateFlow<Long?>(null)
+  private val branchedTo = MutableStateFlow<String?>(null)
 
   val state: StateFlow<ThreadUiState> =
     combine(
@@ -136,6 +143,7 @@ class ThreadViewModel @Inject constructor(
         s.copy(outbox = queued.filter { it.sessionId == s.transcript?.sessionId })
       }
       .combine(transcribing) { s, t -> s.copy(transcribing = t) }
+      .combine(combine(editing, branchedTo) { e, b -> e to b }) { s, (e, b) -> s.copy(editing = e, branchedTo = b) }
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ThreadUiState())
 
   private var started = false
@@ -292,6 +300,12 @@ class ThreadViewModel @Inject constructor(
    * otherwise it is a message.
    */
   fun send(text: String) {
+    editing.value?.let { rowId ->
+      if (text.isBlank()) return
+      editing.value = null
+      rewind(rowId, text.trim())
+      return
+    }
     if (repository.connection.value != ConnectionState.Connected) {
       queue(text)
       return
@@ -373,6 +387,46 @@ class ThreadViewModel @Inject constructor(
         transcribing.value = false
       }
     }
+  }
+
+  /** Puts one of the user's messages back in the composer; sending replaces it and what followed. */
+  fun startEdit(item: TranscriptItem.User) {
+    val rowId = item.rowId ?: return
+    editing.value = rowId
+    prefill.value = item.text
+  }
+
+  fun cancelEdit() {
+    editing.value = null
+  }
+
+  /** Asks again: the turn's own message, sent in its place, so Hermes writes a new reply. */
+  fun regenerate(replyKey: String) {
+    val t = repository.transcript.value ?: return
+    val prompt = TranscriptReducer.turnPrompt(t, replyKey) ?: return
+    val rowId = prompt.rowId ?: run {
+      notice.value = "That message can't be changed yet."
+      return
+    }
+    rewind(rowId, prompt.text)
+  }
+
+  private fun rewind(rowId: Long, text: String) {
+    viewModelScope.launch { repository.rewind(rowId, text)?.let { notice.value = it } }
+  }
+
+  /** A new thread with this one's history through [item], opened once it exists. */
+  fun branch(item: TranscriptItem.Assistant) {
+    viewModelScope.launch {
+      repository.branch(item.rowId).fold(
+        onSuccess = { branchedTo.value = it },
+        onFailure = { notice.value = it.message ?: "Couldn't branch the thread." },
+      )
+    }
+  }
+
+  fun branchOpened() {
+    branchedTo.value = null
   }
 
   fun refreshProcesses() {

@@ -869,3 +869,70 @@ func TestBackgroundProcessesThroughTheProxy(t *testing.T) {
 		t.Fatalf("process.stop passed: %v", r)
 	}
 }
+
+// Edit (a submit that cuts the thread before a user row) and branch (session.mutate) through the
+// proxy: the cut needs consent, a slash command is refused even as an edit, and the branch has
+// the history through the row it was made at.
+func TestEditAndBranchThroughTheProxy(t *testing.T) {
+	e := newEnv(t)
+	d := e.pair("phone")
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	ws, _, err := d.dialWS(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	c := &rpc{t: t, ws: ws}
+	c.read(ctx)
+	created := c.call(ctx, "session.create", map[string]any{"source": "gui"})["result"].(map[string]any)
+	sid := created["session_id"].(string)
+	c.call(ctx, "prompt.submit", map[string]any{"session_id": sid, "text": "first", "submission_id": "sub_1"})
+	c.waitEvent(ctx, "message.complete")
+	c.call(ctx, "prompt.submit", map[string]any{"session_id": sid, "text": "second", "submission_id": "sub_2"})
+	c.waitEvent(ctx, "message.complete")
+
+	rows := func(id string) []map[string]any {
+		r := c.call(ctx, "session.resume", map[string]any{"session_id": id})["result"].(map[string]any)
+		out := []map[string]any{}
+		for _, m := range r["messages"].([]any) {
+			out = append(out, m.(map[string]any))
+		}
+		return out
+	}
+	before := rows(sid)
+	if len(before) != 4 {
+		t.Fatalf("rows: %v", before)
+	}
+	second := before[2]["row_id"]
+	edit := map[string]any{"session_id": sid, "text": "second, better", "submission_id": "sub_3", "truncate_before_row_id": second}
+	if r := c.call(ctx, "prompt.submit", edit); r["error"] == nil {
+		t.Fatalf("unconfirmed cut passed: %v", r)
+	}
+	edit["confirm_truncate"], edit["text"] = true, "/yolo"
+	if r := c.call(ctx, "prompt.submit", edit); r["error"] == nil {
+		t.Fatalf("command as an edit passed: %v", r)
+	}
+	edit["text"] = "second, better"
+	if r := c.call(ctx, "prompt.submit", edit); r["error"] != nil {
+		t.Fatalf("edit: %v", r)
+	}
+	c.waitEvent(ctx, "message.complete")
+	after := rows(sid)
+	if len(after) != 4 || after[2]["content"] != "second, better" {
+		t.Fatalf("after edit: %v", after)
+	}
+
+	r := c.call(ctx, "session.resume", map[string]any{"session_id": sid})["result"].(map[string]any)
+	branch := c.call(ctx, "session.mutate", map[string]any{"session_id": sid, "request_id": "req_b1",
+		"expected_revision": r["revision"], "expected_generation": r["execution_generation"], "operation": "branch",
+		"payload": map[string]any{"through_message_id": after[1]["row_id"]}})
+	res, _ := branch["result"].(map[string]any)
+	child, _ := res["branched_session_id"].(string)
+	if child == "" {
+		t.Fatalf("branch: %v", branch)
+	}
+	if got := rows(child); len(got) != 2 || got[0]["content"] != "first" {
+		t.Fatalf("branch rows: %v", got)
+	}
+}

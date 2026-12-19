@@ -155,6 +155,10 @@ type session struct {
 func (s *Server) newSession(source, title string) *session {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.newSessionLocked(source, title)
+}
+
+func (s *Server) newSessionLocked(source, title string) *session {
 	now := float64(time.Now().UnixMilli()) / 1000
 	sess := &session{
 		id: time.Now().UTC().Format("20060102_150405_") + randomHex(4), title: title, source: source,
@@ -486,6 +490,30 @@ func (s *Server) mutate(id string, expectedRevision int64, expectedGeneration *i
 		}
 		sess.deleted = true
 		sess.revision++
+	case "branch":
+		if expectedGeneration == nil || *expectedGeneration != sess.generation {
+			return nil, refusal("stale_generation", map[string]any{"revision": sess.revision, "execution_generation": sess.generation})
+		}
+		var p struct {
+			Title   string `json:"title"`
+			Through int64  `json:"through_message_id"`
+		}
+		if err := json.Unmarshal(payload, &p); err != nil || p.Through < 0 {
+			return nil, refusal("invalid_params", map[string]any{"fields": []string{"payload"}})
+		}
+		title := p.Title
+		if title == "" {
+			title = strings.TrimSpace(sess.title + " (branch)")
+		}
+		child := s.newSessionLocked(sess.source, title)
+		for _, m := range sess.messages {
+			if p.Through > 0 && m.RowID > p.Through {
+				break
+			}
+			child.appendRow(message{Role: m.Role, Content: m.Content, ToolCalls: m.ToolCalls, ToolCallID: m.ToolCallID, ToolName: m.ToolName, Reasoning: m.Reasoning})
+		}
+		return map[string]any{"session_id": id, "revision": sess.revision, "operation": op, "applied": true,
+			"branched_session_id": child.id, "title": title}, nil
 	default:
 		return nil, refusal("unsupported_control", nil)
 	}

@@ -38,9 +38,10 @@ func (s *Server) submit(c *conn, id, text, submissionID string) (any, *rpcError)
 		sess.submissions[submissionID] = fmtID("adm")
 		// Busy sessions steer by default.
 		sess.steers = append(sess.steers, text)
+		seq, gen := sess.seq, sess.generation
 		s.mu.Unlock()
 		return map[string]any{"admission_id": fmtID("adm"), "ref": map[string]any{"profile_id": s.ProfileID, "session_id": id},
-			"sequence": sess.seq, "status": "queued", "outcome": nil, "authority_epoch": 3, "execution_generation": sess.generation}, nil
+			"sequence": seq, "status": "queued", "outcome": nil, "authority_epoch": 3, "execution_generation": gen}, nil
 	}
 	sess.generation++
 	sess.running = true
@@ -55,6 +56,35 @@ func (s *Server) submit(c *conn, id, text, submissionID string) (any, *rpcError)
 	s.mu.Unlock()
 	go s.runTurn(ctx, sess, text, gen)
 	return receipt, nil
+}
+
+// truncate drops the session's rows from the user row rowID on, before an edit's or a
+// regenerate's new turn (tui_gateway/methods_prompt.py): consent first (4029), then a target that
+// is still a user row (4018), and never while a turn runs (4009).
+func (s *Server) truncate(id string, rowID int64, confirmed bool) *rpcError {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess := s.sessions[id]
+	if sess == nil || sess.deleted {
+		return refusal("not_found", nil)
+	}
+	if !confirmed {
+		return &rpcError{Code: 4029, Message: "truncation parameters require confirm_truncate=true"}
+	}
+	if sess.running {
+		return &rpcError{Code: 4009, Message: "session busy"}
+	}
+	for i, m := range sess.messages {
+		if m.RowID == rowID {
+			if m.Role != "user" {
+				break
+			}
+			sess.messages = sess.messages[:i]
+			sess.revision++
+			return nil
+		}
+	}
+	return &rpcError{Code: 4018, Message: "the message to rewind to is no longer in this session"}
 }
 
 func (s *Server) interrupt(id string, generation int64) (any, *rpcError) {

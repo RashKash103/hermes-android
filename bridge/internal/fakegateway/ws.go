@@ -427,10 +427,18 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 			Text         string `json:"text"`
 			SubmissionID string `json:"submission_id"`
 			InputID      string `json:"input_id"`
+			TruncateRow  int64  `json:"truncate_before_row_id"`
+			Confirm      bool   `json:"confirm_truncate"`
 		}
 		if e := decode(params, []string{"session_id", "text", "submission_id", "input_id", "attachments", "queued",
-			"model_override", "display_kind", "title_preview", "profile"}, &p); e != nil {
+			"model_override", "display_kind", "title_preview", "profile", "truncate_before_row_id", "confirm_truncate",
+			"confirm_empty_truncate", "confirm_deep_truncate"}, &p); e != nil {
 			return nil, e
+		}
+		if p.TruncateRow != 0 {
+			if e := s.truncate(p.SessionID, p.TruncateRow, p.Confirm); e != nil {
+				return nil, e
+			}
 		}
 		return s.submit(c, p.SessionID, p.Text, p.SubmissionID+p.InputID)
 	case "session.interrupt":
