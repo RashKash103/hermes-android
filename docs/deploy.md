@@ -31,7 +31,7 @@ Add a container next to `hermes` in the Deployment (pin the image by digest):
     - name: HERMES_HOME
       value: /opt/data
     - name: HERMES_BRIDGE_DB
-      value: /opt/data/android-bridge/bridge.db
+      value: /var/lib/android-bridge/bridge.db   # its own volume, below
     - name: HERMES_BRIDGE_PUBLIC_URL
       value: https://hermes-bridge.<your-tailnet>.ts.net   # what the phone dials
     # Only if Hermes talks to more than one Matrix DM: which one is the app's Main thread.
@@ -58,13 +58,30 @@ Add a container next to `hermes` in the Deployment (pin the image by digest):
   volumeMounts:
     - name: data
       mountPath: /opt/data
+    - name: android-bridge          # the bridge's own, mounted in no other container
+      mountPath: /var/lib/android-bridge
+```
+
+and the bridge's volume next to Hermes' in the pod (a small PersistentVolumeClaim, 100Mi is
+plenty):
+
+```yaml
+volumes:
+  - name: android-bridge
+    persistentVolumeClaim:
+      claimName: hermes-android-bridge
 ```
 
 The pod-level `runAsUser: 10000` applies to the sidecar too, which is what the control socket
 requires. To find the Main thread the bridge reads Hermes' session routing (`state.db`, falling
-back to `sessions/sessions.json`) read-only; the sidecar never writes to Hermes' files. The bridge's database (device public keys, push targets, the audit log) lives on the
-same volume; anything running as that UID can already reach the gateway, so this adds no new
-exposure.
+back to `sessions/sessions.json`) read-only; the sidecar never writes to Hermes' files.
+
+The bridge's database (paired phones' public keys, push targets, the audit log) goes on its
+own volume, mounted only in the sidecar. On Hermes' data volume the agent, which runs as the
+same UID with shell tools, could write it: a prompt-injected command that got approved could
+add a phone of its own, a lasting way in from outside the pod. Mount the FCM service account
+the same way, in the sidecar only. Moving an existing database: stop the pod, copy
+`android-bridge/bridge.db` from the data volume to the new one, and delete the old copy.
 
 `/healthz` reports `"gateway": "connected"` once the gateway is up. At start the bridge waits up
 to five minutes for a compatible gateway and exits if the gateway's protocol is one it does not
