@@ -326,6 +326,8 @@ fun DeviceInviteSheet() = HermesTheme(dynamicColor = false) {
         "hermesbridge://pair?v=1&url=https%3A%2F%2Fhermes-bridge.example.com&code=K7PQR-M4XTZ",
         "2026-12-18T18:10:00Z",
       ),
+      // Fixed, so CI's time zone renders the same expiry.
+      zone = java.time.ZoneOffset.UTC,
     )
   }
 }

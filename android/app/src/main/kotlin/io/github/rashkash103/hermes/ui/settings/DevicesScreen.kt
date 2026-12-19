@@ -269,7 +269,7 @@ fun DevicesScreen(state: DevicesUiState, onBack: () -> Unit, actions: DevicesAct
 }
 
 @Composable
-internal fun InviteContent(invite: DeviceInvite) {
+internal fun InviteContent(invite: DeviceInvite, zone: ZoneId = ZoneId.systemDefault()) {
   Column(
     Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp).padding(bottom = 24.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
@@ -277,7 +277,7 @@ internal fun InviteContent(invite: DeviceInvite) {
   ) {
     Text("Add a phone", style = MaterialTheme.typography.headlineSmall)
     Text(
-      "On the new phone, install Hermes and scan this code. It works once, until ${expiry(invite.expiresAt)}.",
+      "On the new phone, install Hermes and scan this code. It works once, until ${expiry(invite.expiresAt, zone)}.",
       style = MaterialTheme.typography.bodyMedium,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
       textAlign = TextAlign.Center,
@@ -326,6 +326,6 @@ private fun deviceLine(d: PairedDevice, now: Instant): String {
   }
 }
 
-private fun expiry(at: String): String = runCatching {
-  DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).format(Instant.parse(at).atZone(ZoneId.systemDefault()))
+private fun expiry(at: String, zone: ZoneId): String = runCatching {
+  DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).format(Instant.parse(at).atZone(zone))
 }.getOrDefault("it expires")
