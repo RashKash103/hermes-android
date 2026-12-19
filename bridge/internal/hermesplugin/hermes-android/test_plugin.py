@@ -7,6 +7,7 @@ import json
 import os
 import pathlib
 import sys
+import tempfile
 import types
 import unittest
 
@@ -37,6 +38,12 @@ class FakeCtx:
 
 class PluginTest(unittest.TestCase):
     def setUp(self):
+        # Never the real ~/.hermes: the tools store artifacts and the release list under HERMES_HOME.
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        old = os.environ.get("HERMES_HOME")
+        os.environ["HERMES_HOME"] = home.name
+        self.addCleanup(lambda: os.environ.__setitem__("HERMES_HOME", old) if old is not None else os.environ.pop("HERMES_HOME", None))
         self.sent = []
         events = types.ModuleType("hermes_cli.plugin_events")
         events.broadcast_plugin_event = lambda pid, ev, payload: self.sent.append((pid, ev, payload))
@@ -57,6 +64,26 @@ class PluginTest(unittest.TestCase):
         self.assertEqual(schema["name"], "show_artifact")
         # Only on the surface that can show it, never on messaging platforms.
         self.assertEqual(tuple(kw["default_platforms"]), ("cli",))
+        toolset, schema, _, kw = self.ctx.tools["releases"]
+        self.assertEqual((toolset, schema["name"], tuple(kw["default_platforms"])), ("hermes-android", "releases", ("cli",)))
+
+    def test_the_releases_tool_keeps_its_dashboard_live(self):
+        _, _, handler, _ = self.ctx.tools["releases"]
+        out = json.loads(handler({"action": "add", "title": "Dune: Part Three", "kind": "Film", "date": "2026-12-29"}))
+        self.assertEqual(out["artifact"], {"id": "releases", "title": "Releases", "kind": "dashboard", "version": 1})
+        self.assertEqual(out["tracked"], 1)
+        # The app's live read gets the dashboard the plugin drew.
+        stored = self.mod.get_artifact({"id": "releases"})
+        board = json.loads(stored["content"])
+        self.assertEqual(board["sections"][0]["items"][0]["title"], "Dune: Part Three")
+        self.assertIsNone(self.mod._dashboard_error(stored["content"]))
+        out = json.loads(handler({"action": "add", "title": "Arcane", "kind": "Show"}))
+        self.assertEqual(out["artifact"]["version"], 2)
+        self.assertEqual(len(json.loads(handler({"action": "list"}))["tracked"]), 2)
+        self.assertIn("error", json.loads(handler({"action": "add", "title": "X", "date": "soon"})))
+        # Only the tool draws it: show_artifact can't overwrite it with the model's own JSON.
+        out = json.loads(self.mod.show_artifact({"title": "Releases", "kind": "markdown", "content": "# mine", "id": "releases"}))
+        self.assertIn("error", out)
 
     def test_prompt_lifecycle_carries_ids_only(self):
         self.ctx.hooks["on_session_prompt"](session_id="s1", kind="approval", prompt_id="p1", execution_generation=4,

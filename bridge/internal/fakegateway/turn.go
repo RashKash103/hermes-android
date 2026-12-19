@@ -443,11 +443,14 @@ func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen in
 	// A form on the "/releases" dashboard: Hermes takes it in and shows the dashboard again.
 	formReply := ""
 	if strings.HasPrefix(text, "Form ") && strings.Contains(text, `dashboard "Releases"`) {
-		formReply = s.addRelease(text)
-		s.showReleases(sess)
+		var title string
+		title, formReply = s.addRelease(text)
+		if title != "" {
+			s.showReleases(sess, map[string]any{"action": "add", "title": title}, map[string]any{"added": map[string]any{"title": title}})
+		}
 	}
 	if strings.Contains(text, "/releases") {
-		s.showReleases(sess)
+		s.showReleases(sess, map[string]any{"action": "update", "title": "Severance S3", "note": "Apple TV+"}, nil)
 	}
 	if strings.Contains(text, "/dashboard") {
 		s.showDashboard(sess)

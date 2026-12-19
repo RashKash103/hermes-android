@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import datetime
 import binascii
 import hashlib
 import json
@@ -339,6 +340,8 @@ def show_artifact(args=None, **_ignored) -> str:
             return json.dumps({"error": error})
     title = title.strip()[:MAX_TITLE_CHARS]
     artifact_id = _artifact_id(args.get("id"), title)
+    if artifact_id == _releases().ARTIFACT_ID:
+        return json.dumps({"error": "the releases tool keeps the Releases dashboard; add to it with that tool"})
     version = _store_artifact(artifact_id, title, kind, content)
     return json.dumps({
         "artifact_id": artifact_id,
@@ -346,6 +349,42 @@ def show_artifact(args=None, **_ignored) -> str:
         "kind": kind,
         **({"version": version} if version else {}),
         "shown": "The user can open it in the app. Pass this artifact_id to revise it.",
+    })
+
+
+def _releases():
+    try:
+        from . import releases
+    except ImportError:  # loaded as a lone module (tests)
+        import releases  # type: ignore[no-redef]
+    return releases
+
+
+_releases_lock = threading.Lock()
+
+
+def track_releases(args=None, **_ignored) -> str:
+    """The ``releases`` tool: changes the tracked list and draws the Releases dashboard again."""
+    rel = _releases()
+    args = args if isinstance(args, dict) else {}
+    path = os.path.join(os.path.dirname(_artifacts_dir()), "releases.json")
+    with _releases_lock:
+        entries = rel.load(path)
+        changed, answer = rel.apply(entries, args)
+        if "error" in answer or args.get("action") == "list":
+            return json.dumps(answer)
+        try:
+            rel.save(path, changed)
+        except OSError:
+            logger.warning("hermes-android: couldn't keep the release list", exc_info=True)
+            return json.dumps({"error": "couldn't save the list"})
+        content = json.dumps(rel.render(changed, datetime.date.today()))
+        version = _store_artifact(rel.ARTIFACT_ID, rel.TITLE, "dashboard", content)
+    # "artifact" first and small: the app reads it to show the dashboard's card.
+    return json.dumps({
+        "artifact": {"id": rel.ARTIFACT_ID, "title": rel.TITLE, "kind": "dashboard", **({"version": version} if version else {})},
+        **answer,
+        "tracked": len(changed),
     })
 
 
@@ -362,4 +401,9 @@ def register(ctx) -> None:
         name="show_artifact", toolset="hermes-android", schema=SHOW_ARTIFACT_SCHEMA, handler=show_artifact,
         description="Show the user a dashboard, document, page, diagram, chart, image or table in the Android app.",
         emoji="🖼️", default_platforms=("cli",),
+    )
+    rel = _releases()
+    ctx.register_tool(
+        name="releases", toolset="hermes-android", schema=rel.SCHEMA, handler=track_releases,
+        description=rel.DESCRIPTION, emoji="🎬", default_platforms=("cli",),
     )

@@ -1,5 +1,6 @@
 package io.github.rashkash103.hermes.ui.artifacts
 
+import io.github.rashkash103.hermes.core.rpc.GatewayJson
 import io.github.rashkash103.hermes.core.rpc.string
 import io.github.rashkash103.hermes.data.ToolStatus
 import io.github.rashkash103.hermes.data.TranscriptItem
@@ -139,14 +140,30 @@ object ArtifactBlocks {
 object ToolArtifacts {
   const val TOOL = "show_artifact"
 
+  /**
+   * Plugin tools that keep an artifact of their own (the release tracker): their result names it,
+   * {"artifact": {"id", "title", "kind"}}, and the app reads its content from the plugin's copy.
+   */
+  val LIVE_TOOLS = setOf("releases")
+
   /** The call as an artifact, or null when it isn't one or failed (it then shows as a tool). */
   fun of(tool: TranscriptItem.Tool, version: Int = 1): Artifact? {
+    if (tool.name in LIVE_TOOLS && tool.status != ToolStatus.Failed) return named(tool, version)
     if (tool.name != TOOL || tool.status == ToolStatus.Failed) return null
     val args = tool.args ?: return null
     val kind = ArtifactKind.ofTool(args.string("kind")) ?: return null
     val content = args.string("content")?.takeIf { it.isNotBlank() } ?: return null
     if (tool.output?.contains("\"error\"") == true) return null
     return Artifact(kind, content, args.string("title"), version, id(args))
+  }
+
+  /** A live tool's artifact, its content not yet read: [Artifact.source] is empty until then. */
+  private fun named(tool: TranscriptItem.Tool, version: Int): Artifact? {
+    val out = tool.output ?: return null
+    val a = runCatching { GatewayJson.parseToJsonElement(out) as? JsonObject }.getOrNull()?.get("artifact") as? JsonObject ?: return null
+    val id = a.string("id")?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{1,64}")) } ?: return null
+    val kind = ArtifactKind.ofTool(a.string("kind")) ?: return null
+    return Artifact(kind, "", a.string("title") ?: id, version, id)
   }
 
   /** The id the plugin gives it: the one passed, cleaned, else a slug of the title. */
@@ -163,8 +180,8 @@ object ToolArtifacts {
     val seen = HashMap<String, Int>()
     val out = HashMap<String, Int>()
     for (item in items) {
-      if (item !is TranscriptItem.Tool || of(item) == null) continue
-      val id = id(item.args ?: continue)
+      if (item !is TranscriptItem.Tool) continue
+      val id = of(item)?.id ?: continue
       val n = (seen[id] ?: 0) + 1
       seen[id] = n
       out[item.key] = n

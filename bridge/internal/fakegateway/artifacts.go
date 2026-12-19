@@ -137,8 +137,17 @@ func (s *Server) storedArtifact(id, ref string) map[string]any {
 
 // showArtifactCall streams a show_artifact tool call and stores it as Hermes would.
 func (s *Server) showArtifactCall(sess *session, title, kind, id, content string) {
+	s.storeArtifact(id, title, kind, content)
+	args := map[string]any{"title": title, "kind": kind, "id": id, "content": content}
+	body, _ := json.Marshal(map[string]any{"artifact_id": id, "title": title, "kind": kind,
+		"shown": "The user can open it in the app. Pass this artifact_id to revise it."})
+	s.toolCall(sess, "show_artifact", title, args, string(body))
+}
+
+// storeArtifact keeps the newest version of an artifact, as the plugin does, and returns it.
+func (s *Server) storeArtifact(id, title, kind, content string) int {
 	s.mu.Lock()
-	callID := fmt.Sprintf("call_art_%d", sess.nextRow+1)
+	defer s.mu.Unlock()
 	if s.artifacts == nil {
 		s.artifacts = map[string]map[string]any{}
 	}
@@ -148,24 +157,28 @@ func (s *Server) showArtifactCall(sess *session, title, kind, id, content string
 	}
 	s.artifacts[id] = map[string]any{"id": id, "ref": artifactRef(id), "title": title, "kind": kind, "content": content,
 		"version": version, "updated_at": float64(time.Now().Unix())}
+	return version
+}
+
+// toolCall publishes a finished call of a plugin tool and stores it in the thread.
+func (s *Server) toolCall(sess *session, name, context string, args map[string]any, body string) {
+	s.mu.Lock()
+	callID := fmt.Sprintf("call_art_%d", sess.nextRow+1)
 	s.mu.Unlock()
-	args := map[string]any{"title": title, "kind": kind, "id": id, "content": content}
-	body, _ := json.Marshal(map[string]any{"artifact_id": id, "title": title, "kind": kind,
-		"shown": "The user can open it in the app. Pass this artifact_id to revise it."})
-	start := map[string]any{"tool_id": callID, "name": "show_artifact", "context": title, "tool_call_id": callID,
-		"tool_name": "show_artifact", "args": args}
+	start := map[string]any{"tool_id": callID, "name": name, "context": context, "tool_call_id": callID,
+		"tool_name": name, "args": args}
 	s.publish(sess, "tool.start", start)
-	complete := map[string]any{"duration_s": 0.01, "is_error": false, "result": string(body)}
+	complete := map[string]any{"duration_s": 0.01, "is_error": false, "result": body}
 	for k, v := range start {
 		complete[k] = v
 	}
 	s.publish(sess, "tool.complete", complete)
 	call := toolCall{ID: callID, Type: "function"}
 	argJSON, _ := json.Marshal(args)
-	call.Function.Name, call.Function.Arguments = "show_artifact", string(argJSON)
+	call.Function.Name, call.Function.Arguments = name, string(argJSON)
 	s.mu.Lock()
 	sess.appendRow(message{Role: "assistant", ToolCalls: []toolCall{call}})
-	sess.appendRow(message{Role: "tool", Content: string(body), ToolCallID: callID, ToolName: "show_artifact"})
+	sess.appendRow(message{Role: "tool", Content: body, ToolCallID: callID, ToolName: name})
 	s.mu.Unlock()
 }
 
@@ -186,10 +199,10 @@ func formField(text, label string) string {
 }
 
 // addRelease takes the "/releases" form's message: a title, a kind and a date.
-func (s *Server) addRelease(text string) string {
+func (s *Server) addRelease(text string) (string, string) {
 	title := formField(text, "Title")
 	if title == "" {
-		return "That needs a title."
+		return "", "That needs a title."
 	}
 	in := 30
 	if d, err := time.Parse("2006-01-02", formField(text, "Release date")); err == nil {
@@ -202,11 +215,12 @@ func (s *Server) addRelease(text string) string {
 	s.mu.Lock()
 	s.added = append(s.added, release{title, kind, in})
 	s.mu.Unlock()
-	return fmt.Sprintf("Added %s to your releases.", title)
+	return title, fmt.Sprintf("Added %s to your releases.", title)
 }
 
-// showReleases is "/releases": a release tracker as a dashboard, with covers and a calendar.
-func (s *Server) showReleases(sess *session) {
+// showReleases is "/releases" and the tracker's form: the plugin's releases tool, which keeps
+// the list and draws the dashboard (covers, a calendar, a form) itself. args is the tool call.
+func (s *Server) showReleases(sess *session, args map[string]any, answer map[string]any) {
 	day := func(n int) string { return time.Now().AddDate(0, 0, n).Format("2006-01-02") }
 	rels := []release{{"Dune: Part Three", "Film", 9}, {"The Winds of Winter", "Book", 1}, {"Hollow Knight: Silksong DLC", "Game", 23},
 		{"Severance S3", "Show", 0}, {"Blue Album II", "Album", -4}, {"Arcane: Origins", "Show", 47}}
@@ -232,10 +246,17 @@ func (s *Server) showReleases(sess *session) {
 			map[string]any{"type": "form", "title": "Track a release", "submit": "Add release", "fields": []any{
 				map[string]any{"key": "title", "label": "Title", "required": true, "placeholder": "Dune: Part Three"},
 				map[string]any{"key": "kind", "label": "Kind", "options": []string{"Film", "Show", "Book", "Game", "Album"}},
-				map[string]any{"key": "date", "label": "Release date", "type": "date"},
+				map[string]any{"key": "note", "label": "Notes", "type": "longtext", "placeholder": "Season, edition, where to watch"},
 			}},
 		},
 	}
 	content, _ := json.Marshal(d)
-	s.showArtifactCall(sess, "Releases", "dashboard", "releases", string(content))
+	version := s.storeArtifact("releases", "Releases", "dashboard", string(content))
+	result := map[string]any{"artifact": map[string]any{"id": "releases", "title": "Releases", "kind": "dashboard", "version": version},
+		"tracked": len(rels)}
+	for k, v := range answer {
+		result[k] = v
+	}
+	body, _ := json.Marshal(result)
+	s.toolCall(sess, "releases", "Releases", args, string(body))
 }

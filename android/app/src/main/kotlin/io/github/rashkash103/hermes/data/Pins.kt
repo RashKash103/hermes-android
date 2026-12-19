@@ -123,7 +123,9 @@ class PinRepository(
     refOf(artifact.pinId).let { ref -> _pins.value.any { it.pin.ref == ref && (it.pin.thread == thread || artifact.id != null) } }
 
   /** Pins [artifact] of [thread]. Returns why it couldn't, or null. */
-  suspend fun pin(thread: String, artifact: Artifact, now: Long = System.currentTimeMillis()): String? {
+  suspend fun pin(thread: String, given: Artifact, now: Long = System.currentTimeMillis()): String? {
+    // A live tool's artifact may not have been read yet: keep its content, not an empty copy.
+    val artifact = if (given.source.isEmpty()) given.id?.let { live.byId(it) } ?: given else given
     val pin = Pin(thread, refOf(artifact.pinId), artifact.kind.name, now)
     store(pin, artifact)
     // One pin per artifact: a tool artifact's id is the same in every thread that revised it.
@@ -260,7 +262,8 @@ class PinRepository(
       val out = HashMap<String, Artifact>()
       for (item in items) {
         when (item) {
-          is TranscriptItem.Tool -> ToolArtifacts.of(item, versions[item.key] ?: 1)?.let { out[refOf(it.pinId)] = it }
+          // A live tool's artifact has no content in the thread: the plugin's copy is the one.
+          is TranscriptItem.Tool -> ToolArtifacts.of(item, versions[item.key] ?: 1)?.takeIf { it.source.isNotEmpty() }?.let { out[refOf(it.pinId)] = it }
           is TranscriptItem.Assistant -> ArtifactBlocks.split(item.text).forEach { part ->
             if (part is ReplyPart.Block) out[refOf(part.artifact.pinId)] = part.artifact
           }

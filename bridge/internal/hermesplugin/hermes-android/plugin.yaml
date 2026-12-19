@@ -4,6 +4,7 @@ description: "Tells the Hermes Android bridge which prompts are open and which t
 author: "hermes-android"
 provides_tools:
   - show_artifact
+  - releases
 provides_hooks:
   - on_session_prompt
   - on_session_prompt_settled

@@ -65,6 +65,28 @@ class ToolArtifactsTest {
   private val doc = """{"title":"Garden plan","kind":"markdown","content":"# Plan"}"""
 
   @Test
+  fun aLiveToolNamesItsArtifactAndTheAppReadsItFromThePlugin() {
+    val tools = io.github.rashkash103.hermes.ui.artifacts.ToolArtifacts
+    fun releases(key: String, output: String?, status: ToolStatus = ToolStatus.Succeeded) =
+      TranscriptItem.Tool(key, "releases", "", null, status, output, null)
+    val ok = """{"artifact":{"id":"releases","title":"Releases","kind":"dashboard","version":3},"added":{"title":"Dune"},"tracked":4}"""
+    val a = tools.of(releases("r1", ok))!!
+    assertEquals(ArtifactKind.Dashboard, a.kind)
+    assertEquals("releases", a.id)
+    assertEquals("", a.source)
+    // An error, a failed call, or a list with no artifact is an ordinary tool row.
+    assertEquals(null, tools.of(releases("r2", """{"error":"date must be YYYY-MM-DD"}""")))
+    assertEquals(null, tools.of(releases("r3", ok, ToolStatus.Failed)))
+    assertEquals(null, tools.of(releases("r4", """{"tracked":[]}""")))
+    assertEquals(null, tools.of(releases("r5", """{"artifact":{"id":"../etc","kind":"dashboard"}}""")))
+    // Each call is the next version of the same artifact.
+    val items = listOf(releases("r1", ok), releases("r2", ok))
+    assertEquals(mapOf("r1" to 1, "r2" to 2), tools.versions(items))
+    // Pins skip its empty copy in the thread: the plugin's is the one to keep.
+    assertEquals(emptyMap<String, Any>(), PinRepository.latest(items))
+  }
+
+  @Test
   fun aCallBecomesAnArtifactUnlessItFailed() {
     val a = io.github.rashkash103.hermes.ui.artifacts.ToolArtifacts.of(call("t1", doc))!!
     assertEquals(ArtifactKind.Markdown, a.kind)

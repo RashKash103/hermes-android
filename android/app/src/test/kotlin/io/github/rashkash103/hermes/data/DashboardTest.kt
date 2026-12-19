@@ -182,7 +182,7 @@ class DashboardTest {
       - Title: Mickey 17
       - Notes: line one
         line two
-      Please do what this asks, then show the dashboard again with show_artifact id "releases" so it's current.
+      Please do what this asks, then update the dashboard (artifact id "releases") so it's current.
       """.trimIndent(),
       message,
     )

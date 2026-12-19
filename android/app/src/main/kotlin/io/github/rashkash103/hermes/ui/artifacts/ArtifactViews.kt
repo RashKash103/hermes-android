@@ -92,7 +92,8 @@ internal fun ArtifactKind.iconRes(): Int = icon()
 /** A block of a reply the app can show rendered: its kind and title, Open, and its code on demand. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun ArtifactCard(artifact: Artifact, modifier: Modifier = Modifier) {
+fun ArtifactCard(given: Artifact, modifier: Modifier = Modifier) {
+  val artifact = rememberLiveArtifact(given)
   var open by rememberSaveable { mutableStateOf(false) }
   var showCode by rememberSaveable { mutableStateOf(false) }
   val colors = MaterialTheme.colorScheme
@@ -227,6 +228,9 @@ fun ArtifactViewer(given: Artifact, onDismiss: () -> Unit, onOpenThread: (() -> 
               )
             }
           }
+        } else if (artifact.source.isEmpty()) {
+          // A live tool's artifact, still being read from the plugin.
+          Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { androidx.compose.material3.LoadingIndicator() }
         } else if (artifact.kind == ArtifactKind.Dashboard) {
           val dashboard = remember(artifact.source) { Dashboard.parse(artifact.source) }
           if (dashboard != null) {
@@ -357,3 +361,15 @@ private fun ArtifactWebView(artifact: Artifact, modifier: Modifier = Modifier) {
 }
 
 private fun Color.css(): String = "#%06X".format(toArgb() and 0xFFFFFF)
+
+/** [given], with its content read from the plugin when a live tool named it without any. */
+@Composable
+internal fun rememberLiveArtifact(given: Artifact): Artifact {
+  val live = LocalLiveArtifacts.current
+  var loaded by remember(given) { mutableStateOf(given) }
+  val id = given.id
+  if (given.source.isEmpty() && id != null && live != null) {
+    androidx.compose.runtime.LaunchedEffect(given) { live.byId(id)?.let { loaded = it } }
+  }
+  return loaded
+}

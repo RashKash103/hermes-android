@@ -124,7 +124,15 @@ A form sends what the user fills in to the dashboard's thread as their own messa
 bridge's message endpoint, so it is checked like anything they type (no slash commands, no bare
 "yes" to an open approval) and Hermes' approvals apply to whatever it does next. The message holds
 only what the form showed: its title, each label and the answer. The app follows the turn by the
-plugin's ID-only broadcasts and shows Hermes' reply in a status panel; the dashboard then refreshes. The tool checks the input, names the artifact and keeps its newest
+plugin's ID-only broadcasts and shows Hermes' reply in a status panel; the dashboard then refreshes.
+
+The plugin's `releases` tool is a release tracker built from these: the agent adds what the user
+follows (looking up the date and cover art with its own web tools), changes and removes it, and the
+plugin keeps the list in `$HERMES_HOME/hermes-android/releases.json` and draws the "Releases"
+dashboard from it (covers counting down, what's just out, a calendar, and a "Track a release" form).
+The agent never writes that dashboard itself; `show_artifact` refuses its id. Ask Hermes to "track
+the release of …" once, pin the card, and a scheduled job ("each Monday, check the dates of my
+tracked releases") keeps it current. The tool checks the input, names the artifact and keeps its newest
 version in `$HERMES_HOME/hermes-android/artifacts` (at most 200, oldest dropped first); it sends
 nothing anywhere. The app reads that copy with `plugin.hermes-android.artifact`, so a pinned or open
 artifact shows a revision made in any thread, a scheduled job's included, without a model call.

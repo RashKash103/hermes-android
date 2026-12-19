@@ -170,7 +170,7 @@ data class Dashboard(val title: String?, val subtitle: String?, val sections: Li
         append("- ").append(f.label).append(": ").append(v.replace("\n", "\n  ")).append('\n')
       }
       append("Please do what this asks")
-      if (artifactId != null) append(", then show the dashboard again with show_artifact id \"").append(artifactId).append("\" so it's current")
+      if (artifactId != null) append(", then update the dashboard (artifact id \"").append(artifactId).append("\") so it's current")
       append('.')
     }
 
