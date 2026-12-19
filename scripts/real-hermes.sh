@@ -81,7 +81,7 @@ EOF
   docker run -d --name "$NAME-bridge" "${LOCKDOWN[@]}" \
     --network "container:$NAME" --memory 256m --pids-limit 128 \
     "${env_file[@]}" \
-    -e HERMES_HOME=/opt/data -e HERMES_BRIDGE_DB=/state/bridge.db -e HERMES_BRIDGE_LISTEN=0.0.0.0:8080 \
+    -e HERMES_HOME=/opt/data -e HERMES_BRIDGE_DB=/state/bridge.db -e HERMES_BRIDGE_LISTEN=0.0.0.0:8080 -e HERMES_BRIDGE_AUTH=none \
     -v "$DATA:/opt/data" -v "$STATE:/state" \
     "$BRIDGE_IMAGE" serve >/dev/null
   echo "Bridge on http://127.0.0.1:$PORT (emulator: http://10.0.2.2:$PORT)"

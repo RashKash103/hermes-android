@@ -45,3 +45,13 @@ func TestCLI(t *testing.T) {
 		t.Fatal("pair without public URL succeeded")
 	}
 }
+
+// A bridge exposed with its sign-in forgotten doesn't start open (security audit, finding 10).
+func TestServeNeedsAnExplicitSignIn(t *testing.T) {
+	env := map[string]string{"HERMES_BRIDGE_DB": filepath.Join(t.TempDir(), "bridge.db"), "HERMES_BRIDGE_LISTEN": "127.0.0.1:0"}
+	var out bytes.Buffer
+	err := run([]string{"serve"}, &out, func(k string) string { return env[k] })
+	if err == nil || !strings.Contains(err.Error(), "HERMES_BRIDGE_AUTH") {
+		t.Fatalf("got %v", err)
+	}
+}

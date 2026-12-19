@@ -91,7 +91,7 @@ func (s *Server) newPairingCode(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "no_public_url", "this bridge has no public URL to put in an invite")
 		return
 	}
-	if !s.PairLimiter.Allow() {
+	if !s.PairLimiter.Allow(limitKey(r)) {
 		writeError(w, http.StatusTooManyRequests, "rate_limited", "too many pairing attempts; wait a minute")
 		return
 	}

@@ -90,6 +90,8 @@ func (t *Token) Check(r *http.Request) (string, error) {
 	return "token", nil
 }
 
+var bcryptSlots = make(chan struct{}, 2)
+
 // Basic accepts one username and bcrypt password hash, as one htpasswd line ("user:$2y$...").
 type Basic struct {
 	user string
@@ -115,8 +117,11 @@ func (b *Basic) Check(r *http.Request) (string, error) {
 	if !ok {
 		return "", ErrMissing
 	}
-	// Always run bcrypt, so a wrong username takes as long as a wrong password.
+	// Always run bcrypt, so a wrong username takes as long as a wrong password; at most two at
+	// once, so a flood of guesses can't take every CPU of a small container.
+	bcryptSlots <- struct{}{}
 	passErr := bcrypt.CompareHashAndPassword(b.hash, []byte(pass))
+	<-bcryptSlots
 	if subtle.ConstantTimeCompare([]byte(user), []byte(b.user)) != 1 || passErr != nil {
 		return "", ErrInvalid
 	}

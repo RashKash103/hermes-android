@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -57,8 +58,17 @@ type Server struct {
 	Gateway     GatewayStatus
 	Foreground  *Foreground
 	Log         *slog.Logger
-	// PairLimiter throttles pairing attempts. Default: 5 per minute.
-	PairLimiter *RateLimiter
+	// PairLimiter throttles pairing attempts and invites per user (or per address when the bridge
+	// asks for no sign-in). Default: 5 per minute each, under a ceiling of 30 for everyone.
+	PairLimiter *KeyedLimiter
+
+	// HealthCache is how long /healthz answers from its last check: default 5s, negative none.
+	HealthCache time.Duration
+
+	healthMu   sync.Mutex
+	healthAt   time.Time
+	healthCode int
+	healthBody map[string]string
 	// Main finds the Matrix DM's session. Nil disables GET /v1/main.
 	Main MainResolver
 	// Invite builds the pairing link for a code (config.PairingURI). Nil disables POST
@@ -88,7 +98,7 @@ type MainResolver interface {
 // Handler builds the router.
 func (s *Server) Handler() http.Handler {
 	if s.PairLimiter == nil {
-		s.PairLimiter = NewRateLimiter(5, time.Minute)
+		s.PairLimiter = NewKeyedLimiter(5, 30, time.Minute)
 	}
 	if s.Foreground == nil {
 		s.Foreground = NewForeground()
@@ -129,7 +139,7 @@ func (s *Server) Handler() http.Handler {
 	public := http.NewServeMux()
 	public.HandleFunc("GET /healthz", s.healthz)
 	public.HandleFunc("GET /v1/auth", s.authMethod)
-	public.Handle("/", userauth.Middleware(s.UserAuth, mux))
+	public.Handle("/", userauth.Middleware(s.UserAuth, readDeadline(mux)))
 	return public
 }
 
@@ -155,6 +165,17 @@ func (s *Server) log() *slog.Logger {
 }
 
 func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
+	// Public, so answered from a few seconds' cache: each check opens the control socket.
+	s.healthMu.Lock()
+	defer s.healthMu.Unlock()
+	ttl := s.HealthCache
+	if ttl == 0 {
+		ttl = 5 * time.Second
+	}
+	if time.Since(s.healthAt) < ttl && s.healthBody != nil {
+		writeJSON(w, s.healthCode, s.healthBody)
+		return
+	}
 	status, gw := "ok", "connected"
 	if err := s.Store.Ping(r.Context()); err != nil {
 		status = "degraded"
@@ -170,7 +191,19 @@ func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
 	if status != "ok" {
 		code = http.StatusServiceUnavailable
 	}
-	writeJSON(w, code, map[string]string{"status": status, "gateway": gw})
+	s.healthAt, s.healthCode, s.healthBody = time.Now(), code, map[string]string{"status": status, "gateway": gw}
+	writeJSON(w, code, s.healthBody)
+}
+
+// readDeadline gives every request but the WebSocket 30 seconds to send its body, so a slow
+// client can't hold a connection open (the socket lives as long as the app keeps it).
+func readDeadline(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/ws" {
+			_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(30 * time.Second))
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // decodeStrict reads a JSON object, rejecting unknown fields and trailing data.
@@ -187,7 +220,7 @@ func decodeStrict(r io.Reader, v any) error {
 }
 
 func (s *Server) pair(w http.ResponseWriter, r *http.Request) {
-	if !s.PairLimiter.Allow() {
+	if !s.PairLimiter.Allow(limitKey(r)) {
 		writeError(w, http.StatusTooManyRequests, "rate_limited", "too many pairing attempts; wait a minute")
 		return
 	}
@@ -365,6 +398,47 @@ type RateLimiter struct {
 	start  time.Time
 	count  int
 	now    func() time.Time
+}
+
+// KeyedLimiter allows perKey events per window for each key, and total for all of them.
+type KeyedLimiter struct {
+	mu     sync.Mutex
+	perKey int
+	window time.Duration
+	keys   map[string]*RateLimiter
+	all    *RateLimiter
+}
+
+// NewKeyedLimiter allows perKey events per window per key, and total in all.
+func NewKeyedLimiter(perKey, total int, window time.Duration) *KeyedLimiter {
+	return &KeyedLimiter{perKey: perKey, window: window, keys: map[string]*RateLimiter{}, all: NewRateLimiter(total, window)}
+}
+
+// Allow reports whether another event for key fits.
+func (k *KeyedLimiter) Allow(key string) bool {
+	k.mu.Lock()
+	l := k.keys[key]
+	if l == nil {
+		if len(k.keys) > 10000 { // forget idle keys rather than grow without bound
+			k.keys = map[string]*RateLimiter{}
+		}
+		l = NewRateLimiter(k.perKey, k.window)
+		k.keys[key] = l
+	}
+	k.mu.Unlock()
+	return l.Allow() && k.all.Allow()
+}
+
+// limitKey is who a request counts against: the signed-in user, else the client's address.
+func limitKey(r *http.Request) string {
+	if s := userauth.Subject(r.Context()); s != "" {
+		return "user:" + s
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	return "addr:" + host
 }
 
 // NewRateLimiter allows limit events per window.

@@ -59,7 +59,7 @@ cd bridge && go run ./cmd/fake-hermes -dir /tmp/fake-hermes
 
 # Terminal 2: the bridge, reachable from the Android emulator as 10.0.2.2.
 cd bridge && HERMES_HOME=/tmp/fake-hermes HERMES_BRIDGE_DB=/tmp/bridge.db \
-  HERMES_BRIDGE_LISTEN=127.0.0.1:18080 HERMES_BRIDGE_PUBLIC_URL=http://10.0.2.2:18080 \
+  HERMES_BRIDGE_LISTEN=127.0.0.1:18080 HERMES_BRIDGE_PUBLIC_URL=http://10.0.2.2:18080 HERMES_BRIDGE_AUTH=none \
   go run ./cmd/hermes-android-bridge serve
 
 # Terminal 3: a pairing code, then install the app.

@@ -185,16 +185,23 @@ func (s *Store) NewInvite(ctx context.Context, ttl time.Duration, subject string
 }
 
 func (s *Store) newCode(ctx context.Context, ttl time.Duration, subject *string) (string, error) {
-	buf := make([]byte, 10)
-	if _, err := rand.Read(buf); err != nil {
-		return "", err
-	}
 	var b strings.Builder
-	for i, c := range buf {
-		if i == 5 {
+	// Rejection sampling: only bytes below the largest multiple of the alphabet's size, so every
+	// character is equally likely.
+	limit := byte(256 / len(pairingAlphabet) * len(pairingAlphabet))
+	one := make([]byte, 1)
+	for n := 0; n < 10; {
+		if _, err := rand.Read(one); err != nil {
+			return "", err
+		}
+		if one[0] >= limit {
+			continue
+		}
+		if n == 5 {
 			b.WriteByte('-')
 		}
-		b.WriteByte(pairingAlphabet[int(c)%len(pairingAlphabet)])
+		b.WriteByte(pairingAlphabet[int(one[0])%len(pairingAlphabet)])
+		n++
 	}
 	code := b.String()
 	now := s.now()

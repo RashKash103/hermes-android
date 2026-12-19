@@ -131,6 +131,10 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	log := newLogger(cfg)
 	slog.SetDefault(log)
 	log.Info("starting", "version", version, "listen", cfg.Listen, "control_socket", cfg.ControlSocket)
+	// No default sign-in: a bridge exposed with HERMES_BRIDGE_AUTH forgotten must not start open.
+	if cfg.Auth == "" {
+		return errors.New("set HERMES_BRIDGE_AUTH: none (reachable only over a VPN), oidc, token or basic")
+	}
 
 	s, err := store.Open(ctx, cfg.DBPath)
 	if err != nil {
@@ -236,6 +240,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 		Handler:           server.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    64 << 10,
 	}
 	errc := make(chan error, 1)
 	go func() { errc <- httpServer.ListenAndServe() }()

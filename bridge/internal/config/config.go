@@ -78,7 +78,7 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 		FCMServiceAccountFile: get("FCM_SERVICE_ACCOUNT_FILE", ""),
 		LogFormat:             get("HERMES_BRIDGE_LOG_FORMAT", "json"),
 		MainKey:               get("HERMES_BRIDGE_MAIN_KEY", ""),
-		Auth:                  get("HERMES_BRIDGE_AUTH", userauth.TypeNone),
+		Auth:                  get("HERMES_BRIDGE_AUTH", ""),
 		OIDCIssuer:            get("HERMES_BRIDGE_OIDC_ISSUER", ""),
 		OIDCClientID:          get("HERMES_BRIDGE_OIDC_CLIENT_ID", ""),
 		OIDCBearer:            get("HERMES_BRIDGE_OIDC_BEARER", ""),
@@ -108,7 +108,7 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 		}
 	}
 	switch c.Auth {
-	case userauth.TypeNone:
+	case "", userauth.TypeNone: // "" only for the CLI's other commands: serve requires a value
 	case userauth.TypeOIDC:
 		if c.OIDCIssuer == "" || c.OIDCClientID == "" {
 			return nil, errors.New("HERMES_BRIDGE_AUTH=oidc needs HERMES_BRIDGE_OIDC_ISSUER and HERMES_BRIDGE_OIDC_CLIENT_ID")

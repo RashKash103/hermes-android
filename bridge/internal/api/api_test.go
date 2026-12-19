@@ -255,7 +255,7 @@ func (c *rpc) waitEvent(ctx context.Context, typ string) map[string]any {
 
 func TestPairValidation(t *testing.T) {
 	e := newEnv(t)
-	e.api.PairLimiter = api.NewRateLimiter(100, time.Minute)
+	e.api.PairLimiter = api.NewKeyedLimiter(100, 100, time.Minute)
 	_, k1 := newKey(t)
 	_, k2 := newKey(t)
 	code, _ := e.store.NewPairingCode(context.Background(), time.Minute)
@@ -390,6 +390,13 @@ func TestHealthz(t *testing.T) {
 		t.Fatalf("%d %s", resp.StatusCode, b)
 	}
 	_ = e.fake.Close()
+	// Answered from the last check for a few seconds.
+	resp, _ = http.Get(e.server.URL + "/healthz")
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("cached: %d", resp.StatusCode)
+	}
+	e.api.HealthCache = -1
 	resp, _ = http.Get(e.server.URL + "/healthz")
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusServiceUnavailable {
@@ -1053,5 +1060,21 @@ func TestRevokingClosesOpenSockets(t *testing.T) {
 	}
 	if code := closed(ws); code != websocket.StatusPolicyViolation {
 		t.Fatalf("closed with %v", code)
+	}
+}
+
+// One caller using up its pairing attempts leaves others theirs (security audit, finding 10).
+func TestKeyedLimiterSeparatesCallers(t *testing.T) {
+	l := api.NewKeyedLimiter(2, 3, time.Minute)
+	for i, want := range []bool{true, true, false} {
+		if got := l.Allow("a"); got != want {
+			t.Fatalf("a #%d: %v", i, got)
+		}
+	}
+	if !l.Allow("b") {
+		t.Fatal("b shares a's bucket")
+	}
+	if l.Allow("c") {
+		t.Fatal("no ceiling for everyone")
 	}
 }

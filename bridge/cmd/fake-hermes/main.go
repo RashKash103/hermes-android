@@ -2,7 +2,7 @@
 // development, so the bridge and the app can run without a real Hermes.
 //
 //	go run ./cmd/fake-hermes -dir /tmp/fake-hermes
-//	HERMES_CONTROL_SOCKET=/tmp/fake-hermes/gateway.sock go run ./cmd/hermes-android-bridge serve
+//	HERMES_CONTROL_SOCKET=/tmp/fake-hermes/gateway.sock HERMES_BRIDGE_AUTH=none go run ./cmd/hermes-android-bridge serve
 //
 // See package fakegateway for the prompt keywords that script turns.
 package main

@@ -69,6 +69,14 @@ func (v *Verifier) Authenticate(r *http.Request) (Identity, error) {
 	if err := sr.CheckFreshness(now()); err != nil {
 		return Identity{}, err
 	}
+	// The device first: an unknown one costs no body read (security audit, finding 10).
+	dev, err := v.Store.Device(r.Context(), sr.DeviceID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return Identity{}, ErrBadSignature
+		}
+		return Identity{}, err
+	}
 	var body []byte
 	if r.Body != nil {
 		var err error
@@ -84,13 +92,6 @@ func (v *Verifier) Authenticate(r *http.Request) (Identity, error) {
 			return Identity{}, errBodyTooLarge
 		}
 		r.Body = io.NopCloser(bytes.NewReader(body))
-	}
-	dev, err := v.Store.Device(r.Context(), sr.DeviceID)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return Identity{}, ErrBadSignature
-		}
-		return Identity{}, err
 	}
 	encoded := dev.DeviceKey
 	if sr.Key == KeyApproval {

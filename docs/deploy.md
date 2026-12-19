@@ -34,6 +34,8 @@ Add a container next to `hermes` in the Deployment (pin the image by digest):
       value: /var/lib/android-bridge/bridge.db   # its own volume, below
     - name: HERMES_BRIDGE_PUBLIC_URL
       value: https://hermes-bridge.<your-tailnet>.ts.net   # what the phone dials
+    - name: HERMES_BRIDGE_AUTH
+      value: none   # over a VPN only; see "Reaching the bridge" for oidc, token or basic
     # Only if Hermes talks to more than one Matrix DM: which one is the app's Main thread.
     # - name: HERMES_BRIDGE_MAIN_KEY
     #   value: "agent:main:matrix:dm:!roomid:example.org"
@@ -191,7 +193,8 @@ The bridge can be reached two ways. Either way every request is also signed by t
 Keystore key, so a sign-in alone is not enough.
 
 **Over a VPN only.** Expose port 8080 to the VPN (for example a Tailscale operator Service) and
-leave `HERMES_BRIDGE_AUTH` unset.
+set `HERMES_BRIDGE_AUTH` to `none`. The bridge won't start with it unset, so one exposed with
+its sign-in forgotten doesn't start open.
 
 **Through a reverse proxy, with a sign-in.** The app supports the same methods as the Hermes
 web app, chosen with `HERMES_BRIDGE_AUTH`:
