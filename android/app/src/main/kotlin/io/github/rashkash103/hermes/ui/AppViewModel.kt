@@ -9,6 +9,7 @@ import io.github.rashkash103.hermes.core.rpc.ConnectionState
 import io.github.rashkash103.hermes.core.rpc.GatewayConnection
 import io.github.rashkash103.hermes.core.signing.RequestSigner
 import io.github.rashkash103.hermes.core.bridge.BridgeApi
+import io.github.rashkash103.hermes.push.PushRegistrar
 import io.github.rashkash103.hermes.data.SettingsStore
 import io.github.rashkash103.hermes.data.SettingsSync
 import javax.inject.Inject
@@ -37,6 +38,7 @@ class AppViewModel @Inject constructor(
   private val signIn: SignInManager,
   private val sync: SettingsSync,
   private val bridge: BridgeApi,
+  private val push: PushRegistrar,
 ) : ViewModel() {
   val state: StateFlow<AppState> = combine(settings.credentials, signIn.needsSignIn) { creds, needsSignIn ->
     when {
@@ -56,6 +58,7 @@ class AppViewModel @Inject constructor(
         when (it) {
           is AppState.Paired -> if (visible) {
             connection.start()
+            push.register()
             sync.sync()
           }
           is AppState.SignInRequired -> connection.stop()
@@ -69,6 +72,8 @@ class AppViewModel @Inject constructor(
     visible = true
     if (state.value is AppState.Paired) {
       connection.start()
+      // A new token or endpoint since last time reaches the bridge.
+      push.register()
       // Settings changed on another phone, and any made here offline.
       viewModelScope.launch { sync.sync() }
     }
@@ -82,6 +87,7 @@ class AppViewModel @Inject constructor(
   /** Forgets the bridge and deletes the device keys. */
   fun unpair() {
     connection.stop()
+    push.unregister()
     viewModelScope.launch {
       // Tell the bridge, so the phone leaves the user's device list. Best effort: offline it
       // stays listed, and can be removed from another phone.

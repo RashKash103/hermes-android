@@ -321,6 +321,25 @@ func TestSetPush(t *testing.T) {
 	if dev.PushTransport != "unifiedpush" || dev.PushTarget != "https://ntfy.example/upX?up=1" {
 		t.Fatalf("stored %s %s", dev.PushTransport, dev.PushTarget)
 	}
+	// With the app's WebPush keys, pushes are encrypted for it.
+	uaPub := "BACo22rqnNIAFrY6CUph334K-EuSyR0AGEOVDIzsKfmRmJZzW_TzsaMyLq6RrMLfbXE2QgOKNQRqZERn3VpUARU"
+	for _, bad := range []map[string]string{
+		{"transport": "unifiedpush", "endpoint": "https://ntfy.example/upX", "p256dh": uaPub},
+		{"transport": "unifiedpush", "endpoint": "https://ntfy.example/upX", "p256dh": "BAd", "auth": "QkJCQkJCQkJCQkJCQkJCQg"},
+	} {
+		if resp, body := d.do("PUT", path, bad); resp.StatusCode != 400 {
+			t.Fatalf("%v: %d %s", bad, resp.StatusCode, body)
+		}
+	}
+	if resp, body := d.do("PUT", path, map[string]string{
+		"transport": "unifiedpush", "endpoint": "https://ntfy.example/upX", "p256dh": uaPub, "auth": "QkJCQkJCQkJCQkJCQkJCQg",
+	}); resp.StatusCode != 204 {
+		t.Fatalf("keys: %d %s", resp.StatusCode, body)
+	}
+	dev, _ = e.store.Device(context.Background(), d.id)
+	if target, err := push.ParseUnifiedPushTarget(dev.PushTarget); err != nil || target.Endpoint != "https://ntfy.example/upX" || target.P256DH != uaPub {
+		t.Fatalf("stored %q", dev.PushTarget)
+	}
 	resp, _ := d.do("PUT", path, map[string]string{"transport": "none"})
 	if resp.StatusCode != 204 {
 		t.Fatal(resp.StatusCode)

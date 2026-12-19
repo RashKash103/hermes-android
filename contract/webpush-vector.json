@@ -1,0 +1,8 @@
+{
+  "comment": "A test key, not a secret. Written by bridge/internal/push TestVector -update; decrypted by the app's tests.",
+  "ua_private": "kQncsjwXADMpON0Yfuw_XIt1JQ50XraktWLSPtKhEqU",
+  "ua_public": "BACo22rqnNIAFrY6CUph334K-EuSyR0AGEOVDIzsKfmRmJZzW_TzsaMyLq6RrMLfbXE2QgOKNQRqZERn3VpUARU",
+  "auth_secret": "QkJCQkJCQkJCQkJCQkJCQg",
+  "plaintext": "{\"v\":1,\"kind\":\"approval\",\"id\":\"prompt:p1\",\"request_id\":\"p1\",\"session_id\":\"s1\"}",
+  "body": "DxaJQIPZqSjP_-VD-6OS_wAAEABBBIRXJLsfjj7_HcKaA1Z7WlzFegIUdr5T2u5LliNsSHnliRxt-1oz3_vIxyXoANfHCkSQO7ni_Bk6OQQOP5h8mFj9Q2T5fHnOJl4sj2viJoFaBmoxW-VDI9c2753EOeDz1tc_NmG-oTKzefzO55yTNO-M5FS5rFHDdhtcfpUu9ZOPkCp2rUC681nB1jlyT2_x-XkjW2Pme_OPF-tteV7myg"
+}

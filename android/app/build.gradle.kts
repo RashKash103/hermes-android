@@ -157,6 +157,9 @@ dependencies {
   implementation(libs.zxing.core)
 
   "fcmImplementation"(libs.firebase.messaging)
+  "fossImplementation"(libs.unifiedpush.connector)
+  // The connector's own WebPush decryptor, checked against the bridge in WebPushVectorTest.
+  "testFossImplementation"(libs.tink)
 
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)

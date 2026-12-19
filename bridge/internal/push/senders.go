@@ -44,19 +44,36 @@ func (u *UnifiedPush) CheckEndpoint(endpoint string) error {
 }
 
 // Send implements Sender.
-func (u *UnifiedPush) Send(ctx context.Context, endpoint string, p Payload) error {
-	if err := u.CheckEndpoint(endpoint); err != nil {
+// target is the stored form (UnifiedPushTarget.Encode): with keys, the body is encrypted for the
+// app (RFC 8291) and the distributor's server sees only ciphertext.
+func (u *UnifiedPush) Send(ctx context.Context, target string, p Payload) error {
+	t, err := ParseUnifiedPushTarget(target)
+	if err != nil {
+		return fmt.Errorf("unifiedpush target: %w", err)
+	}
+	if err := u.CheckEndpoint(t.Endpoint); err != nil {
 		return err
 	}
 	body, err := json.Marshal(p)
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	contentType := "application/json"
+	encrypted := t.P256DH != ""
+	if encrypted {
+		if body, err = EncryptWebPush(body, t.WebPushKeys, nil); err != nil {
+			return fmt.Errorf("unifiedpush encrypt: %w", err)
+		}
+		contentType = "application/octet-stream"
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, t.Endpoint, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", contentType)
+	if encrypted {
+		req.Header.Set("Content-Encoding", "aes128gcm")
+	}
 	// RFC 8030 headers, honoured by ntfy and other UnifiedPush servers.
 	req.Header.Set("TTL", "86400")
 	if p.HighPriority() {

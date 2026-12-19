@@ -20,6 +20,9 @@ import io.github.rashkash103.hermes.core.signing.RequestSigner
 import io.github.rashkash103.hermes.data.Approvals
 import io.github.rashkash103.hermes.data.ForegroundReporter
 import io.github.rashkash103.hermes.data.Inbox
+import io.github.rashkash103.hermes.push.Notifier
+import io.github.rashkash103.hermes.push.PushHandler
+import io.github.rashkash103.hermes.push.PushTargets
 import io.github.rashkash103.hermes.data.InboxRemote
 import io.github.rashkash103.hermes.data.ConnectionGateway
 import io.github.rashkash103.hermes.data.FolderRepository
@@ -129,6 +132,20 @@ object AppModule {
   @Singleton
   fun foregroundReporter(bridge: BridgeApi, settings: SettingsStore, @AppScope scope: CoroutineScope) =
     ForegroundReporter(send = { id -> settings.currentCredentials()?.let { bridge.setForeground(it, id) } }, scope = scope)
+
+  @Provides
+  @Singleton
+  fun notifier(@ApplicationContext context: Context) = Notifier(context)
+
+  @Provides
+  @Singleton
+  fun pushHandler(bridge: BridgeApi, settings: SettingsStore, notifier: Notifier) =
+    PushHandler(credentials = { settings.currentCredentials() }, request = bridge::request, board = notifier)
+
+  @Provides
+  @Singleton
+  fun pushTargets(bridge: BridgeApi, settings: SettingsStore) =
+    PushTargets(credentials = { settings.currentCredentials() }, setPush = { c, body -> bridge.setPush(c, body) })
 
   @Provides
   @Singleton

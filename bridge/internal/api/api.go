@@ -14,6 +14,7 @@ import (
 
 	"github.com/RashKash103/hermes-android/bridge/internal/auth"
 	"github.com/RashKash103/hermes-android/bridge/internal/mainthread"
+	"github.com/RashKash103/hermes-android/bridge/internal/push"
 	"github.com/RashKash103/hermes-android/bridge/internal/store"
 	"github.com/RashKash103/hermes-android/bridge/internal/userauth"
 )
@@ -220,6 +221,8 @@ func (s *Server) setPush(w http.ResponseWriter, r *http.Request) {
 		Transport string `json:"transport"`
 		Token     string `json:"token,omitempty"`
 		Endpoint  string `json:"endpoint,omitempty"`
+		P256DH    string `json:"p256dh,omitempty"`
+		Auth      string `json:"auth,omitempty"`
 	}
 	if err := decodeStrict(r.Body, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
@@ -232,7 +235,7 @@ func (s *Server) setPush(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "transport_unavailable", "this bridge has no FCM credentials")
 			return
 		}
-		if req.Token == "" || len(req.Token) > 4096 || req.Endpoint != "" {
+		if req.Token == "" || len(req.Token) > 4096 || req.Endpoint != "" || req.P256DH != "" || req.Auth != "" {
 			writeError(w, http.StatusBadRequest, "invalid_request", "fcm needs token only")
 			return
 		}
@@ -250,9 +253,20 @@ func (s *Server) setPush(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "invalid_endpoint", err.Error())
 			return
 		}
-		target = req.Endpoint
+		keys := push.WebPushKeys{P256DH: req.P256DH, Auth: req.Auth}
+		if (keys.P256DH == "") != (keys.Auth == "") {
+			writeError(w, http.StatusBadRequest, "invalid_request", "p256dh and auth go together")
+			return
+		}
+		if keys.P256DH != "" {
+			if err := keys.Validate(); err != nil {
+				writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
+				return
+			}
+		}
+		target = push.UnifiedPushTarget{Endpoint: req.Endpoint, WebPushKeys: keys}.Encode()
 	case "none":
-		if req.Token != "" || req.Endpoint != "" {
+		if req.Token != "" || req.Endpoint != "" || req.P256DH != "" || req.Auth != "" {
 			writeError(w, http.StatusBadRequest, "invalid_request", "none takes no target")
 			return
 		}

@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.rashkash103.hermes.core.auth.SignInManager
 import io.github.rashkash103.hermes.core.signing.BiometricGate
+import io.github.rashkash103.hermes.push.Notifier
 import io.github.rashkash103.hermes.data.GlobalEvents
 import io.github.rashkash103.hermes.data.SettingsStore
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -43,12 +44,16 @@ class MainActivity : ComponentActivity() {
   /** A `hermesbridge://pair` link the app was opened with. */
   private var pairingLink by mutableStateOf<String?>(null)
 
+  /** A thread a notification asked to open. */
+  private var openSession by mutableStateOf<String?>(null)
+
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
     biometricGate.attach(this)
     if (savedInstanceState == null) {
       pairingLink = pairingLinkOf(intent)
+      openSession = sessionOf(intent)
       deliverSignInRedirect(intent)
     }
     setContent {
@@ -59,7 +64,7 @@ class MainActivity : ComponentActivity() {
       val seed = global.skin?.takeIf { useHermesColors }?.accent(dark)?.let { Color(it.toColorInt()) }
       HermesTheme(darkTheme = dark, seed = seed) {
         CompositionLocalProvider(LocalThinkingStyle provides thinking) {
-          HermesAppContent(appViewModel, pairingLink)
+          HermesAppContent(appViewModel, pairingLink, openSession, onOpened = { openSession = null })
         }
       }
     }
@@ -73,6 +78,7 @@ class MainActivity : ComponentActivity() {
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     pairingLinkOf(intent)?.let { pairingLink = it }
+    sessionOf(intent)?.let { openSession = it }
     deliverSignInRedirect(intent)
   }
 
@@ -90,9 +96,12 @@ class MainActivity : ComponentActivity() {
 
   override fun onStop() {
     super.onStop()
-    // Push takes over while the app is in the background (M3).
+    // Push takes over while the app is in the background.
     if (!isChangingConfigurations) appViewModel.onHidden()
   }
+
+  private fun sessionOf(intent: Intent?): String? =
+    intent?.takeIf { it.action == Notifier.ACTION_OPEN_THREAD }?.getStringExtra(Notifier.EXTRA_SESSION_ID)
 
   private fun pairingLinkOf(intent: Intent?): String? =
     intent?.data?.takeIf { it.scheme == "hermesbridge" }?.toString()

@@ -37,7 +37,7 @@ Add a container next to `hermes` in the Deployment (pin the image by digest):
     # Only if Hermes talks to more than one Matrix DM: which one is the app's Main thread.
     # - name: HERMES_BRIDGE_MAIN_KEY
     #   value: "agent:main:matrix:dm:!roomid:example.org"
-    # Push (M3). Leave unset until then.
+    # Push, for approvals, questions and finished runs (needs the plugin below).
     # - name: FCM_SERVICE_ACCOUNT_FILE
     #   value: /secrets/fcm/service-account.json
     # - name: UNIFIEDPUSH_ALLOWED_HOSTS
@@ -167,8 +167,10 @@ Authentication" off). If it only accepts access tokens, set `HERMES_BRIDGE_OIDC_
 The pairing code carries the sign-in method, so the app signs in before its first request
 even when the proxy answers everything else with a login redirect.
 
-Push (M3) needs egress to `fcm.googleapis.com` and `oauth2.googleapis.com`, or to your
-UnifiedPush server. Keep `API_SERVER_ENABLED=false` on Hermes; the bridge does not use the
+Push needs egress to `fcm.googleapis.com` and `oauth2.googleapis.com`, or to your
+UnifiedPush server. A push carries IDs only, and the app fetches what it shows from the bridge.
+UnifiedPush pushes are also encrypted for the phone (WebPush, RFC 8291), so the push server sees
+only ciphertext. The foss app needs a UnifiedPush distributor, such as ntfy, installed. Keep `API_SERVER_ENABLED=false` on Hermes; the bridge does not use the
 HTTP API server.
 
 ## Pairing a phone

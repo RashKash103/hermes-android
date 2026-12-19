@@ -17,7 +17,13 @@ import io.github.rashkash103.hermes.ui.signin.ReSignInRoute
 
 /** Top level: pairing until a bridge is known, then the threads. */
 @Composable
-fun HermesAppContent(viewModel: AppViewModel, pairingLink: String?) {
+fun HermesAppContent(
+  viewModel: AppViewModel,
+  pairingLink: String?,
+  /** A thread a notification asked to open, once. */
+  openSession: String? = null,
+  onOpened: () -> Unit = {},
+) {
   val state by viewModel.state.collectAsStateWithLifecycle()
   val motion = MaterialTheme.motionScheme
   Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize()) {
@@ -30,7 +36,7 @@ fun HermesAppContent(viewModel: AppViewModel, pairingLink: String?) {
         AppState.Loading::class -> Box(Modifier.fillMaxSize())
         AppState.Unpaired::class -> PairingRoute(initialLink = pairingLink)
         AppState.SignInRequired::class -> ReSignInRoute(onUnpair = viewModel::unpair)
-        else -> PairedNavigation(onUnpair = viewModel::unpair)
+        else -> PairedNavigation(onUnpair = viewModel::unpair, openSession = openSession, onOpened = onOpened)
       }
     }
   }

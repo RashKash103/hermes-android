@@ -1,6 +1,7 @@
 package io.github.rashkash103.hermes.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
@@ -28,8 +29,16 @@ data class ThreadKey(val sessionId: String?, val isMain: Boolean = false, val fo
 
 /** Once paired: the thread list, and the threads opened from it. */
 @Composable
-fun PairedNavigation(onUnpair: () -> Unit) {
+fun PairedNavigation(onUnpair: () -> Unit, openSession: String? = null, onOpened: () -> Unit = {}) {
   val backStack = rememberNavBackStack(ThreadsKey)
+  // From a notification: the thread on top of the list, replacing a thread already open.
+  LaunchedEffect(openSession) {
+    if (openSession == null) return@LaunchedEffect
+    while (backStack.size > 1) backStack.removeLastOrNull()
+    backStack.add(ThreadKey(openSession))
+    onOpened()
+  }
+  NotificationPermission()
   NavDisplay(
     backStack = backStack,
     onBack = { backStack.removeLastOrNull() },

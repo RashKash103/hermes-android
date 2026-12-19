@@ -150,9 +150,15 @@ paths:
                 - type: object
                   additionalProperties: false
                   required: [transport, endpoint]
+                  description: |
+                    With p256dh and auth (the registration's WebPush keys, base64url), the bridge
+                    encrypts each push for the app (RFC 8291, aes128gcm), so the distributor's
+                    server sees only ciphertext. They go together.
                   properties:
                     transport: { const: unifiedpush }
                     endpoint: { type: string, format: uri, maxLength: 2048 }
+                    p256dh: { type: string, description: "Uncompressed P-256 public key, base64url" }
+                    auth: { type: string, description: "16-byte auth secret, base64url" }
                 - type: object
                   additionalProperties: false
                   required: [transport]
