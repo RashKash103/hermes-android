@@ -71,6 +71,8 @@ type Server struct {
 	PairingTTL time.Duration
 	// Threads serves /v1/sessions/{id}/summary, /messages and /interrupt. Nil: 503.
 	Threads ThreadClient
+	// Memory serves /v1/memory/pending: the memory writes Hermes staged for review. Nil: none.
+	Memory MemoryWrites
 }
 
 // MainResolver is mainthread.Resolver.
@@ -108,6 +110,9 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /v1/requests/{id}/answer", authed(http.HandlerFunc(s.answer)))
 	mux.Handle("POST /v1/requests/{id}/value", authed(http.HandlerFunc(s.provide)))
 	mux.Handle("PUT /v1/state", authed(http.HandlerFunc(s.putState)))
+	mux.Handle("GET /v1/memory/pending", authed(http.HandlerFunc(s.memoryPending)))
+	mux.Handle("POST /v1/memory/pending/{id}/approve", authed(http.HandlerFunc(s.memoryApprove)))
+	mux.Handle("POST /v1/memory/pending/{id}/reject", authed(http.HandlerFunc(s.memoryReject)))
 	mux.Handle("GET /v1/sessions/{id}/summary", authed(http.HandlerFunc(s.threadSummary)))
 	mux.Handle("POST /v1/sessions/{id}/messages", authed(http.HandlerFunc(s.threadSend)))
 	mux.Handle("POST /v1/sessions/{id}/interrupt", authed(http.HandlerFunc(s.threadInterrupt)))

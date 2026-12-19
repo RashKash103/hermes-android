@@ -76,6 +76,7 @@ refuses messages that begin with `/`, because a messaging session would run them
 | `/secret` | Sends a `secret` server request for `OPENWEATHER_API_KEY` |
 | `/slow` | Streams a long reply slowly, so Stop can be tried |
 | `/fail` | Ends the turn with an error |
+| `/remember <text>` | Stages a memory write under `<dir>/pending/memory`, as Hermes does with `memory.write_approval` on; the thread list then shows it under "Needs you" |
 | `/delegate` | Runs one subagent of four tool steps before the reply; add `/slow` for five seconds a step, time to open it, steer it or stop it |
 | `/events` | Sends every event a phone can receive (subagents, todos, cards, previews, reactions, notifications...) with contract-shaped payloads, then suggests a reply |
 

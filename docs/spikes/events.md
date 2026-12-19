@@ -973,3 +973,25 @@ AGENTS.md requires.)
 - `session.tools_changed` full payload.
 - That interim commentary appears in `display_messages` as separate assistant rows (inferred, not traced).
 - That `content_refused` is a stored `display_kind` (desktop recognises it; no server producer found).
+
+## Staged memory writes (v1.0.7)
+
+With `memory.write_approval` on, the memory tool doesn't write. It stages the write as
+`$HERMES_HOME/pending/memory/<id>.json` (`approval/write_approval.py` `stage_write`), as
+`{id, subsystem, action, summary, origin, created_at, payload}`. The payload is the tool call:
+`{action: add|replace|patch|remove|batch, target: memory|user, content, old_text, matched_entry, operations}`.
+A replace or remove is pinned to the whole entry it matched (`matched_entry`), and approving
+applies to that entry or fails. Background reviews stage the deletes they may not make
+unattended here too, with `origin: background_review`. Hermes then tells the user to run
+`/memory pending`.
+
+No RPC lists them. `/memory approve|reject <id>` (`hermes_cli/write_approval_commands.py`) runs
+through `command.dispatch` (`tui_gateway/methods_tools.py` `_cmd_memory`). With no session, that
+acts on the launch profile. Replies: `Approved 1 memory write(s).`, plus any overwritten or
+removed entry, or `Failed:` and the reason; `Rejected pending memory write '<id>'.`; or
+`No pending memory write with id '<id>'.`
+
+The bridge reads the files (`internal/memwrites`) and sends the verdict on its own connection:
+`GET /v1/memory/pending`, then `POST .../{id}/approve` (approval key, so biometrics) or
+`.../reject`. Each verdict is audited with the write's text. The app socket keeps only the read
+forms of `/memory`. `/memory approval off` turns the gate off, so it stays refused.

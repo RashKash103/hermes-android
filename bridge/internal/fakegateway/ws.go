@@ -500,6 +500,8 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 		return fakeCatalog(), nil
 	case "slash.exec":
 		return s.slashExec(params)
+	case "command.dispatch":
+		return s.commandDispatch(params)
 	case "model.options":
 		var p struct {
 			SessionID string `json:"session_id"`

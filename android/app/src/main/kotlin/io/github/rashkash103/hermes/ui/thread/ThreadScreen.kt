@@ -722,7 +722,7 @@ private fun AttachButton(enabled: Boolean, onAttach: (List<String>) -> Unit) {
 @Composable
 private fun AttachmentChips(attachments: List<Attachment>, onRemove: (String) -> Unit) {
   Row(
-    Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp).horizontalScroll(rememberScrollState()).testTag("attachments"),
+    Modifier.padding(horizontal = 16.dp).horizontalScroll(rememberScrollState()).testTag("attachments"),
     horizontalArrangement = Arrangement.spacedBy(8.dp),
   ) {
     attachments.forEach { a ->

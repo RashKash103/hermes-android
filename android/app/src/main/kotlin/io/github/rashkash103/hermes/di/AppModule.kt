@@ -184,6 +184,28 @@ object AppModule {
 
   @Provides
   @Singleton
+  fun memoryReview(
+    settings: SettingsStore,
+    signer: RequestSigner,
+    gate: BiometricGate,
+    bridge: BridgeApi,
+    gateway: Gateway,
+    @AppScope scope: CoroutineScope,
+  ) = io.github.rashkash103.hermes.data.MemoryReview(
+    remote = object : io.github.rashkash103.hermes.data.MemoryRemote {
+      override suspend fun memoryPending(creds: BridgeCredentials) = bridge.memoryPending(creds)
+      override suspend fun approveMemory(creds: BridgeCredentials, id: String, sign: (ByteArray) -> ByteArray) = bridge.approveMemory(creds, id, sign)
+      override suspend fun rejectMemory(creds: BridgeCredentials, id: String) = bridge.rejectMemory(creds, id)
+    },
+    credentials = { settings.currentCredentials() },
+    newSignature = { (signer as KeystoreSigner).approvalSignature() },
+    unlock = gate::unlock,
+    gateway = gateway,
+    scope = scope,
+  )
+
+  @Provides
+  @Singleton
   fun fileReader(@ApplicationContext context: Context): io.github.rashkash103.hermes.data.FileReader =
     io.github.rashkash103.hermes.data.AndroidFileReader(context.contentResolver)
 

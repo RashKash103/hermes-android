@@ -94,6 +94,7 @@ fun ThreadListRoute(
   onSettings: () -> Unit = {},
   /** The thread open beside the list, shown as selected. */
   selectedId: String? = null,
+  onOpenMemory: () -> Unit = {},
   viewModel: ThreadListViewModel = hiltViewModel(),
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
@@ -111,6 +112,7 @@ fun ThreadListRoute(
     onUnpair = onUnpair,
     onSettings = onSettings,
     selectedId = selectedId,
+    onOpenMemory = onOpenMemory,
     onDismissSetup = viewModel::dismissSetupError,
     onDismissChallenge = viewModel::dismissChallenge,
     folderActions = FolderActions(
@@ -137,6 +139,7 @@ fun ThreadListScreen(
   onUnpair: () -> Unit,
   onSettings: () -> Unit = {},
   selectedId: String? = null,
+  onOpenMemory: () -> Unit = {},
   onDismissSetup: () -> Unit = {},
   onDismissChallenge: () -> Unit = {},
   folderActions: FolderActions = FolderActions(),
@@ -231,9 +234,15 @@ fun ThreadListScreen(
           }
           val threads = state.visibleThreads
           val waiting = state.inbox.items
-          if (waiting.isNotEmpty() && folder == null && !state.searching) {
+          if ((waiting.isNotEmpty() || state.memoryPending > 0) && folder == null && !state.searching) {
             item(key = "inbox") {
-              InboxSection(waiting, onOpen = { onOpen(it.asThread(), it.sessionId == main?.id) }, Modifier.padding(bottom = 16.dp).animateItem())
+              InboxSection(
+                waiting,
+                onOpen = { onOpen(it.asThread(), it.sessionId == main?.id) },
+                Modifier.padding(bottom = 16.dp).animateItem(),
+                memory = state.memoryPending,
+                onOpenMemory = onOpenMemory,
+              )
             }
           }
           if (main != null && !state.searching) {

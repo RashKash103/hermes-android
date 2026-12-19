@@ -382,6 +382,9 @@ func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen in
 		s.mu.Unlock()
 		reasoning = ""
 	}
+	if _, what, ok := strings.Cut(text, "/remember"); ok {
+		s.rememberTool(sess, strings.TrimSpace(what))
+	}
 	if strings.Contains(text, "/delegate") && !s.delegate(ctx, sess, delay) {
 		cancelled()
 		return

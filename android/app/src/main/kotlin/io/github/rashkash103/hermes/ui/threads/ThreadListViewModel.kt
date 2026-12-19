@@ -48,6 +48,8 @@ data class ThreadListUiState(
   val notice: String? = null,
   /** Prompts waiting for the user in any thread. */
   val inbox: InboxState = InboxState(),
+  /** Memory writes Hermes staged for the user to review. */
+  val memoryPending: Int = 0,
 ) {
   val searching: Boolean get() = query.isNotBlank()
   val folder: Folder? get() = folders.firstOrNull { it.id == folderId }
@@ -70,6 +72,7 @@ class ThreadListViewModel @Inject constructor(
   private val global: GlobalEvents? = null,
   private val folders: FolderRepository? = null,
   private val inbox: Inbox? = null,
+  private val memory: io.github.rashkash103.hermes.data.MemoryReview? = null,
 ) : ViewModel() {
   private val _state = MutableStateFlow(ThreadListUiState())
   val state: StateFlow<ThreadListUiState> = _state.asStateFlow()
@@ -80,6 +83,7 @@ class ThreadListViewModel @Inject constructor(
     viewModelScope.launch { gateway.state.collect { c -> _state.update { it.copy(connection = c) } } }
     global?.let { g -> viewModelScope.launch { g.state.collect { s -> _state.update { it.copy(global = s) } } } }
     inbox?.let { i -> viewModelScope.launch { i.state.collect { s -> _state.update { it.copy(inbox = s) } } } }
+    memory?.let { m -> viewModelScope.launch { m.state.collect { s -> _state.update { it.copy(memoryPending = s.writes.size) } } } }
     // Each new socket: the list may have changed while the app was away.
     viewModelScope.launch { gateway.connectedCount.collect { if (it > 0) load(showRefresh = false) } }
     // Hermes broadcasts sessions.changed and projects.changed when state.db or projects.db moves,
@@ -96,6 +100,7 @@ class ThreadListViewModel @Inject constructor(
   fun refresh() {
     load(showRefresh = true)
     inbox?.let { viewModelScope.launch { it.refresh() } }
+    memory?.let { viewModelScope.launch { it.refresh() } }
   }
 
   fun setQuery(query: String) {

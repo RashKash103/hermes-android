@@ -51,7 +51,13 @@ private fun inboxIcon(kind: String): Int = when {
 /** The prompts waiting for the user, above the threads. Each opens its thread. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun InboxSection(items: List<InboxItem>, onOpen: (InboxItem) -> Unit, modifier: Modifier = Modifier) {
+internal fun InboxSection(
+  items: List<InboxItem>,
+  onOpen: (InboxItem) -> Unit,
+  modifier: Modifier = Modifier,
+  memory: Int = 0,
+  onOpenMemory: () -> Unit = {},
+) {
   Column(modifier.testTag("inbox"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
     Text(
       "Needs you",
@@ -59,9 +65,45 @@ internal fun InboxSection(items: List<InboxItem>, onOpen: (InboxItem) -> Unit, m
       color = MaterialTheme.colorScheme.error,
       modifier = Modifier.padding(start = 4.dp, bottom = 8.dp).semantics { heading() },
     )
-    items.forEachIndexed { index, item -> InboxRow(item, segmentShape(index, items.size), onClick = { onOpen(item) }) }
+    val rows = items.size + if (memory > 0) 1 else 0
+    items.forEachIndexed { index, item -> InboxRow(item, segmentShape(index, rows), onClick = { onOpen(item) }) }
+    if (memory > 0) MemoryRow(memory, segmentShape(rows - 1, rows), onOpenMemory)
   }
 }
+
+/** The memory writes waiting for review: one row, which opens them. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun MemoryRow(count: Int, shape: androidx.compose.ui.graphics.Shape, onClick: () -> Unit) {
+  val colors = MaterialTheme.colorScheme
+  Surface(
+    color = colors.tertiaryContainer,
+    contentColor = colors.onTertiaryContainer,
+    shape = shape,
+    modifier = Modifier
+      .fillMaxWidth()
+      .clickable(role = Role.Button, onClickLabel = "Review", onClick = onClick)
+      .testTag("inbox-memory"),
+  ) {
+    Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+      Box(
+        Modifier.size(40.dp).background(colors.tertiary, MaterialShapes.Cookie6Sided.toShape()),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(painterResource(R.drawable.ic_neurology), contentDescription = null, tint = colors.onTertiary, modifier = Modifier.size(20.dp))
+      }
+      Spacer(Modifier.size(16.dp))
+      Column(Modifier.weight(1f)) {
+        Text(memoryHeadline(count), style = MaterialTheme.typography.titleSmallEmphasized)
+        Text("Review before it goes into Hermes' memory", style = MaterialTheme.typography.labelMedium)
+      }
+      Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, modifier = Modifier.padding(start = 8.dp).size(20.dp))
+    }
+  }
+}
+
+internal fun memoryHeadline(count: Int) =
+  if (count == 1) "Hermes wants to remember something" else "Hermes wants to remember $count things"
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable

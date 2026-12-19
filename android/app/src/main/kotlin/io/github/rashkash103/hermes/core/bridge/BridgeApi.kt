@@ -91,6 +91,36 @@ data class PendingRequest(
 )
 
 /** GET /v1/inbox. [state] is "watching" unless the list may be incomplete. */
+/** One change a staged memory write makes: add, replace, patch or remove. */
+@Serializable
+data class MemoryOp(
+  val action: String,
+  val content: String? = null,
+  @SerialName("old_text") val oldText: String? = null,
+  /** The whole entry a replace, patch or remove applies to, as it was when Hermes staged it. */
+  val entry: String? = null,
+)
+
+/** A memory write Hermes staged for review (GET /v1/memory/pending). */
+@Serializable
+data class MemoryWrite(
+  val id: String,
+  /** "user" (what Hermes knows about the user) or "memory" (its own notes). */
+  val target: String = "memory",
+  val summary: String = "",
+  /** "foreground" (a conversation) or "background_review". */
+  val origin: String = "foreground",
+  /** Unix seconds. */
+  @SerialName("created_at") val createdAt: Double = 0.0,
+  val ops: List<MemoryOp> = emptyList(),
+)
+
+@Serializable
+data class MemoryWrites(val writes: List<MemoryWrite> = emptyList())
+
+@Serializable
+data class MemoryReport(val report: String = "")
+
 @Serializable
 data class InboxList(val requests: List<PendingRequest> = emptyList(), val state: String = "watching")
 
@@ -281,8 +311,17 @@ class BridgeApi(
     promptId: String,
     body: JsonObject,
     sign: (ByteArray) -> ByteArray,
-  ) = withContext(Dispatchers.IO) {
-    val path = "/v1/requests/${java.net.URLEncoder.encode(promptId, "UTF-8")}/respond"
+  ) {
+    approvalPost(creds, "/v1/requests/${enc(promptId)}/respond", body, sign)
+  }
+
+  /** POSTs [body] signed with the approval key ([sign], called once); returns the reply. */
+  private suspend fun approvalPost(
+    creds: BridgeCredentials,
+    path: String,
+    body: JsonObject,
+    sign: (ByteArray) -> ByteArray,
+  ): String = withContext(Dispatchers.IO) {
     val bytes = body.toString().toByteArray()
     val headers = authenticator.approvalHeaders(creds.deviceId, "POST", path, bytes, sign)
     val (code, text) = execute { authorization ->
@@ -294,6 +333,20 @@ class BridgeApi(
         .build()
     }
     if (code !in 200..299) throw parseError(code, text)
+    text
+  }
+
+  /** The memory writes Hermes staged for review, oldest first. */
+  suspend fun memoryPending(creds: BridgeCredentials): List<MemoryWrite> =
+    GatewayJson.decodeFromString<MemoryWrites>(signed(creds, "GET", "/v1/memory/pending", null)).writes
+
+  /** Has Hermes apply a staged memory write, signed with the approval key; returns Hermes' report. */
+  suspend fun approveMemory(creds: BridgeCredentials, id: String, sign: (ByteArray) -> ByteArray): String =
+    GatewayJson.decodeFromString<MemoryReport>(approvalPost(creds, "/v1/memory/pending/${enc(id)}/approve", JsonObject(emptyMap()), sign)).report
+
+  /** Drops a staged memory write. */
+  suspend fun rejectMemory(creds: BridgeCredentials, id: String) {
+    signed(creds, "POST", "/v1/memory/pending/${enc(id)}/reject", JsonObject(emptyMap()))
   }
 
   /**
@@ -305,19 +358,8 @@ class BridgeApi(
     requestId: String,
     body: JsonObject,
     sign: (ByteArray) -> ByteArray,
-  ) = withContext(Dispatchers.IO) {
-    val path = "/v1/requests/${enc(requestId)}/value"
-    val bytes = body.toString().toByteArray()
-    val headers = authenticator.approvalHeaders(creds.deviceId, "POST", path, bytes, sign)
-    val (code, text) = execute { authorization ->
-      Request.Builder()
-        .url(creds.bridgeUrl + path)
-        .post(bytes.toRequestBody(JSON))
-        .apply { headers.forEach { (k, v) -> header(k, v) } }
-        .apply { authorization?.let { header("Authorization", it) } }
-        .build()
-    }
-    if (code !in 200..299) throw parseError(code, text)
+  ) {
+    approvalPost(creds, "/v1/requests/${enc(requestId)}/value", body, sign)
   }
 
   /** Skips a sudo or secret request: an empty value, which grants nothing and needs no biometrics. */

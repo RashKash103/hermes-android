@@ -40,6 +40,10 @@ data object ThreadsKey : NavKey
 @Serializable
 data object SettingsKey : NavKey
 
+/** The memory writes Hermes staged for review. */
+@Serializable
+data object MemoryKey : NavKey
+
 @Serializable
 data object DevicesKey : NavKey
 
@@ -79,9 +83,9 @@ fun PairedNavigation(
   // Never pops the thread list: two back events in a row (a double tap on a top-bar arrow, a
   // gesture racing a tap) would otherwise empty the stack, and NavDisplay throws on that.
   val pop: () -> Unit = { if (backStack.size > 1) backStack.removeLastOrNull() }
-  // A thread opened from the list replaces the open one (and its subagent): side by side, the
+  // A thread (or Memory) opened from the list replaces the open one (and its subagent): side by side, the
   // list is the way between threads, so they don't pile up behind the one shown.
-  val open: (ThreadKey) -> Unit = { key ->
+  val open: (NavKey) -> Unit = { key ->
     while (backStack.size > 1 && backStack.last() !is ThreadsKey) backStack.removeLastOrNull()
     backStack.add(key)
   }
@@ -116,11 +120,15 @@ fun PairedNavigation(
           onNewThread = { folder -> open(ThreadKey(null, folderId = folder)) },
           onUnpair = onUnpair,
           onSettings = { backStack.add(SettingsKey) },
+          onOpenMemory = { open(MemoryKey) },
           selectedId = backStack.filterIsInstance<ThreadKey>().lastOrNull()?.sessionId,
         )
       }
       entry<SettingsKey> {
         SettingsRoute(onBack = pop, onUnpair = onUnpair, onDevices = { backStack.add(DevicesKey) })
+      }
+      entry<MemoryKey>(metadata = ListDetailSceneStrategy.detailPane()) {
+        io.github.rashkash103.hermes.ui.memory.MemoryRoute(onBack = pop)
       }
       entry<DevicesKey> {
         DevicesRoute(onBack = pop)

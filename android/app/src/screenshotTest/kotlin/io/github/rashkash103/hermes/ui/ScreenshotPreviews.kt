@@ -205,8 +205,9 @@ fun SubagentFinished() = Subagent(running = false)
 @Composable
 fun ThreadAttachments() = Thread(
   ThreadUiState(
-    SampleThreads.finished,
+    withModels,
     ConnectionState.Connected,
+    models = ModelPickerState(SampleThreads.models),
     attachments = listOf(
       io.github.rashkash103.hermes.data.Attachment("a1", "boarding-pass.jpg", image = true, state = io.github.rashkash103.hermes.data.Attachment.State.Ready),
       io.github.rashkash103.hermes.data.Attachment("a2", "itinerary.pdf", image = false),
@@ -530,3 +531,50 @@ fun DeviceInviteSheet() = HermesTheme(dynamicColor = false) {
   }
 }
 
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ThreadListMemory() = Threads(
+  ThreadListUiState(
+    sampleMain, sampleThreads, loading = false, connection = ConnectionState.Connected,
+    inbox = InboxState(listOf(InboxItem("p1", "s2", "approval", null, "Clean up the build cache", "rm -rf /var/cache/build/*"))),
+    memoryPending = 2,
+  ),
+)
+
+private val sampleWrites = listOf(
+  io.github.rashkash103.hermes.core.bridge.MemoryWrite(
+    "a1b2c3d4", target = "user", createdAt = ago(3),
+    ops = listOf(io.github.rashkash103.hermes.core.bridge.MemoryOp("add", content = "Prefers window seats, and flies out of Lisbon (LIS).")),
+  ),
+  io.github.rashkash103.hermes.core.bridge.MemoryWrite(
+    "b2c3d4e5", target = "memory", origin = "background_review", createdAt = ago(60 * 5),
+    ops = listOf(
+      io.github.rashkash103.hermes.core.bridge.MemoryOp("replace", content = "The build box's cache lives on /mnt/fast/cache.", oldText = "cache", entry = "The build box's cache lives on /var/cache/build."),
+      io.github.rashkash103.hermes.core.bridge.MemoryOp("remove", oldText = "Sam", entry = "Weekly sync with Sam on Mondays at 10:00."),
+    ),
+  ),
+)
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun MemoryReviewList() = HermesTheme(dynamicColor = false) {
+  io.github.rashkash103.hermes.ui.memory.MemoryScreen(
+    io.github.rashkash103.hermes.ui.memory.MemoryUiState(
+      io.github.rashkash103.hermes.data.MemoryReviewState(sampleWrites, loaded = true, busy = setOf("b2c3d4e5")),
+    ),
+    onBack = {}, onRefresh = {}, onRemember = {}, onDiscard = {}, now = now,
+  )
+}
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun MemoryReviewEmpty() = HermesTheme(dynamicColor = false) {
+  io.github.rashkash103.hermes.ui.memory.MemoryScreen(
+    io.github.rashkash103.hermes.ui.memory.MemoryUiState(io.github.rashkash103.hermes.data.MemoryReviewState(loaded = true)),
+    onBack = {}, onRefresh = {}, onRemember = {}, onDiscard = {}, now = now,
+  )
+}
