@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path"
 	"strings"
 	"time"
 )
@@ -395,6 +396,13 @@ func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen in
 		return
 	}
 	body := "You said: " + strings.TrimSpace(text)
+	if files := s.takeAttached(sess); len(files) > 0 {
+		names := make([]string, len(files))
+		for i, f := range files {
+			names[i] = path.Base(f)
+		}
+		body += fmt.Sprintf(" (with %d attached: %s)", len(files), strings.Join(names, ", "))
+	}
 	if strings.Contains(text, "/slow") {
 		// Long enough to stop part-way through.
 		body += strings.Repeat(" Still writing, one careful word at a time.", 6)

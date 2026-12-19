@@ -7,34 +7,45 @@ import org.junit.Test
 class SharedTextTest {
   private val send = "android.intent.action.SEND"
 
+  private fun draft(subject: String?, text: String?) = SharedText.of(send, subject, text)?.draft
+
   @Test
   fun anEmailLeadsWithItsSubject() {
     assertEquals(
       "Your ticket: Lisbon, 14 March\n\nFlight TP123 departs 09:40.",
-      SharedText.draftOf(send, "text/plain", "Your ticket: Lisbon, 14 March", "Flight TP123 departs 09:40.\n"),
+      draft("Your ticket: Lisbon, 14 March", "Flight TP123 departs 09:40.\n"),
     )
   }
 
   @Test
   fun aSubjectTheBodyRepeatsIsNotDoubled() {
-    assertEquals("Hello there\nmore", SharedText.draftOf(send, "text/plain", "Hello there", "Hello there\nmore"))
+    assertEquals("Hello there\nmore", draft("Hello there", "Hello there\nmore"))
   }
 
   @Test
   fun textAloneOrSubjectAlone() {
-    assertEquals("https://example.com/a", SharedText.draftOf(send, "text/plain", null, " https://example.com/a "))
-    assertEquals("Only a subject", SharedText.draftOf(send, "text/plain", "Only a subject", ""))
+    assertEquals("https://example.com/a", draft(null, " https://example.com/a "))
+    assertEquals("Only a subject", draft("Only a subject", ""))
+  }
+
+  @Test
+  fun filesComeWithOrWithoutText() {
+    val photo = SharedText.of(send, null, null, listOf("content://media/1"))!!
+    assertNull(photo.draft)
+    assertEquals(listOf("content://media/1"), photo.files)
+    val many = SharedText.of("android.intent.action.SEND_MULTIPLE", null, "these", (1..15).map { "content://m/$it" })!!
+    assertEquals("these", many.draft)
+    assertEquals(SharedText.MAX_FILES, many.files.size)
   }
 
   @Test
   fun otherIntentsAndEmptySharesAreIgnored() {
-    assertNull(SharedText.draftOf("android.intent.action.VIEW", "text/plain", null, "x"))
-    assertNull(SharedText.draftOf(send, "image/png", null, "x"))
-    assertNull(SharedText.draftOf(send, "text/plain", " ", null))
+    assertNull(SharedText.of("android.intent.action.VIEW", null, "x"))
+    assertNull(SharedText.of(send, " ", null))
   }
 
   @Test
   fun aHugeShareIsCut() {
-    assertEquals(SharedText.MAX_CHARS, SharedText.draftOf(send, "text/plain", null, "a".repeat(SharedText.MAX_CHARS + 5))!!.length)
+    assertEquals(SharedText.MAX_CHARS, draft(null, "a".repeat(SharedText.MAX_CHARS + 5))!!.length)
   }
 }

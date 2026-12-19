@@ -66,8 +66,12 @@ annotation class PhonePreviews
 annotation class UnfoldedPreviews
 
 @Composable
-private fun Thread(state: ThreadUiState, text: String = "") = HermesTheme(dynamicColor = false) {
-  ThreadScreen(state, onSend = {}, onStop = {}, onAnswer = { _, _, _ -> }, onNewThread = {}, onDismissError = {}, onUnpair = {}, onBack = {}, initialText = text)
+private fun Thread(state: ThreadUiState, text: String = "", attach: Boolean = false) = HermesTheme(dynamicColor = false) {
+  ThreadScreen(
+    state, onSend = {}, onStop = {}, onAnswer = { _, _, _ -> }, onNewThread = {}, onDismissError = {}, onUnpair = {}, onBack = {},
+    initialText = text,
+    events = if (attach) io.github.rashkash103.hermes.ui.thread.ThreadEventActions(onAttach = {}) else io.github.rashkash103.hermes.ui.thread.ThreadEventActions(),
+  )
 }
 
 @Composable
@@ -195,6 +199,23 @@ fun SubagentRunning() = Subagent(running = true)
 @PhonePreviews
 @Composable
 fun SubagentFinished() = Subagent(running = false)
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ThreadAttachments() = Thread(
+  ThreadUiState(
+    SampleThreads.finished,
+    ConnectionState.Connected,
+    attachments = listOf(
+      io.github.rashkash103.hermes.data.Attachment("a1", "boarding-pass.jpg", image = true, state = io.github.rashkash103.hermes.data.Attachment.State.Ready),
+      io.github.rashkash103.hermes.data.Attachment("a2", "itinerary.pdf", image = false),
+      io.github.rashkash103.hermes.data.Attachment("a3", "video.mp4", image = false, state = io.github.rashkash103.hermes.data.Attachment.State.Failed, error = "Files can be at most 20 MB"),
+    ),
+  ),
+  text = "Add the flight to my calendar",
+  attach = true,
+)
 
 @PreviewTest
 @PhonePreviews

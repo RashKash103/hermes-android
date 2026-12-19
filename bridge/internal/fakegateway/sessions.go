@@ -140,6 +140,7 @@ type session struct {
 	admission  string
 	steers     []string
 	children   map[string]*child // delegated children by subagent_id
+	attached   []string          // files queued for the next turn
 	prompts    map[string]*prompt
 	srqs       map[string]*serverRequest
 	subs       map[*conn]string // conn -> subscription id

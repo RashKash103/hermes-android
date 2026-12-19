@@ -252,6 +252,34 @@ class ThreadRepository(
     }
   }
 
+  /** Queues [file] for this thread's next turn; the reply names where Hermes put it. */
+  suspend fun attach(file: PickedFile): JsonObject {
+    val t = _transcript.value ?: error("This thread isn't open yet.")
+    if (file.bytes.size > Attachments.MAX_BYTES) throw FileTooLarge(Attachments.MAX_BYTES)
+    val b64 = java.util.Base64.getEncoder().encodeToString(file.bytes)
+    val method = Attachments.methodFor(file.mime)
+    val params = buildJsonObject {
+      put("session_id", t.sessionId)
+      if (method == "file.attach") {
+        put("data_url", "data:${file.mime};base64,$b64")
+        put("name", file.name)
+      } else {
+        put("content_base64", b64)
+        put("filename", file.name)
+      }
+    }
+    return gateway.call(method, params) as? JsonObject ?: JsonObject(emptyMap())
+  }
+
+  /** Takes a queued image or clip back out. */
+  suspend fun detach(path: String) {
+    val t = _transcript.value ?: return
+    gateway.call("image.detach", buildJsonObject {
+      put("session_id", t.sessionId)
+      put("path", path)
+    })
+  }
+
   /**
    * Adds [text] to the running turn (session.steer). If no agent can take it, Hermes says so with
    * delivered=false, and it goes as the next message instead; any other refusal is shown.

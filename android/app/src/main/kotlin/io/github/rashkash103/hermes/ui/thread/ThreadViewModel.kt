@@ -10,6 +10,12 @@ import io.github.rashkash103.hermes.data.TranscriptItem
 import io.github.rashkash103.hermes.data.Folder
 import io.github.rashkash103.hermes.data.ForegroundReporter
 import io.github.rashkash103.hermes.data.ValueAnswers
+import io.github.rashkash103.hermes.core.rpc.string
+import io.github.rashkash103.hermes.core.rpc.RpcException
+import io.github.rashkash103.hermes.data.FileTooLarge
+import io.github.rashkash103.hermes.data.FileReader
+import io.github.rashkash103.hermes.data.Attachments
+import io.github.rashkash103.hermes.data.Attachment
 import io.github.rashkash103.hermes.data.SlashCommand
 import io.github.rashkash103.hermes.data.SlashCommands
 import io.github.rashkash103.hermes.data.CommandOutcome
@@ -65,6 +71,8 @@ data class ThreadUiState(
   val commands: List<SlashCommand> = SlashCommands.APP,
   /** Text a command asked to put in the composer, once. */
   val prefill: String? = null,
+  /** Files on their way into the next message. */
+  val attachments: List<Attachment> = emptyList(),
 ) {
   val canSend: Boolean get() = transcript != null && connection == ConnectionState.Connected
 
@@ -81,6 +89,7 @@ class ThreadViewModel @Inject constructor(
   private val foreground: ForegroundReporter? = null,
   private val runs: RunBoard? = null,
   private val valueSender: ValueAnswers? = null,
+  private val files: FileReader? = null,
 ) : ViewModel() {
   private val onScreen = MutableStateFlow(false)
   private var reported: String? = null
@@ -97,6 +106,7 @@ class ThreadViewModel @Inject constructor(
   private val notice = MutableStateFlow<String?>(null)
   private val commands = MutableStateFlow(SlashCommands.APP)
   private val prefill = MutableStateFlow<String?>(null)
+  private val attachments = MutableStateFlow<List<Attachment>>(emptyList())
 
   val state: StateFlow<ThreadUiState> =
     combine(
@@ -108,7 +118,9 @@ class ThreadViewModel @Inject constructor(
       folders,
       filed,
     ) { s, main, m, f, done -> s.copy(isMain = main != null && s.transcript?.sessionId == main, models = m, folders = f, filed = done) }
-      .combine(combine(commands, prefill) { c, p -> c to p }) { s, (c, p) -> s.copy(commands = c, prefill = p) }
+      .combine(combine(commands, prefill, attachments) { c, p, a -> Triple(c, p, a) }) { s, (c, p, a) ->
+        s.copy(commands = c, prefill = p, attachments = a)
+      }
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ThreadUiState())
 
   private var started = false
@@ -263,6 +275,19 @@ class ThreadViewModel @Inject constructor(
    * otherwise it is a message.
    */
   fun send(text: String) {
+    val files = attachments.value
+    if (files.any { it.state == Attachment.State.Uploading }) return
+    if (files.any { it.state == Attachment.State.Ready } && repository.transcript.value?.running != true &&
+      SlashCommands.parse(text.trim()) == null
+    ) {
+      val message = Attachments.message(text, files)
+      attachments.value = emptyList()
+      val first = unsent
+      unsent = false
+      repository.submit(message, display = text.trim().ifEmpty { message })
+      if (first && folderId == null && mainSession.value == null && text.isNotBlank()) fileNewThread(text.trim())
+      return
+    }
     if (text.isBlank()) return
     val message = text.trim()
     if (SlashCommands.parse(message) != null) {
@@ -289,6 +314,50 @@ class ThreadViewModel @Inject constructor(
         if (outcome is CommandOutcome.Prefill) prefill.value = outcome.text
       }
     }
+  }
+
+  /** Reads and queues each picked or shared file (content:// URIs) for the next message. */
+  fun attach(uris: List<String>) {
+    val reader = files ?: return
+    for (uri in uris) {
+      val id = "att-" + java.util.UUID.randomUUID()
+      attachments.update { it + Attachment(id, uri.substringAfterLast('/').take(40), image = false) }
+      viewModelScope.launch {
+        fun set(f: (Attachment) -> Attachment) = attachments.update { list -> list.map { if (it.id == id) f(it) else it } }
+        try {
+          val file = reader.read(uri)
+          set { it.copy(name = file.name, image = file.mime.startsWith("image/")) }
+          // A new thread's session may still be on its way.
+          withTimeoutOrNull(OPEN_WAIT_MS) { repository.transcript.filterNotNull().first() }
+          val reply = repository.attach(file)
+          set {
+            it.copy(
+              state = Attachment.State.Ready,
+              path = reply.string("path").takeIf { reply.string("ref_text") == null },
+              ref = reply.string("ref_text"),
+              note = reply.string("text"),
+            )
+          }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+          throw e
+        } catch (e: Exception) {
+          val why = when (e) {
+            is RpcException -> e.describe()
+            is FileTooLarge -> e.message
+            else -> "Couldn't attach it."
+          }
+          set { it.copy(state = Attachment.State.Failed, error = why) }
+        }
+      }
+    }
+  }
+
+  /** Drops an attachment, and takes it out of Hermes' queue if it got there. */
+  fun removeAttachment(id: String) {
+    val gone = attachments.value.firstOrNull { it.id == id } ?: return
+    attachments.update { list -> list.filterNot { it.id == id } }
+    val path = gone.path ?: return
+    viewModelScope.launch { runCatching { repository.detach(path) } }
   }
 
   fun prefillUsed() {
@@ -394,3 +463,6 @@ class ThreadViewModel @Inject constructor(
 
 /** How long a new thread's first message may take to get a session before filing gives up. */
 private const val FILE_WAIT_MS = 30_000L
+
+/** How long an attachment waits for a new thread to open before trying anyway. */
+private const val OPEN_WAIT_MS = 15_000L

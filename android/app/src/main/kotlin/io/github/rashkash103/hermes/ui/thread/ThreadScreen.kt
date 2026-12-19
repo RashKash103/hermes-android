@@ -1,5 +1,12 @@
 package io.github.rashkash103.hermes.ui.thread
 
+import io.github.rashkash103.hermes.data.Attachment
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material3.InputChipDefaults
+import androidx.compose.material3.InputChip
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.runtime.snapshotFlow
 import io.github.rashkash103.hermes.ui.theme.CodeStyle
 import androidx.compose.foundation.clickable
@@ -92,10 +99,20 @@ fun ThreadRoute(
   onUnpair: () -> Unit,
   folderId: String? = null,
   initialText: String = "",
+  /** Files shared from another app, attached once the thread is open. */
+  sharedFiles: List<String> = emptyList(),
   onOpenSubagent: (sessionId: String, Subagent) -> Unit = { _, _ -> },
   viewModel: ThreadViewModel = hiltViewModel(),
 ) {
   LaunchedEffect(Unit) { viewModel.start(sessionId, isMain, folderId) }
+  // Saved so a rotation or fold doesn't attach them twice.
+  var sharedTaken by rememberSaveable { mutableStateOf(false) }
+  LaunchedEffect(Unit) {
+    if (!sharedTaken && sharedFiles.isNotEmpty()) {
+      sharedTaken = true
+      viewModel.attach(sharedFiles)
+    }
+  }
   LifecycleResumeEffect(Unit) {
     viewModel.setOnScreen(true)
     onPauseOrDispose { viewModel.setOnScreen(false) }
@@ -127,6 +144,8 @@ fun ThreadRoute(
       onValue = viewModel::answerValue,
       onPrefillUsed = viewModel::prefillUsed,
       onOpenSubagent = onOpenSubagent,
+      onAttach = viewModel::attach,
+      onRemoveAttachment = viewModel::removeAttachment,
     ),
     folders = ThreadFolderActions(viewModel::loadFolders, viewModel::moveToFolder, viewModel::createFolderAndMove, viewModel::undoFiling, viewModel::filedShown),
   )
@@ -143,6 +162,9 @@ data class ThreadFolderActions(
 
 /** What the cards and status strip can ask for. */
 data class ThreadEventActions(
+  /** Attach files (content:// URIs) to the next message. */
+  val onAttach: ((List<String>) -> Unit)? = null,
+  val onRemoveAttachment: (String) -> Unit = {},
   /** Open a subagent of this thread: session id, then the subagent. */
   val onOpenSubagent: (sessionId: String, Subagent) -> Unit = { _, _ -> },
   val onConnection: (opId: String, skip: List<String>, finish: Boolean) -> Unit = { _, _, _ -> },
@@ -284,6 +306,9 @@ fun ThreadScreen(
         prefill = state.prefill,
         onPrefillUsed = events.onPrefillUsed,
         initialText = initialText,
+        attachments = state.attachments,
+        onAttach = events.onAttach,
+        onRemoveAttachment = events.onRemoveAttachment,
         suggestion = transcript?.liveSuggestion?.text,
         status = transcript?.takeIf(::hasStatus)?.let { t -> { ThreadStatusStrip(t, onProcesses = { processesOpen = true }) } },
         accessory = if ((state.canPickModel && route != null) || transcript?.usage?.contextPercent != null) {
@@ -491,8 +516,14 @@ fun Composer(
   prefill: String? = null,
   onPrefillUsed: () -> Unit = {},
   initialText: String = "",
+  attachments: List<Attachment> = emptyList(),
+  /** Pick files for the next message (content:// URIs); null offers no attach button. */
+  onAttach: ((List<String>) -> Unit)? = null,
+  onRemoveAttachment: (String) -> Unit = {},
 ) {
   var text by rememberSaveable { mutableStateOf(initialText) }
+  val uploading = attachments.any { it.state == Attachment.State.Uploading }
+  val withFiles = attachments.any { it.state == Attachment.State.Ready }
   LaunchedEffect(prefill) {
     if (prefill != null) {
       text = prefill
@@ -543,12 +574,14 @@ fun Composer(
           if (suggestion != null && text.isBlank()) SuggestionRow(suggestion, onUse = { text = it })
         }
       }
+      if (attachments.isNotEmpty()) AttachmentChips(attachments, onRemoveAttachment)
       Row(
         Modifier
           .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.Bottom,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
+        if (onAttach != null && !running) AttachButton(enabled, onAttach)
         TextField(
           value = text,
           onValueChange = { text = it },
@@ -575,7 +608,7 @@ fun Composer(
                 text = ""
               }
             },
-            enabled = enabled && (a == ComposerAction.Stop || text.isNotBlank()),
+            enabled = enabled && (a == ComposerAction.Stop || (!uploading && (text.isNotBlank() || (withFiles && a == ComposerAction.Send)))),
             shapes = IconButtonDefaults.shapes(),
             modifier = Modifier.size(56.dp).testTag("composer-" + a.name.lowercase()),
           ) {
@@ -646,5 +679,83 @@ private fun CommandPalette(commands: List<SlashCommand>, onPick: (SlashCommand) 
 private suspend fun LazyListState.scrollToEnd() {
   val count = layoutInfo.totalItemsCount
   if (count > 0) scrollToItem(count - 1, scrollOffset = 100_000)
+}
+
+private const val MAX_PICKED = 10
+
+/** Photos and videos from the system picker, or any file. */
+@Composable
+private fun AttachButton(enabled: Boolean, onAttach: (List<String>) -> Unit) {
+  var menu by remember { mutableStateOf(false) }
+  val media = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_PICKED)) { uris ->
+    if (uris.isNotEmpty()) onAttach(uris.map { it.toString() })
+  }
+  val documents = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+    if (uris.isNotEmpty()) onAttach(uris.take(MAX_PICKED).map { it.toString() })
+  }
+  Box {
+    IconButton(onClick = { menu = true }, enabled = enabled, modifier = Modifier.size(56.dp).testTag("composer-attach")) {
+      Icon(painterResource(R.drawable.ic_attach_file), contentDescription = "Attach")
+    }
+    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+      DropdownMenuItem(
+        text = { Text("Photos and videos") },
+        leadingIcon = { Icon(painterResource(R.drawable.ic_image), null) },
+        onClick = {
+          menu = false
+          media.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+        },
+      )
+      DropdownMenuItem(
+        text = { Text("Files") },
+        leadingIcon = { Icon(painterResource(R.drawable.ic_description), null) },
+        onClick = {
+          menu = false
+          documents.launch(arrayOf("*/*"))
+        },
+      )
+    }
+  }
+}
+
+/** The files going with the next message: each with its state and a way to take it off. */
+@Composable
+private fun AttachmentChips(attachments: List<Attachment>, onRemove: (String) -> Unit) {
+  Row(
+    Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp).horizontalScroll(rememberScrollState()).testTag("attachments"),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    attachments.forEach { a ->
+      val failed = a.state == Attachment.State.Failed
+      InputChip(
+        selected = false,
+        onClick = {},
+        label = {
+          Text(
+            if (failed) "${a.name}: ${a.error ?: "failed"}" else a.name,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            color = if (failed) MaterialTheme.colorScheme.error else Color.Unspecified,
+            modifier = Modifier.widthIn(max = 220.dp),
+          )
+        },
+        avatar = {
+          when {
+            a.state == Attachment.State.Uploading -> LoadingIndicator(Modifier.size(InputChipDefaults.AvatarSize))
+            failed -> Icon(painterResource(R.drawable.ic_error), null, Modifier.size(InputChipDefaults.AvatarSize), tint = MaterialTheme.colorScheme.error)
+            else -> Icon(painterResource(if (a.image) R.drawable.ic_image else R.drawable.ic_description), null, Modifier.size(InputChipDefaults.AvatarSize))
+          }
+        },
+        trailingIcon = {
+          Icon(
+            painterResource(R.drawable.ic_close),
+            contentDescription = "Remove ${a.name}",
+            modifier = Modifier.size(InputChipDefaults.IconSize).clickable(role = Role.Button) { onRemove(a.id) },
+          )
+        },
+        modifier = Modifier.testTag("attachment-${a.id}"),
+      )
+    }
+  }
 }
 

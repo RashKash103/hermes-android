@@ -343,6 +343,40 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 			return s.childTranscript(p.SessionID, p.SubagentID, p.Cursor, p.Limit)
 		}
 		return s.transcript(p.SessionID, p.Limit, p.Order)
+	case "image.attach_bytes", "media.attach_bytes":
+		var p struct {
+			SessionID string `json:"session_id"`
+			Content   string `json:"content_base64"`
+			Data      string `json:"data"`
+			Filename  string `json:"filename"`
+		}
+		if e := decode(params, []string{"session_id", "content_base64", "data", "filename", "ext"}, &p); e != nil {
+			return nil, e
+		}
+		kind := "image"
+		if method == "media.attach_bytes" {
+			kind = "media"
+		}
+		return s.attachBytes(p.SessionID, kind, p.Content+p.Data, p.Filename)
+	case "file.attach":
+		var p struct {
+			SessionID string `json:"session_id"`
+			DataURL   string `json:"data_url"`
+			Name      string `json:"name"`
+		}
+		if e := decode(params, []string{"session_id", "path", "data_url", "name"}, &p); e != nil {
+			return nil, e
+		}
+		return s.attachFile(p.SessionID, p.DataURL, p.Name)
+	case "image.detach":
+		var p struct {
+			SessionID string `json:"session_id"`
+			Path      string `json:"path"`
+		}
+		if e := decode(params, []string{"session_id", "path"}, &p); e != nil {
+			return nil, e
+		}
+		return s.detach(p.SessionID, p.Path)
 	case "subagent.steer", "subagent.interrupt":
 		var p struct {
 			SessionID  string `json:"session_id"`

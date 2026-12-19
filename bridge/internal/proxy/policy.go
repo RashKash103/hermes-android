@@ -55,6 +55,11 @@ var allowed = map[string]check{
 	// session.transcript with subagent_id reads the child's rows.
 	"subagent.steer":     nil,
 	"subagent.interrupt": nil,
+	// Files for the next turn, sent as bytes (attachments.go).
+	"image.attach_bytes": attachRule("image.attach_bytes"),
+	"media.attach_bytes": attachRule("media.attach_bytes"),
+	"file.attach":        attachRule("file.attach"),
+	"image.detach":       attachRule("image.detach"),
 	// Settings the app may change, and reading them.
 	"config.get": nil,
 	"config.set": configSet,

@@ -47,11 +47,13 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Text shared from another app (an email, a page) opens as a new thread's draft. -->
+            <!-- Shared from another app: text (an email, a page) opens as a new thread's draft, and
+                 photos and files as its attachments. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="text/plain" />
+                <data android:mimeType="*/*" />
             </intent-filter>
             <!-- Pairing links from the bridge's QR code, scanned with the system camera. -->
             <intent-filter>

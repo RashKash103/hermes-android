@@ -54,6 +54,16 @@ func TestPolicy(t *testing.T) {
 		{`{"jsonrpc":"2.0","id":7,"method":"session.mutate","params":{"operation":"sidebar","payload":{}}}`, ""},
 		{`{"jsonrpc":"2.0","id":8,"method":"subagent.steer","params":{"session_id":"s1","subagent_id":"sa","text":"yes"}}`, ""},
 		{`{"jsonrpc":"2.0","id":9,"method":"subagent.interrupt","params":{"session_id":"s1","subagent_id":"sa"}}`, ""},
+		// Attachments carry their bytes; naming a file on the gateway's side is refused.
+		{`{"jsonrpc":"2.0","id":40,"method":"image.attach_bytes","params":{"session_id":"s1","content_base64":"iVBO","filename":"a.png"}}`, ""},
+		{`{"jsonrpc":"2.0","id":41,"method":"media.attach_bytes","params":{"session_id":"s1","content_base64":"AAAA","ext":"m4a"}}`, ""},
+		{`{"jsonrpc":"2.0","id":42,"method":"file.attach","params":{"session_id":"s1","data_url":"data:text/plain;base64,aGk=","name":"a.txt"}}`, ""},
+		{`{"jsonrpc":"2.0","id":43,"method":"image.detach","params":{"session_id":"s1","path":"/x/upload_1.png"}}`, ""},
+		{`{"jsonrpc":"2.0","id":44,"method":"file.attach","params":{"session_id":"s1","path":"/etc/passwd"}}`, "invalid_params"},
+		{`{"jsonrpc":"2.0","id":45,"method":"image.attach_bytes","params":{"session_id":"s1","data":"iVBO","path":"/x"}}`, "invalid_params"},
+		{`{"jsonrpc":"2.0","id":46,"method":"image.attach_bytes","params":{"content_base64":"iVBO"}}`, "invalid_params"},
+		{`{"jsonrpc":"2.0","id":47,"method":"image.attach","params":{"session_id":"s1","path":"/etc/hosts"}}`, "method_not_allowed"},
+		{`{"jsonrpc":"2.0","id":48,"method":"pdf.attach","params":{"session_id":"s1","path":"/x.pdf"}}`, "method_not_allowed"},
 		// The app may decline a server request, never answer one: values go through REST, signed.
 		{`{"jsonrpc":"2.0","id":"srq-1","error":{"code":-32601,"message":"no"}}`, ""},
 		{`{"jsonrpc":"2.0","id":"srq-1","result":{"value":"pw"}}`, "dropped"},

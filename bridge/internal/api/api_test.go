@@ -789,3 +789,41 @@ func TestSubagentDrillDownThroughTheProxy(t *testing.T) {
 		t.Fatalf("subagent.list passed: %v", r)
 	}
 }
+
+// Files go to the next turn as bytes; the path forms that read the gateway's own files are refused.
+func TestAttachmentsThroughTheProxy(t *testing.T) {
+	e := newEnv(t)
+	d := e.pair("phone")
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	ws, _, err := d.dialWS(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	c := &rpc{t: t, ws: ws}
+	c.read(ctx)
+	sid := c.call(ctx, "session.create", map[string]any{"source": "gui"})["result"].(map[string]any)["session_id"].(string)
+	img := c.call(ctx, "image.attach_bytes", map[string]any{"session_id": sid, "content_base64": "iVBORw0KGgo=", "filename": "ticket.png"})
+	if r, _ := img["result"].(map[string]any); r["attached"] != true {
+		t.Fatalf("image: %v", img)
+	}
+	file := c.call(ctx, "file.attach", map[string]any{"session_id": sid, "data_url": "data:text/calendar;base64,QkVHSU4=", "name": "trip.ics"})
+	ref, _ := file["result"].(map[string]any)["ref_text"].(string)
+	if ref == "" {
+		t.Fatalf("file: %v", file)
+	}
+	if r := c.call(ctx, "file.attach", map[string]any{"session_id": sid, "path": "/etc/hosts"}); r["error"] == nil {
+		t.Fatalf("file.attach with a path passed: %v", r)
+	}
+	if r := c.call(ctx, "image.attach", map[string]any{"session_id": sid, "path": "/etc/hosts"}); r["error"] == nil {
+		t.Fatalf("image.attach passed: %v", r)
+	}
+	if r := c.call(ctx, "prompt.submit", map[string]any{"session_id": sid, "text": "add this " + ref, "submission_id": "sub_1"}); r["error"] != nil {
+		t.Fatal(r)
+	}
+	done := c.waitEvent(ctx, "message.complete")["payload"].(map[string]any)
+	if text, _ := done["text"].(string); !strings.Contains(text, "with 1 attached: 1_ticket.png") || !strings.Contains(text, "@file:uploads/trip.ics") {
+		t.Fatalf("reply: %v", done["text"])
+	}
+}

@@ -51,6 +51,10 @@ data class ThreadKey(
   val folderId: String? = null,
   /** A new thread's composer starts with this, e.g. text shared from another app. */
   val draft: String? = null,
+  /** Files (content:// URIs) a new thread attaches when it opens. */
+  val files: List<String> = emptyList(),
+  /** Tells apart two shares with the same content, so each opens its own thread. */
+  val shareId: Long? = null,
 ) : NavKey
 
 /** One delegated child of [sessionId]'s thread. */
@@ -68,7 +72,7 @@ fun PairedNavigation(
   onUnpair: () -> Unit,
   openSession: String? = null,
   onOpened: () -> Unit = {},
-  shared: String? = null,
+  shared: io.github.rashkash103.hermes.data.Shared? = null,
   onShared: () -> Unit = {},
 ) {
   val backStack = rememberNavBackStack(ThreadsKey)
@@ -92,7 +96,7 @@ fun PairedNavigation(
   // Shared from another app: a new thread with the text in its composer, not sent until the person does.
   LaunchedEffect(shared) {
     if (shared == null) return@LaunchedEffect
-    open(ThreadKey(null, draft = shared))
+    open(ThreadKey(null, draft = shared.draft, files = shared.files, shareId = System.nanoTime()))
     onShared()
   }
   NotificationPermission()
@@ -127,6 +131,7 @@ fun PairedNavigation(
           isMain = key.isMain,
           folderId = key.folderId,
           initialText = key.draft.orEmpty(),
+          sharedFiles = key.files,
           onBack = pop,
           onUnpair = onUnpair,
           onOpenSubagent = { session, agent -> backStack.add(SubagentKey(session, agent.id, agent.goal)) },

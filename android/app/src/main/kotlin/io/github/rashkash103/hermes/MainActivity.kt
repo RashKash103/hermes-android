@@ -18,6 +18,7 @@ import io.github.rashkash103.hermes.core.signing.BiometricGate
 import io.github.rashkash103.hermes.push.Notifier
 import io.github.rashkash103.hermes.data.GlobalEvents
 import io.github.rashkash103.hermes.data.SettingsStore
+import io.github.rashkash103.hermes.data.Shared
 import io.github.rashkash103.hermes.data.SharedText
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.graphics.Color
@@ -48,8 +49,8 @@ class MainActivity : ComponentActivity() {
   /** A thread a notification asked to open. */
   private var openSession by mutableStateOf<String?>(null)
 
-  /** Text shared from another app, waiting to become a new thread's draft. */
-  private var shared by mutableStateOf<String?>(null)
+  /** Text and files shared from another app, waiting to become a new thread. */
+  private var shared by mutableStateOf<Shared?>(null)
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
@@ -109,8 +110,13 @@ class MainActivity : ComponentActivity() {
   private fun sessionOf(intent: Intent?): String? =
     intent?.takeIf { it.action == Notifier.ACTION_OPEN_THREAD }?.getStringExtra(Notifier.EXTRA_SESSION_ID)
 
-  private fun sharedOf(intent: Intent?): String? = intent?.let {
-    SharedText.draftOf(it.action, it.type, it.getCharSequenceExtra(Intent.EXTRA_SUBJECT), it.getCharSequenceExtra(Intent.EXTRA_TEXT))
+  private fun sharedOf(intent: Intent?): Shared? = intent?.let {
+    val streams = when (it.action) {
+      Intent.ACTION_SEND -> listOfNotNull(it.getParcelableExtra(Intent.EXTRA_STREAM, android.net.Uri::class.java))
+      Intent.ACTION_SEND_MULTIPLE -> it.getParcelableArrayListExtra(Intent.EXTRA_STREAM, android.net.Uri::class.java).orEmpty()
+      else -> emptyList()
+    }
+    SharedText.of(it.action, it.getCharSequenceExtra(Intent.EXTRA_SUBJECT), it.getCharSequenceExtra(Intent.EXTRA_TEXT), streams.map(android.net.Uri::toString))
   }
 
   private fun pairingLinkOf(intent: Intent?): String? =

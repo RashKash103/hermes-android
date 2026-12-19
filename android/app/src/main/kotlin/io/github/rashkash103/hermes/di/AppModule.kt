@@ -184,6 +184,11 @@ object AppModule {
 
   @Provides
   @Singleton
+  fun fileReader(@ApplicationContext context: Context): io.github.rashkash103.hermes.data.FileReader =
+    io.github.rashkash103.hermes.data.AndroidFileReader(context.contentResolver)
+
+  @Provides
+  @Singleton
   fun valueAnswers(settings: SettingsStore, signer: RequestSigner, gate: BiometricGate, bridge: BridgeApi) = ValueAnswers(
     credentials = { settings.currentCredentials() },
     newSignature = { (signer as KeystoreSigner).approvalSignature() },

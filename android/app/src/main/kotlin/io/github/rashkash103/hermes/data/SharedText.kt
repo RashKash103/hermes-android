@@ -1,16 +1,27 @@
 package io.github.rashkash103.hermes.data
 
-/** Text another app shared to Hermes, as the draft of a new thread. */
+/** What another app shared: text as a new thread's draft, files (content:// URIs), or both. */
+data class Shared(val draft: String?, val files: List<String>) {
+  val isEmpty: Boolean get() = draft == null && files.isEmpty()
+}
+
 object SharedText {
   /** Long enough for an email thread; past it the draft is cut. */
   const val MAX_CHARS = 100_000
 
+  /** Files past this many are left out, like the photo picker's limit. */
+  const val MAX_FILES = 10
+
+  private const val SEND = "android.intent.action.SEND"
+  private const val SEND_MULTIPLE = "android.intent.action.SEND_MULTIPLE"
+
   /**
-   * The draft for an ACTION_SEND of plain text, or null for anything else. An email's subject leads
-   * when the body doesn't already start with it.
+   * A share (ACTION_SEND or ACTION_SEND_MULTIPLE), or null for any other intent or an empty one.
+   * The text becomes the draft, an email's subject first when the body doesn't already start with
+   * it; [streams] (EXTRA_STREAM) become files.
    */
-  fun draftOf(action: String?, type: String?, subject: CharSequence?, text: CharSequence?): String? {
-    if (action != "android.intent.action.SEND" || type?.startsWith("text/") != true) return null
+  fun of(action: String?, subject: CharSequence?, text: CharSequence?, streams: List<String> = emptyList()): Shared? {
+    if (action != SEND && action != SEND_MULTIPLE) return null
     val body = text?.toString()?.trim().orEmpty()
     val title = subject?.toString()?.trim().orEmpty()
     val draft = when {
@@ -19,6 +30,6 @@ object SharedText {
       body.startsWith(title) -> body
       else -> "$title\n\n$body"
     }
-    return draft.takeIf { it.isNotEmpty() }?.take(MAX_CHARS)
+    return Shared(draft.takeIf { it.isNotEmpty() }?.take(MAX_CHARS), streams.take(MAX_FILES)).takeIf { !it.isEmpty }
   }
 }

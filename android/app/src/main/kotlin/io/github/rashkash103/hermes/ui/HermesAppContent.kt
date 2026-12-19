@@ -23,8 +23,8 @@ fun HermesAppContent(
   /** A thread a notification asked to open, once. */
   openSession: String? = null,
   onOpened: () -> Unit = {},
-  /** Text shared from another app, once: a new thread's draft. */
-  shared: String? = null,
+  /** Text and files shared from another app, once: a new thread. */
+  shared: io.github.rashkash103.hermes.data.Shared? = null,
   onShared: () -> Unit = {},
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
