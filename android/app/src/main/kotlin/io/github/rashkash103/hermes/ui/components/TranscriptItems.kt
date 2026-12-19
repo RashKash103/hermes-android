@@ -121,6 +121,7 @@ fun TranscriptRow(
     )
     is TranscriptItem.Thinking -> ThinkingBlock(item, modifier)
     is TranscriptItem.Tool -> ToolArtifacts.of(item, actions.artifactVersions[item.key] ?: 1)
+      ?.takeIf { item.key !in actions.supersededArtifacts }
       ?.let { ArtifactCard(it, modifier) }
       ?: ToolCard(item, modifier, onReviewMemory = actions.onReviewMemory)
     is TranscriptItem.Question -> QuestionCard(item, actions.onAnswer, modifier)

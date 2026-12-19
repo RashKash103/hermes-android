@@ -439,6 +439,7 @@ fun ThreadScreen(
           onBranch = events.onBranch.takeIf { !transcript.running && state.canSend },
           turnEnds = io.github.rashkash103.hermes.ui.components.turnEnds(transcript.items, transcript.running),
           artifactVersions = io.github.rashkash103.hermes.ui.artifacts.ToolArtifacts.versions(transcript.items),
+          supersededArtifacts = io.github.rashkash103.hermes.ui.artifacts.ToolArtifacts.superseded(transcript.items),
         )
         val shown = if (state.outbox.isEmpty()) {
           transcript

@@ -82,6 +82,8 @@ class ToolArtifactsTest {
     // Each call is the next version of the same artifact.
     val items = listOf(releases("r1", ok), releases("r2", ok))
     assertEquals(mapOf("r1" to 1, "r2" to 2), tools.versions(items))
+    // Both show the same live dashboard: only the newest is a card.
+    assertEquals(setOf("r1"), tools.superseded(items))
     // Pins skip its empty copy in the thread: the plugin's is the one to keep.
     assertEquals(emptyMap<String, Any>(), PinRepository.latest(items))
   }

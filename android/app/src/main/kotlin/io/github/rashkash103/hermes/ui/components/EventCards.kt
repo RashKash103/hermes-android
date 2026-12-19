@@ -84,6 +84,8 @@ data class TranscriptActions(
   val onRegenerate: ((String) -> Unit)? = null,
   /** A new thread with the history through this reply; null while that can't be done. */
   val onBranch: ((TranscriptItem.Assistant) -> Unit)? = null,
+  /** Live tool calls a later one made old (ToolArtifacts.superseded): tool rows, not cards. */
+  val supersededArtifacts: Set<String> = emptySet(),
   /** Which version each show_artifact call is, by tool key (ToolArtifacts.versions). */
   val artifactVersions: Map<String, Int> = emptyMap(),
   /** Keys of the replies that end a turn: they get Copy, Regenerate and Branch. */

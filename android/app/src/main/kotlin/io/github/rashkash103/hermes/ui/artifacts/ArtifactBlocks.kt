@@ -175,6 +175,21 @@ object ToolArtifacts {
     return slug.ifEmpty { "artifact" }
   }
 
+  /**
+   * The keys of live tool calls a later call in the thread made old: they all show the same live
+   * artifact, so only the newest shows as its card, the rest as tool rows.
+   */
+  fun superseded(items: List<TranscriptItem>): Set<String> {
+    val newest = HashMap<String, String>()
+    val out = HashSet<String>()
+    for (item in items) {
+      if (item !is TranscriptItem.Tool || item.name !in LIVE_TOOLS) continue
+      val id = of(item)?.id ?: continue
+      newest.put(id, item.key)?.let { out += it }
+    }
+    return out
+  }
+
   /** Each artifact call's version in the thread, by tool key: the nth call with an id is version n. */
   fun versions(items: List<TranscriptItem>): Map<String, Int> {
     val seen = HashMap<String, Int>()
