@@ -43,6 +43,11 @@ func TestApprovalAnsweredWithTheApprovalKey(t *testing.T) {
 			t.Fatalf("%v: %d %s", bad, resp.StatusCode, b)
 		}
 	}
+	// The phone must have shown what Hermes asks (security audit, finding 8).
+	other := map[string]any{"session_id": sid, "execution_generation": p["execution_generation"], "choice": "once", "command": "ls"}
+	if resp, b := d.doApproval("POST", path, other); resp.StatusCode != 409 || !strings.Contains(string(b), "command_mismatch") {
+		t.Fatalf("other command: %d %s", resp.StatusCode, b)
+	}
 	if resp, b := d.doApproval("POST", path, body); resp.StatusCode != 204 {
 		t.Fatalf("approve: %d %s", resp.StatusCode, b)
 	}

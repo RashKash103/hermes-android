@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/RashKash103/hermes-android/bridge/internal/approvals"
 	"github.com/RashKash103/hermes-android/bridge/internal/auth"
+	"github.com/RashKash103/hermes-android/bridge/internal/inbox"
 )
 
 // ApprovalResponder is approvals.Responder.
@@ -65,6 +67,28 @@ func (s *Server) respond(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "command is the text the phone showed, at most 8 KiB")
 		return
 	}
+	// The audit log records what Hermes asked, not the phone's copy, and an answer is refused when
+	// the two differ: the person approved what their phone showed them.
+	command, known := req.Command, false
+	if s.Describer != nil {
+		d, derr := s.Describer.Describe(r.Context(), inbox.Prompt{ID: promptID, SessionID: req.SessionID, Kind: "approval"})
+		if derr == nil {
+			var p struct {
+				Command string `json:"command"`
+			}
+			_ = json.Unmarshal(d.Payload, &p)
+			command, known = p.Command, true
+		}
+	}
+	if known && command != req.Command {
+		detail := strings.Join([]string{req.SessionID, "refused:command_mismatch", command}, "\n")
+		_ = s.Store.Audit(r.Context(), id.Device.ID, promptID, "approval."+req.Choice, detail)
+		writeError(w, http.StatusConflict, "command_mismatch", "the command changed since the phone showed it; look again")
+		return
+	}
+	if !known {
+		command = "(as the phone showed it) " + req.Command
+	}
 	err := s.Approvals.Respond(r.Context(), approvals.Answer{
 		SessionID: req.SessionID, Generation: *req.Generation, PromptID: promptID, Choice: req.Choice,
 	})
@@ -79,7 +103,7 @@ func (s *Server) respond(w http.ResponseWriter, r *http.Request) {
 	default:
 		outcome = "failed"
 	}
-	detail := strings.Join([]string{req.SessionID, outcome, req.Command}, "\n")
+	detail := strings.Join([]string{req.SessionID, outcome, command}, "\n")
 	if aerr := s.Store.Audit(r.Context(), id.Device.ID, promptID, "approval."+req.Choice, detail); aerr != nil {
 		s.log().Error("audit approval", "err", aerr)
 	}
