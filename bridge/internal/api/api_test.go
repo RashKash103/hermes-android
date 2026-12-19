@@ -19,6 +19,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/RashKash103/hermes-android/bridge/internal/api"
+	"github.com/RashKash103/hermes-android/bridge/internal/approvals"
 	"github.com/RashKash103/hermes-android/bridge/internal/auth"
 	"github.com/RashKash103/hermes-android/bridge/internal/fakegateway"
 	"github.com/RashKash103/hermes-android/bridge/internal/gateway"
@@ -57,6 +58,7 @@ func newEnv(t *testing.T) *env {
 	t.Cleanup(func() { _ = st.Close() })
 	dialer := &gateway.Dialer{Control: &gateway.Control{SocketPath: fake.SocketPath()}}
 	a := &api.Server{
+		Approvals:   &approvals.Responder{Dialer: dialer},
 		Store:       st,
 		Verifier:    &auth.Verifier{Store: st},
 		WebSocket:   &proxy.Handler{Dialer: dialer},
@@ -128,6 +130,25 @@ func (d *device) do(method, path string, body any) (*http.Response, []byte) {
 		raw, _ = json.Marshal(body)
 	}
 	hdr, _ := auth.Signer{DeviceID: d.id, Private: d.devKey}.Sign(method, path, raw)
+	req, _ := http.NewRequest(method, d.env.server.URL+path, bytes.NewReader(raw))
+	req.Header = hdr
+	if d.bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+d.bearer)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		d.env.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp, b
+}
+
+// doApproval sends a request signed with the approval key, as the app does after a biometric check.
+func (d *device) doApproval(method, path string, body any) (*http.Response, []byte) {
+	d.env.t.Helper()
+	raw, _ := json.Marshal(body)
+	hdr, _ := auth.Signer{DeviceID: d.id, Key: auth.KeyApproval, Private: d.apprKey}.Sign(method, path, raw)
 	req, _ := http.NewRequest(method, d.env.server.URL+path, bytes.NewReader(raw))
 	req.Header = hdr
 	if d.bearer != "" {

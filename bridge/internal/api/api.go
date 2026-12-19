@@ -60,6 +60,8 @@ type Server struct {
 	// Invite builds the pairing link for a code (config.PairingURI). Nil disables POST
 	// /v1/pairing-codes: the bridge has no public URL to put in it.
 	Invite func(code string) string
+	// Approvals answers approvals for POST /v1/requests/{id}/respond. Nil: 503.
+	Approvals ApprovalResponder
 	// PairingTTL is how long a code made by POST /v1/pairing-codes lasts. Default: 10 minutes.
 	PairingTTL time.Duration
 }
@@ -93,6 +95,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("DELETE /v1/devices/{id}", authed(http.HandlerFunc(s.revoke)))
 	mux.Handle("POST /v1/pairing-codes", authed(http.HandlerFunc(s.newPairingCode)))
 	mux.Handle("GET /v1/state", authed(http.HandlerFunc(s.state)))
+	mux.Handle("POST /v1/requests/{id}/respond", authed(http.HandlerFunc(s.respond)))
 	mux.Handle("PUT /v1/state", authed(http.HandlerFunc(s.putState)))
 
 	// Only these two answer without a sign-in.

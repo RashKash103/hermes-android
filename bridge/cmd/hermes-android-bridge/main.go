@@ -31,6 +31,7 @@ import (
 	"rsc.io/qr"
 
 	"github.com/RashKash103/hermes-android/bridge/internal/api"
+	"github.com/RashKash103/hermes-android/bridge/internal/approvals"
 	"github.com/RashKash103/hermes-android/bridge/internal/auth"
 	"github.com/RashKash103/hermes-android/bridge/internal/config"
 	"github.com/RashKash103/hermes-android/bridge/internal/gateway"
@@ -159,8 +160,9 @@ func serve(ctx context.Context, cfg *config.Config) error {
 			_, err := dialer.Control.Identify(ctx)
 			return err
 		},
-		Log:  log,
-		Main: &mainthread.Resolver{HermesHome: cfg.HermesHome, Key: cfg.MainKey},
+		Log:       log,
+		Main:      &mainthread.Resolver{HermesHome: cfg.HermesHome, Key: cfg.MainKey},
+		Approvals: &approvals.Responder{Dialer: dialer},
 	}
 	if up != nil {
 		server.UnifiedPush = up

@@ -219,30 +219,42 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
   /v1/requests/{id}/respond:
     post:
-      summary: Answer a pending request without opening the socket
-      description: "Approval answers must be signed with `Hermes-Key: approval`."
+      summary: Answer an approval, signed with the approval key
+      description: >-
+        `{id}` is the approval's `prompt_id`. Must be signed with `Hermes-Key: approval`, which
+        needs biometrics for each use. The bridge answers on its own gateway
+        connection (it attaches to the session, sends `approval.respond`, and closes); the app
+        socket never can. Every answer is in the audit log with the command the phone showed.
       parameters:
-        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: id, in: path, required: true, schema: { type: string, maxLength: 256 } }
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [result]
+              additionalProperties: false
+              required: [session_id, execution_generation, choice, command]
               properties:
-                result:
-                  description: The JSON-RPC result sent to the gateway verbatim, shaped as the gateway expects for this request's method.
+                session_id: { type: string, maxLength: 256 }
+                execution_generation: { type: integer, description: From the approval.request event }
+                choice: { enum: [once, session, always, deny], description: One of the request's `choices` }
+                command: { type: string, maxLength: 8192, description: The command as the phone showed it, for the audit log }
       responses:
-        "204": { description: Answer relayed to the gateway }
+        "204": { description: Hermes took the answer }
+        "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
-        "403": { $ref: "#/components/responses/Error" }
+        "403":
+          description: Not signed with the approval key (error `approval_key_required`)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "404": { $ref: "#/components/responses/Error" }
         "409":
-          description: Already answered or expired
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
+          description: >-
+            Answered elsewhere, timed out or the turn ended (`already_resolved`), or Hermes refused
+            it, with its reason as the error (`stale_generation`, `invalid_params` for a choice the
+            request doesn't offer, …)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "503": { $ref: "#/components/responses/Error" }
   /v1/sessions/{id}/summary:
     get:
       summary: Title and latest-message preview for building a notification

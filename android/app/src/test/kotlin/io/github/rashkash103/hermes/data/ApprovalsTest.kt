@@ -1,0 +1,92 @@
+package io.github.rashkash103.hermes.data
+
+import java.security.InvalidKeyException
+import io.github.rashkash103.hermes.core.bridge.BridgeCredentials
+import io.github.rashkash103.hermes.core.bridge.BridgeException
+import io.github.rashkash103.hermes.core.rpc.string
+import io.github.rashkash103.hermes.core.signing.Unlock
+import java.security.KeyPairGenerator
+import java.security.Signature
+import java.security.spec.ECGenParameterSpec
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.long
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ApprovalsTest {
+  private val creds = BridgeCredentials("https://bridge.example", "dev_1")
+  private val approval = TranscriptItem.Approval("p1", "prompt-1", 7, "rm -rf build", "recursive delete", listOf("once", "deny"), open = true)
+  private val keys = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+
+  private fun locked() = Signature.getInstance("SHA256withECDSA").apply { initSign(keys.private) }
+
+  private class Sent(val promptId: String, val body: JsonObject, val signature: ByteArray)
+
+  private fun approvals(
+    unlock: Unlock? = null,
+    newSignature: () -> Signature = ::locked,
+    fail: Exception? = null,
+    sent: MutableList<Sent> = mutableListOf(),
+    titles: MutableList<String> = mutableListOf(),
+  ) = Approvals(
+    credentials = { creds },
+    newSignature = newSignature,
+    unlock = { title, _, sig ->
+      titles += title
+      unlock ?: Unlock.Unlocked(sig)
+    },
+    send = { _, id, body, sign ->
+      fail?.let { throw it }
+      sent += Sent(id, body, sign("signed bytes".toByteArray()))
+    },
+  )
+
+  @Test
+  fun anAnswerIsSignedWithTheUnlockedKeyAndCarriesTheCommand() = runTest {
+    val sent = mutableListOf<Sent>()
+    val titles = mutableListOf<String>()
+    assertEquals(ApprovalOutcome.Sent, approvals(sent = sent, titles = titles).answer("s1", approval, "once"))
+    val s = sent.single()
+    assertEquals("prompt-1", s.promptId)
+    assertEquals("s1", s.body.string("session_id"))
+    assertEquals(7L, s.body["execution_generation"]!!.jsonPrimitive.long)
+    assertEquals("once", s.body.string("choice"))
+    assertEquals("rm -rf build", s.body.string("command"))
+    assertEquals(listOf("Allow this command once?"), titles)
+    val verify = Signature.getInstance("SHA256withECDSA").apply { initVerify(keys.public) }
+    verify.update("signed bytes".toByteArray())
+    assertTrue(verify.verify(s.signature))
+  }
+
+  @Test
+  fun backingOutOfTheFingerprintSendsNothing() = runTest {
+    val sent = mutableListOf<Sent>()
+    assertEquals(ApprovalOutcome.Cancelled, approvals(unlock = Unlock.Cancelled, sent = sent).answer("s1", approval, "once"))
+    assertTrue(sent.isEmpty())
+    assertEquals(ApprovalOutcome.Failed("Too many attempts"), approvals(unlock = Unlock.Failed("Too many attempts"), sent = sent).answer("s1", approval, "deny"))
+    assertTrue(sent.isEmpty())
+  }
+
+  @Test
+  fun aNewFingerprintInvalidatesTheKey() = runTest {
+    val out = approvals(newSignature = { throw InvalidKeyException("invalidated") }).answer("s1", approval, "once")
+    assertTrue((out as ApprovalOutcome.Failed).message.contains("pair again"))
+  }
+
+  @Test
+  fun bridgeAnswersMapToOutcomes() = runTest {
+    assertEquals(
+      ApprovalOutcome.AlreadySettled,
+      approvals(fail = BridgeException(409, "already_resolved", "x")).answer("s1", approval, "once"),
+    )
+    assertEquals(
+      ApprovalOutcome.Failed("Hermes did not take the answer"),
+      approvals(fail = BridgeException(409, "stale_generation", "Hermes did not take the answer")).answer("s1", approval, "once"),
+    )
+    val offline = approvals(fail = java.io.IOException("offline")).answer("s1", approval, "once") as ApprovalOutcome.Failed
+    assertTrue(offline.message.contains("Nothing was approved"))
+  }
+}

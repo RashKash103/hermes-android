@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mikepenz.markdown.m3.Markdown
 import com.mikepenz.markdown.model.rememberMarkdownState
+import io.github.rashkash103.hermes.ui.thread.ApprovalAnswer
 import io.github.rashkash103.hermes.R
 import io.github.rashkash103.hermes.data.ConnectionTarget
 import io.github.rashkash103.hermes.data.ModelSuggestion
@@ -67,6 +68,10 @@ data class TranscriptActions(
   val onSwitchModel: (model: String, provider: String?) -> Unit = { _, _ -> },
   /** Plugin session events, "plugin_id.event" -> newest payload, for live plugin cards. */
   val pluginState: Map<String, JsonObject> = emptyMap(),
+  /** Answer an approval with one of its choices; the screen asks for biometrics first. */
+  val onApprove: (TranscriptItem.Approval, String) -> Unit = { _, _ -> },
+  /** Answers given here, by prompt id. */
+  val approvals: Map<String, ApprovalAnswer> = emptyMap(),
 )
 
 /** A small label row: icon and text, used as the header of every card here. */

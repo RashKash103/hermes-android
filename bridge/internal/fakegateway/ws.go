@@ -385,7 +385,7 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 		if method == "clarify.respond" {
 			answer = p.Answer
 		}
-		return s.respondPrompt(p.SessionID, p.PromptID, p.ExecutionGeneration, strings.TrimSuffix(method, ".respond"), answer)
+		return s.respondPrompt(c, p.SessionID, p.PromptID, p.ExecutionGeneration, strings.TrimSuffix(method, ".respond"), answer)
 	case "config.set":
 		// Only the per-session reasoning switch (gateway/session_busy_controls.py:111-129).
 		var p struct {

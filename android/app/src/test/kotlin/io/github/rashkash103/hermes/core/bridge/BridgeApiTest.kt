@@ -12,6 +12,7 @@ import io.github.rashkash103.hermes.core.signing.SoftwareSigner
 import java.security.KeyFactory
 import java.security.spec.X509EncodedKeySpec
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import mockwebserver3.MockResponse
@@ -233,4 +234,30 @@ class BridgeApiTest {
     assertNull(list.single().lastSeenAt)
     assertEquals("ABCDE-FGHIJ", api.invite(creds).code)
   }
+
+  @Test
+  fun approvalAnswersAreSignedOnceWithTheApprovalKey() = runTest {
+    signer.ensureKeys()
+    val auth = FakeAuth(listOf("Bearer old", "Bearer new"), renews = true)
+    server.enqueue(MockResponse.Builder().code(401).body("""{"error":"sign_in_rejected"}""").build())
+    server.enqueue(MockResponse.Builder().code(204).build())
+    var signs = 0
+    val body = buildJsonObject { put("choice", "once") }
+    apiWith(auth).respondApproval(BridgeCredentials(base, "dev_abc"), "req/1", body) {
+      signs++
+      signer.sign(KeyKind.Approval, it)
+    }
+    // One fingerprint, one signature: the retry after a renewed sign-in reuses it.
+    assertEquals(1, signs)
+    server.takeRequest()
+    val request = server.takeRequest()
+    assertEquals("/v1/requests/req%2F1/respond", request.url.encodedPath)
+    val h = request.headers
+    assertEquals("approval", h[SigningScheme.HEADER_KEY])
+    val toSign = SigningScheme.stringToSign(
+      "POST", "/v1/requests/req%2F1/respond", h[SigningScheme.HEADER_TIMESTAMP]!!, h[SigningScheme.HEADER_NONCE]!!, request.body!!.toByteArray(),
+    )
+    assertTrue(signer.verify(KeyKind.Approval, toSign.toByteArray(), SigningScheme.decode(h[SigningScheme.HEADER_SIGNATURE]!!)))
+  }
 }
+

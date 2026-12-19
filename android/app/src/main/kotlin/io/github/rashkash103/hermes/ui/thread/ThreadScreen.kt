@@ -109,6 +109,7 @@ fun ThreadRoute(
       onSwitchModel = viewModel::switchTo,
       onDismissNotification = viewModel::dismissNotification,
       onRevealed = viewModel::revealed,
+      onApprove = viewModel::approve,
     ),
     folders = ThreadFolderActions(viewModel::loadFolders, viewModel::moveToFolder, viewModel::createFolderAndMove, viewModel::undoFiling, viewModel::filedShown),
   )
@@ -129,6 +130,7 @@ data class ThreadEventActions(
   val onSwitchModel: (model: String, provider: String?) -> Unit = { _, _ -> },
   val onDismissNotification: (String) -> Unit = {},
   val onRevealed: () -> Unit = {},
+  val onApprove: (TranscriptItem.Approval, String) -> Unit = { _, _ -> },
 )
 
 /** What the model picker can do. */
@@ -276,6 +278,8 @@ fun ThreadScreen(
           onConnection = events.onConnection,
           onSwitchModel = events.onSwitchModel,
           pluginState = transcript.pluginState,
+          onApprove = events.onApprove,
+          approvals = state.approvals,
         )
         Box(Modifier.fillMaxSize()) {
           TranscriptList(transcript, actions, listState)

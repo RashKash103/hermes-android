@@ -194,6 +194,31 @@ class BridgeApi(
     }
   }
 
+  /**
+   * Answers an approval. [sign] signs with the approval key the user just unlocked; it is called
+   * once, and the same headers serve a retry after a renewed sign-in (the bridge checks the sign-in
+   * before it spends the nonce).
+   */
+  suspend fun respondApproval(
+    creds: BridgeCredentials,
+    promptId: String,
+    body: JsonObject,
+    sign: (ByteArray) -> ByteArray,
+  ) = withContext(Dispatchers.IO) {
+    val path = "/v1/requests/${java.net.URLEncoder.encode(promptId, "UTF-8")}/respond"
+    val bytes = body.toString().toByteArray()
+    val headers = authenticator.approvalHeaders(creds.deviceId, "POST", path, bytes, sign)
+    val (code, text) = execute { authorization ->
+      Request.Builder()
+        .url(creds.bridgeUrl + path)
+        .post(bytes.toRequestBody(JSON))
+        .apply { headers.forEach { (k, v) -> header(k, v) } }
+        .apply { authorization?.let { header("Authorization", it) } }
+        .build()
+    }
+    if (code !in 200..299) throw parseError(code, text)
+  }
+
   @Serializable
   private data class DevicesBody(val devices: List<PairedDevice>)
 

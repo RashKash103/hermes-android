@@ -117,7 +117,7 @@ class PairingViewModel @Inject constructor(
       return fail(describe(e))
     } catch (_: BiometricRequiredException) {
       return fail(
-        "Set up a fingerprint or face unlock in Settings first. Hermes asks for it before approving commands.",
+        "Set up biometric unlock in Settings first. Hermes asks for your biometrics before approving commands.",
       )
     } catch (e: Exception) {
       return fail("Couldn't reach the bridge: ${e.message ?: e.javaClass.simpleName}")

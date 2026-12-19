@@ -4,6 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.rashkash103.hermes.core.rpc.ConnectionState
+import io.github.rashkash103.hermes.data.ApprovalOutcome
+import io.github.rashkash103.hermes.data.Approvals
+import io.github.rashkash103.hermes.data.TranscriptItem
 import io.github.rashkash103.hermes.data.Folder
 import io.github.rashkash103.hermes.data.FolderRepository
 import io.github.rashkash103.hermes.data.ModelChoice
@@ -12,6 +15,7 @@ import io.github.rashkash103.hermes.data.ModelSwitch
 import io.github.rashkash103.hermes.data.ThreadRepository
 import io.github.rashkash103.hermes.data.Transcript
 import javax.inject.Inject
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -33,6 +37,9 @@ data class ModelPickerState(
   val busy: Boolean = false,
 )
 
+/** An approval answered here: [choice] sent (or being sent), or why it wasn't. */
+data class ApprovalAnswer(val choice: String?, val sending: Boolean = false, val error: String? = null)
+
 data class ThreadUiState(
   val transcript: Transcript? = null,
   val connection: ConnectionState = ConnectionState.Idle,
@@ -46,6 +53,8 @@ data class ThreadUiState(
   val folders: List<Folder> = emptyList(),
   /** The folder this new thread was just filed in, for a note with Undo. */
   val filed: Folder? = null,
+  /** Answers given to approvals on this screen, by prompt id. */
+  val approvals: Map<String, ApprovalAnswer> = emptyMap(),
 ) {
   val canSend: Boolean get() = transcript != null && connection == ConnectionState.Connected
 
@@ -58,7 +67,9 @@ class ThreadViewModel @Inject constructor(
   private val repository: ThreadRepository,
   private val folderRepository: FolderRepository? = null,
   private val settings: SettingsStore? = null,
+  private val approvalSender: Approvals? = null,
 ) : ViewModel() {
+  private val approvals = MutableStateFlow<Map<String, ApprovalAnswer>>(emptyMap())
   private val filed = MutableStateFlow<Folder?>(null)
 
   /** True for a new thread until its first message goes out; that message decides its folder. */
@@ -71,7 +82,9 @@ class ThreadViewModel @Inject constructor(
 
   val state: StateFlow<ThreadUiState> =
     combine(
-      combine(repository.transcript, repository.connection, repository.error, notice) { t, c, e, n -> ThreadUiState(t, c, e, notice = n) },
+      combine(repository.transcript, repository.connection, repository.error, notice, approvals) { t, c, e, n, a ->
+        ThreadUiState(t, c, e, notice = n, approvals = a)
+      },
       mainSession,
       models,
       folders,
@@ -105,6 +118,25 @@ class ThreadViewModel @Inject constructor(
     this.folderId = folderId
     unsent = sessionId == null
     repository.open(sessionId, folderId)
+  }
+
+  /** Answers [item] with [choice], once the user confirms with biometrics. */
+  fun approve(item: TranscriptItem.Approval, choice: String) {
+    val sender = approvalSender ?: return
+    val sessionId = repository.transcript.value?.sessionId ?: return
+    if (approvals.value[item.promptId]?.sending == true) return
+    approvals.update { it + (item.promptId to ApprovalAnswer(choice, sending = true)) }
+    viewModelScope.launch {
+      val outcome = sender.answer(sessionId, item, choice)
+      approvals.update { m ->
+        when (outcome) {
+          ApprovalOutcome.Sent -> m + (item.promptId to ApprovalAnswer(choice))
+          ApprovalOutcome.Cancelled -> m - item.promptId
+          ApprovalOutcome.AlreadySettled -> m + (item.promptId to ApprovalAnswer(null, error = "It was already answered, or it timed out."))
+          is ApprovalOutcome.Failed -> m + (item.promptId to ApprovalAnswer(null, error = outcome.message))
+        }
+      }
+    }
   }
 
   /** Loads the folders for the move sheet. */

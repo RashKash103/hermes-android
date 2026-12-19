@@ -63,7 +63,7 @@ class RpcException(val code: Int, override val message: String, val data: JsonOb
     "stale_generation", "unknown_execution" -> "That run already finished."
     "runtime_draining", "runtime_retired" -> "Hermes is restarting. Try again in a moment."
     "permission_denied" -> "Hermes refused that request."
-    "approval_requires_signature" -> "Answer the approval on its card. It needs your fingerprint."
+    "approval_requires_signature" -> "Answer the approval on its card. It needs your biometrics."
     "commands_not_allowed" -> "Slash commands can't be sent as messages yet."
     "method_not_allowed", "setting_not_allowed", "operation_not_allowed", "credentials_not_allowed" ->
       "Your bridge doesn't allow that."

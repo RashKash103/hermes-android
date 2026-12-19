@@ -24,9 +24,9 @@ and the small bridge that connects it to the agent's gateway.
 | --- | --- | --- |
 | M0 | Protocol spikes, bridge placement | Done |
 | M1 | Pairing, one streaming thread with tool cards | Done |
-| M2 | Thread list, history, search, cache, Main thread | Next |
-| M3 | Approvals, questions, inbox, push | |
-| M4 | Stop/steer, slash commands, models, usage | Stop is in |
+| M2 | Thread list, history, search, cache, Main thread, folders | In, except the offline cache |
+| M3 | Approvals, questions, inbox, push | Approvals and questions in; inbox and push next |
+| M4 | Stop/steer, slash commands, models, usage | Stop, models, usage and thinking in |
 | M5 | Share sheet, attachments, voice, widget, offline outbox | |
 | M6 | PR cards, routines, scheduled deliveries | |
 
@@ -39,7 +39,7 @@ and the small bridge that connects it to the agent's gateway.
   methods the Hermes web app offers. The bridge checks the sign-in too and ties each phone to
   the user who paired it ([deploy.md](docs/deploy.md#network-and-sign-in)).
 - Each phone holds two P-256 keys in the Android Keystore. Every request is signed with the
-  device key; approvals are signed with a second key that needs a fingerprint or face unlock
+  device key; approvals are signed with a second key that needs biometrics
   for each use. The bridge refuses approvals sent any other way and logs every one.
 - Push messages carry IDs only. The phone fetches the content over the authenticated channel.
 - The bridge holds no model, GitHub or Google account credentials.

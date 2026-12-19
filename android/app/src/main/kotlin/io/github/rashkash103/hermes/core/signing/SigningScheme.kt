@@ -77,11 +77,32 @@ class RequestAuthenticator(
     pathAndQuery: String,
     body: ByteArray,
     kind: KeyKind = KeyKind.Device,
+  ): Map<String, String> = signedBy(deviceId, method, pathAndQuery, body, kind) { signer.sign(kind, it) }
+
+  /**
+   * Headers signed with the approval key, through [sign]: a Keystore signature the user unlocked
+   * with biometrics, good for this one request.
+   */
+  fun approvalHeaders(
+    deviceId: String,
+    method: String,
+    pathAndQuery: String,
+    body: ByteArray,
+    sign: (ByteArray) -> ByteArray,
+  ): Map<String, String> = signedBy(deviceId, method, pathAndQuery, body, KeyKind.Approval, sign)
+
+  private fun signedBy(
+    deviceId: String,
+    method: String,
+    pathAndQuery: String,
+    body: ByteArray,
+    kind: KeyKind,
+    sign: (ByteArray) -> ByteArray,
   ): Map<String, String> {
     val timestamp = clock().toString()
     val nonce = nonces()
     val toSign = SigningScheme.stringToSign(method, pathAndQuery, timestamp, nonce, body)
-    val signature = signer.sign(kind, toSign.toByteArray(Charsets.UTF_8))
+    val signature = sign(toSign.toByteArray(Charsets.UTF_8))
     return mapOf(
       SigningScheme.HEADER_DEVICE to deviceId,
       SigningScheme.HEADER_KEY to kind.header,
@@ -92,6 +113,6 @@ class RequestAuthenticator(
   }
 }
 
-/** Pairing needs a strong biometric (fingerprint or face) enrolled: approvals are signed with it. */
+/** Pairing needs a strong biometric enrolled: approvals are signed with it. */
 class BiometricRequiredException(cause: Throwable? = null) :
-  IllegalStateException("A fingerprint or face unlock must be set up", cause)
+  IllegalStateException("Biometric unlock must be set up", cause)

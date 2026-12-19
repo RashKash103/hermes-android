@@ -20,6 +20,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import io.github.rashkash103.hermes.ui.thread.ApprovalAnswer
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.verticalScroll
@@ -92,7 +97,7 @@ fun TranscriptRow(
     is TranscriptItem.Thinking -> ThinkingBlock(item, modifier)
     is TranscriptItem.Tool -> ToolCard(item, modifier)
     is TranscriptItem.Question -> QuestionCard(item, actions.onAnswer, modifier)
-    is TranscriptItem.Approval -> ApprovalCard(item, modifier)
+    is TranscriptItem.Approval -> ApprovalCard(item, actions.approvals[item.promptId], { actions.onApprove(item, it) }, modifier)
     is TranscriptItem.ScheduledDelivery -> DeliveryCard(item, modifier)
     is TranscriptItem.Notice -> NoticeRow(item, modifier)
     is TranscriptItem.TurnFailure -> TurnFailureCard(item, actions, modifier)
@@ -515,9 +520,17 @@ fun QuestionCard(
   }
 }
 
-/** An approval request. Approving needs a biometric and arrives with the inbox (M3). */
+/**
+ * An approval request: the exact command, and Hermes' choices. Each answer needs biometrics,
+ * which unlock the approval key that signs it for the bridge.
+ */
 @Composable
-fun ApprovalCard(item: TranscriptItem.Approval, modifier: Modifier = Modifier) {
+fun ApprovalCard(
+  item: TranscriptItem.Approval,
+  answer: ApprovalAnswer? = null,
+  onChoose: (String) -> Unit = {},
+  modifier: Modifier = Modifier,
+) {
   Card(
     colors = CardDefaults.cardColors(
       containerColor = if (item.open) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainer,
@@ -529,7 +542,14 @@ fun ApprovalCard(item: TranscriptItem.Approval, modifier: Modifier = Modifier) {
     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Icon(painterResource(R.drawable.ic_gpp_maybe), null, Modifier.size(20.dp))
-        Text(if (item.open) "Needs approval" else "Approval settled", style = MaterialTheme.typography.labelLarge)
+        Text(
+          when {
+            item.open -> "Needs approval"
+            answer?.choice != null && answer.error == null -> answeredLabel(answer.choice)
+            else -> "Approval settled"
+          },
+          style = MaterialTheme.typography.labelLarge,
+        )
       }
       if (item.description.isNotBlank()) Text(item.description, style = MaterialTheme.typography.bodyMedium)
       Surface(
@@ -546,14 +566,46 @@ fun ApprovalCard(item: TranscriptItem.Approval, modifier: Modifier = Modifier) {
           )
         }
       }
-      if (item.open) {
-        Text(
-          "Approving from the phone comes in a later version. Answer it from another Hermes client for now.",
-          style = MaterialTheme.typography.bodySmall,
-        )
-      }
+      if (item.open) ApprovalChoices(item.choices, answer, onChoose)
     }
   }
+}
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ApprovalChoices(choices: List<String>, answer: ApprovalAnswer?, onChoose: (String) -> Unit) {
+  when {
+    answer?.sending == true -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+      LoadingIndicator(Modifier.size(32.dp))
+      Text(if (answer.choice == "deny") "Denying…" else "Approving…", style = MaterialTheme.typography.bodyMedium)
+    }
+    answer?.choice != null && answer.error == null ->
+      Text("Sent. Waiting for Hermes to go on…", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("approval-sent"))
+    else -> {
+      answer?.error?.let {
+        Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("approval-error"))
+      }
+      FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Hermes lists what this request allows; the order here goes from narrowest to widest.
+        if ("once" in choices) Button(onClick = { onChoose("once") }, modifier = Modifier.testTag("approve-once")) { Text("Allow once") }
+        if ("session" in choices) {
+          FilledTonalButton(onClick = { onChoose("session") }, modifier = Modifier.testTag("approve-session")) { Text("Allow in this thread") }
+        }
+        if ("always" in choices) {
+          OutlinedButton(onClick = { onChoose("always") }, modifier = Modifier.testTag("approve-always")) { Text("Always allow") }
+        }
+        if ("deny" in choices) OutlinedButton(onClick = { onChoose("deny") }, modifier = Modifier.testTag("approve-deny")) { Text("Deny") }
+      }
+      Text("You'll confirm with your biometrics.", style = MaterialTheme.typography.bodySmall)
+    }
+  }
+}
+
+private fun answeredLabel(choice: String) = when (choice) {
+  "once" -> "Allowed once"
+  "session" -> "Allowed in this thread"
+  "always" -> "Always allowed"
+  else -> "Denied"
 }
 
 @Composable

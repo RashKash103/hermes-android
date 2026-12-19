@@ -12,9 +12,11 @@ import io.github.rashkash103.hermes.core.auth.OidcClient
 import io.github.rashkash103.hermes.core.auth.SignInManager
 import io.github.rashkash103.hermes.core.bridge.BridgeApi
 import io.github.rashkash103.hermes.core.rpc.GatewayConnection
+import io.github.rashkash103.hermes.core.signing.BiometricGate
 import io.github.rashkash103.hermes.core.signing.KeystoreSigner
 import io.github.rashkash103.hermes.core.signing.RequestAuthenticator
 import io.github.rashkash103.hermes.core.signing.RequestSigner
+import io.github.rashkash103.hermes.data.Approvals
 import io.github.rashkash103.hermes.data.ConnectionGateway
 import io.github.rashkash103.hermes.data.FolderRepository
 import io.github.rashkash103.hermes.data.Gateway
@@ -106,6 +108,19 @@ object AppModule {
   @Provides
   @Singleton
   fun globalEvents(gateway: Gateway, @AppScope scope: CoroutineScope, settings: SettingsStore) = GlobalEvents(gateway, scope, settings)
+
+  @Provides
+  @Singleton
+  fun biometricGate() = BiometricGate()
+
+  @Provides
+  @Singleton
+  fun approvals(settings: SettingsStore, signer: RequestSigner, gate: BiometricGate, bridge: BridgeApi) = Approvals(
+    credentials = { settings.currentCredentials() },
+    newSignature = { (signer as KeystoreSigner).approvalSignature() },
+    unlock = gate::unlock,
+    send = bridge::respondApproval,
+  )
 
   @Provides
   @Singleton

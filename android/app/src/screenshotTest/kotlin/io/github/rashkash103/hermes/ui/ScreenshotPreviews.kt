@@ -18,6 +18,7 @@ import io.github.rashkash103.hermes.data.Transcript
 import io.github.rashkash103.hermes.core.bridge.DeviceInvite
 import io.github.rashkash103.hermes.core.bridge.PairedDevice
 import io.github.rashkash103.hermes.ui.settings.DevicesActions
+import io.github.rashkash103.hermes.ui.thread.ApprovalAnswer
 import io.github.rashkash103.hermes.ui.settings.DevicesScreen
 import io.github.rashkash103.hermes.ui.settings.DevicesUiState
 import io.github.rashkash103.hermes.ui.settings.InviteContent
@@ -80,6 +81,13 @@ fun ThreadQuestion() = Thread(ThreadUiState(SampleThreads.question, ConnectionSt
 @PhonePreviews
 @Composable
 fun ThreadApproval() = Thread(ThreadUiState(SampleThreads.approval, ConnectionState.Connected))
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ThreadApprovalSending() = Thread(
+  ThreadUiState(SampleThreads.approval, ConnectionState.Connected, approvals = mapOf("p1" to ApprovalAnswer("once", sending = true))),
+)
 
 @PreviewTest
 @PhonePreviews

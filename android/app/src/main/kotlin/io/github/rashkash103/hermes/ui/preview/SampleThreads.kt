@@ -69,7 +69,7 @@ object SampleThreads {
 
   val approval = running.copy(
     items = running.items.dropLast(1) + TranscriptItem.Approval(
-      "p1", "p1", 3, "rm -rf /var/cache/build/*", "Recursive delete", listOf("once", "deny"), open = true,
+      "p1", "p1", 3, "rm -rf /var/cache/build/*", "Recursive delete", listOf("once", "deny", "session", "always"), open = true,
     ),
   )
 

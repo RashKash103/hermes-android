@@ -80,12 +80,16 @@ func (s *Server) steer(id string, generation int64, text string) (any, *rpcError
 	return map[string]any{"status": "queued", "text": text, "execution_generation": generation, "authority_epoch": 3}, nil
 }
 
-func (s *Server) respondPrompt(id, promptID string, generation int64, kind, answer string) (any, *rpcError) {
+func (s *Server) respondPrompt(c *conn, id, promptID string, generation int64, kind, answer string) (any, *rpcError) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sess := s.sessions[id]
 	if sess == nil {
 		return nil, refusal("not_found", nil)
+	}
+	// Only a connection subscribed to the session may answer (gateway/session_authority.py:1501-1502).
+	if sess.subs[c] == "" {
+		return nil, refusal("permission_denied", map[string]any{"subscription_required": true})
 	}
 	p := sess.prompts[promptID]
 	if p == nil {

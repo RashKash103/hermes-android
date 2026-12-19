@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.rashkash103.hermes.core.auth.SignInManager
+import io.github.rashkash103.hermes.core.signing.BiometricGate
 import io.github.rashkash103.hermes.data.GlobalEvents
 import io.github.rashkash103.hermes.data.SettingsStore
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -36,12 +37,16 @@ class MainActivity : ComponentActivity() {
 
   @Inject lateinit var settings: SettingsStore
 
+  /** Asks for biometrics before an approval is signed; registered before the activity starts. */
+  @Inject lateinit var biometricGate: BiometricGate
+
   /** A `hermesbridge://pair` link the app was opened with. */
   private var pairingLink by mutableStateOf<String?>(null)
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+    biometricGate.attach(this)
     if (savedInstanceState == null) {
       pairingLink = pairingLinkOf(intent)
       deliverSignInRedirect(intent)
@@ -58,6 +63,11 @@ class MainActivity : ComponentActivity() {
         }
       }
     }
+  }
+
+  override fun onDestroy() {
+    biometricGate.detach(this)
+    super.onDestroy()
   }
 
   override fun onNewIntent(intent: Intent) {
