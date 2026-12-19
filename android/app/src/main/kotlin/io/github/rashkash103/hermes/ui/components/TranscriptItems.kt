@@ -100,7 +100,7 @@ fun TranscriptRow(
     is TranscriptItem.User -> UserMessage(item, modifier)
     is TranscriptItem.Assistant -> AssistantMessage(item, modifier)
     is TranscriptItem.Thinking -> ThinkingBlock(item, modifier)
-    is TranscriptItem.Tool -> ToolCard(item, modifier)
+    is TranscriptItem.Tool -> ToolCard(item, modifier, onReviewMemory = actions.onReviewMemory)
     is TranscriptItem.Question -> QuestionCard(item, actions.onAnswer, modifier)
     is TranscriptItem.Approval -> ApprovalCard(item, actions.approvals[item.promptId], { actions.onApprove(item, it) }, modifier)
     is TranscriptItem.CommandResult -> CommandResultCard(item, modifier)
@@ -298,7 +298,7 @@ internal fun ExpandIcon(expanded: Boolean) {
 
 /** A tool call: name, what it is doing, and its output on demand. */
 @Composable
-fun ToolCard(item: TranscriptItem.Tool, modifier: Modifier = Modifier) {
+fun ToolCard(item: TranscriptItem.Tool, modifier: Modifier = Modifier, onReviewMemory: (() -> Unit)? = null) {
   var expanded by rememberSaveable(item.key) { mutableStateOf(false) }
   val colors = MaterialTheme.colorScheme
   val (badgeColor, onBadge) = when (item.status) {
@@ -411,6 +411,16 @@ fun ToolCard(item: TranscriptItem.Tool, modifier: Modifier = Modifier) {
             LinearWavyProgressIndicator(Modifier.fillMaxWidth().testTag("tool-progress"))
           }
           progress.message?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
+      }
+      if (onReviewMemory != null && stagedMemoryWrite(item)) {
+        Row(Modifier.padding(start = 52.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+          Text("Waiting for you to approve it", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, modifier = Modifier.weight(1f))
+          androidx.compose.material3.FilledTonalButton(
+            onClick = onReviewMemory,
+            shapes = androidx.compose.material3.ButtonDefaults.shapes(),
+            modifier = Modifier.testTag("tool-review-memory"),
+          ) { Text("Review") }
         }
       }
       item.imagePath?.let {
@@ -763,4 +773,14 @@ fun formatDuration(seconds: Double): String = when {
   seconds < 1 -> "${(seconds * 1000).toInt()} ms"
   seconds < 60 -> String.format(Locale.getDefault(), "%.1f s", seconds)
   else -> "${(seconds / 60).toInt()} min ${(seconds % 60).toInt()} s"
+}
+
+/** True for a memory tool call that Hermes staged for review instead of writing. */
+internal fun stagedMemoryWrite(item: TranscriptItem.Tool): Boolean {
+  if (item.name != "memory" || item.status != ToolStatus.Succeeded) return false
+  val out = item.output ?: return false
+  return runCatching {
+    (io.github.rashkash103.hermes.core.rpc.GatewayJson.parseToJsonElement(out) as? kotlinx.serialization.json.JsonObject)
+      ?.get("staged")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content == "true" } == true
+  }.getOrDefault(false)
 }

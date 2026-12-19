@@ -102,6 +102,7 @@ fun ThreadRoute(
   /** Files shared from another app, attached once the thread is open. */
   sharedFiles: List<String> = emptyList(),
   onOpenSubagent: (sessionId: String, Subagent) -> Unit = { _, _ -> },
+  onReviewMemory: (() -> Unit)? = null,
   viewModel: ThreadViewModel = hiltViewModel(),
 ) {
   LaunchedEffect(Unit) { viewModel.start(sessionId, isMain, folderId) }
@@ -144,6 +145,7 @@ fun ThreadRoute(
       onValue = viewModel::answerValue,
       onPrefillUsed = viewModel::prefillUsed,
       onOpenSubagent = onOpenSubagent,
+      onReviewMemory = onReviewMemory,
       onAttach = viewModel::attach,
       onRemoveAttachment = viewModel::removeAttachment,
     ),
@@ -167,6 +169,8 @@ data class ThreadEventActions(
   val onRemoveAttachment: (String) -> Unit = {},
   /** Open a subagent of this thread: session id, then the subagent. */
   val onOpenSubagent: (sessionId: String, Subagent) -> Unit = { _, _ -> },
+  /** Open the memory writes waiting for review. */
+  val onReviewMemory: (() -> Unit)? = null,
   val onConnection: (opId: String, skip: List<String>, finish: Boolean) -> Unit = { _, _, _ -> },
   val onSwitchModel: (model: String, provider: String?) -> Unit = { _, _ -> },
   val onDismissNotification: (String) -> Unit = {},
@@ -341,6 +345,7 @@ fun ThreadScreen(
           approvals = state.approvals,
           onValue = events.onValue,
           onOpenSubagent = { agent -> events.onOpenSubagent(transcript.sessionId, agent) },
+          onReviewMemory = events.onReviewMemory,
         )
         Box(Modifier.fillMaxSize()) {
           TranscriptList(transcript, actions, listState)

@@ -76,6 +76,8 @@ data class TranscriptActions(
   val onValue: (TranscriptItem.ValueRequest, String?) -> Unit = { _, _ -> },
   /** Open a subagent's own transcript; null where that can't be done. */
   val onOpenSubagent: ((Subagent) -> Unit)? = null,
+  /** Open the memory writes waiting for review; null where that can't be done. */
+  val onReviewMemory: (() -> Unit)? = null,
 )
 
 /** A small label row: icon and text, used as the header of every card here. */
