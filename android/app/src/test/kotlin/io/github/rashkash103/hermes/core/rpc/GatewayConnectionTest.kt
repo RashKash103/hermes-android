@@ -180,6 +180,8 @@ class GatewayConnectionTest {
     sockets.take().close(1013, "gateway restarting")
     awaitState { it is ConnectionState.Waiting }
     runBlocking { withTimeout(10.seconds) { connection.connectedCount.first { it == 2 } } }
+    // The count moves just before the state does.
+    awaitState { it == ConnectionState.Connected }
     assertEquals(ConnectionState.Connected, connection.state.value)
   }
 
