@@ -11,6 +11,13 @@
         android:name="android.hardware.camera"
         android:required="false" />
 
+    <!-- Dictation: the system's speech recognizer, to find out whether there is one. -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+    </queries>
+
     <application
         android:name=".HermesApp"
         android:allowBackup="false"

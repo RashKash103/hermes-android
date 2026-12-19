@@ -539,6 +539,7 @@ fun Composer(
   onRemoveAttachment: (String) -> Unit = {},
 ) {
   var text by rememberSaveable { mutableStateOf(initialText) }
+  val canDictate = rememberCanDictate()
   val uploading = attachments.any { it.state == Attachment.State.Uploading }
   val withFiles = attachments.any { it.state == Attachment.State.Ready }
   LaunchedEffect(prefill) {
@@ -613,6 +614,11 @@ fun Composer(
             unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
           ),
           keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+          trailingIcon = if (enabled && canDictate) {
+            { DictateButton(onText = { heard -> text = if (text.isBlank()) heard else text.trimEnd() + " " + heard }) }
+          } else {
+            null
+          },
           modifier = Modifier.weight(1f).widthIn(min = 0.dp).testTag("composer-input"),
         )
         AnimatedContent(targetState = action, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "send-stop") { a ->
@@ -773,6 +779,39 @@ private fun AttachmentChips(attachments: List<Attachment>, onRemove: (String) ->
         modifier = Modifier.testTag("attachment-${a.id}"),
       )
     }
+  }
+}
+
+/** Whether the phone has a speech recognizer to dictate with. */
+@Composable
+private fun rememberCanDictate(): Boolean {
+  val context = androidx.compose.ui.platform.LocalContext.current
+  return remember {
+    context.packageManager.queryIntentActivities(android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH), 0).isNotEmpty()
+  }
+}
+
+/**
+ * Dictation: the system's speech recognizer, offline when it can be, puts what it heard in the
+ * composer to check before sending. No audio reaches Hermes.
+ */
+@Composable
+private fun DictateButton(onText: (String) -> Unit) {
+  val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+    result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.takeIf { it.isNotBlank() }?.let(onText)
+  }
+  IconButton(
+    onClick = {
+      launcher.launch(
+        android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+          .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+          .putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+          .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Speak to Hermes"),
+      )
+    },
+    modifier = Modifier.testTag("composer-dictate"),
+  ) {
+    Icon(painterResource(R.drawable.ic_mic), contentDescription = "Dictate")
   }
 }
 
