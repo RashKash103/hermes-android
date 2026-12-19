@@ -148,8 +148,14 @@ object AppModule {
 
   @Provides
   @Singleton
-  fun pushHandler(bridge: BridgeApi, settings: SettingsStore, notifier: Notifier) =
-    PushHandler(credentials = { settings.currentCredentials() }, request = bridge::request, board = notifier, summary = bridge::summary)
+  fun pushHandler(@ApplicationContext context: Context, bridge: BridgeApi, settings: SettingsStore, notifier: Notifier) =
+    PushHandler(
+      credentials = { settings.currentCredentials() },
+      request = bridge::request,
+      board = notifier,
+      summary = bridge::summary,
+      afterPush = { io.github.rashkash103.hermes.widget.WidgetRefresh.now(context) },
+    )
 
   @Provides
   fun runBoard(notifier: Notifier): RunBoard = notifier

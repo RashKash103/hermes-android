@@ -95,15 +95,17 @@ class PushHandlerTest {
 
     // With the bridge's summary: the reply's start, and the thread's live notification goes.
     val withSummary = Board()
-    PushHandler({ creds }, { _, _ -> null }, withSummary) { _, id -> ThreadSummary(id, "Garden", "Plant them in May.") }
+    var refreshed = 0
+    PushHandler({ creds }, { _, _ -> null }, withSummary, summary = { _, id -> ThreadSummary(id, "Garden", "Plant them in May.") }, afterPush = { refreshed++ })
       .handle(PushPayload(PushPayload.Kind.Done, "turn:t3", null, "s3"))
+    assertEquals(1, refreshed)
     val n = withSummary.runs.single()
     assertEquals("Plant them in May.", n.preview)
     assertEquals("Garden", n.thread)
     assertEquals(listOf("run:s3"), withSummary.cleared)
     // The summary failing still leaves a notification.
     val offline = Board()
-    PushHandler({ creds }, { _, _ -> null }, offline) { _, _ -> throw IOException("offline") }
+    PushHandler({ creds }, { _, _ -> null }, offline, summary = { _, _ -> throw IOException("offline") })
       .handle(PushPayload(PushPayload.Kind.Done, "turn:t4", null, "s4"))
     assertEquals("Tap to see the reply.", offline.runs.single().text)
 

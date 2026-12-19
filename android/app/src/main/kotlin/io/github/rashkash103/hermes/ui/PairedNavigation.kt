@@ -59,6 +59,8 @@ data class ThreadKey(
   val files: List<String> = emptyList(),
   /** Tells apart two shares with the same content, so each opens its own thread. */
   val shareId: Long? = null,
+  /** A new thread that opens listening for dictation. */
+  val dictate: Boolean = false,
 ) : NavKey
 
 /** One delegated child of [sessionId]'s thread. */
@@ -100,7 +102,7 @@ fun PairedNavigation(
   // Shared from another app: a new thread with the text in its composer, not sent until the person does.
   LaunchedEffect(shared) {
     if (shared == null) return@LaunchedEffect
-    open(ThreadKey(null, draft = shared.draft, files = shared.files, shareId = System.nanoTime()))
+    open(ThreadKey(null, draft = shared.draft, files = shared.files, shareId = System.nanoTime(), dictate = shared.dictate))
     onShared()
   }
   NotificationPermission()
@@ -140,6 +142,7 @@ fun PairedNavigation(
           folderId = key.folderId,
           initialText = key.draft.orEmpty(),
           sharedFiles = key.files,
+          dictate = key.dictate,
           onBack = pop,
           onUnpair = onUnpair,
           onOpenSubagent = { session, agent -> backStack.add(SubagentKey(session, agent.id, agent.goal)) },

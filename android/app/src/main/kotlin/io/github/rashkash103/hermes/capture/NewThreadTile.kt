@@ -30,8 +30,15 @@ class NewThreadTile : TileService() {
     /** Opens MainActivity on a new, empty thread. */
     const val ACTION_NEW_THREAD = "io.github.rashkash103.hermes.action.NEW_THREAD"
 
+    /** Opens MainActivity on a new thread with dictation already listening. */
+    const val ACTION_NEW_VOICE_THREAD = "io.github.rashkash103.hermes.action.NEW_VOICE_THREAD"
+
     fun newThreadIntent(context: android.content.Context) = Intent(context, MainActivity::class.java)
       .setAction(ACTION_NEW_THREAD)
+      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    fun voiceThreadIntent(context: android.content.Context) = Intent(context, MainActivity::class.java)
+      .setAction(ACTION_NEW_VOICE_THREAD)
       .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
   }
 }

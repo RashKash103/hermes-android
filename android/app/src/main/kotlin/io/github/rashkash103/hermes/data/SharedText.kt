@@ -1,7 +1,10 @@
 package io.github.rashkash103.hermes.data
 
-/** What another app shared: text as a new thread's draft, files (content:// URIs), or both. */
-data class Shared(val draft: String?, val files: List<String>) {
+/**
+ * What another app shared: text as a new thread's draft, files (content:// URIs), or both.
+ * [dictate] opens the new thread listening (the widget's mic).
+ */
+data class Shared(val draft: String?, val files: List<String>, val dictate: Boolean = false) {
   val isEmpty: Boolean get() = draft == null && files.isEmpty()
 }
 

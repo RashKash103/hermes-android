@@ -143,6 +143,19 @@ data class ThreadSummary(
   val preview: String? = null,
 )
 
+/** One of the newest threads (GET /v1/sessions/recent), for the home-screen widget. */
+@Serializable
+data class RecentThread(
+  @SerialName("session_id") val sessionId: String,
+  val title: String? = null,
+  val preview: String? = null,
+  @SerialName("last_active_at") val lastActive: Double? = null,
+  val running: Boolean = false,
+)
+
+@Serializable
+data class RecentThreads(val sessions: List<RecentThread> = emptyList())
+
 /** A pairing code one phone made for the next (POST /v1/pairing-codes). */
 @Serializable
 data class DeviceInvite(val code: String, val invite: String, @SerialName("expires_at") val expiresAt: String)
@@ -259,6 +272,10 @@ class BridgeApi(
   } catch (e: BridgeException) {
     if (e.status == 404) null else throw e
   }
+
+  /** The newest threads, as Hermes' own picker orders them. */
+  suspend fun recent(creds: BridgeCredentials, limit: Int): List<RecentThread> =
+    GatewayJson.decodeFromString<RecentThreads>(signed(creds, "GET", "/v1/sessions/recent?limit=$limit", null)).sessions
 
   /** Sends [text] to a thread as the user, e.g. a reply from a notification. */
   suspend fun sendMessage(creds: BridgeCredentials, sessionId: String, text: String, submissionId: String? = null) {

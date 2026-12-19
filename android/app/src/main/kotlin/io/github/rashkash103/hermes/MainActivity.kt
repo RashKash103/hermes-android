@@ -1,5 +1,7 @@
 package io.github.rashkash103.hermes
 
+import kotlinx.coroutines.launch
+import androidx.lifecycle.lifecycleScope
 import androidx.compose.runtime.CompositionLocalProvider
 import io.github.rashkash103.hermes.data.ThinkingStyle
 import io.github.rashkash103.hermes.ui.thread.LocalThinkingStyle
@@ -106,7 +108,14 @@ class MainActivity : ComponentActivity() {
   override fun onStop() {
     super.onStop()
     // Push takes over while the app is in the background.
-    if (!isChangingConfigurations) appViewModel.onHidden()
+    if (!isChangingConfigurations) {
+      appViewModel.onHidden()
+      // What the user just did in the app shows on the home screen.
+      lifecycleScope.launch {
+        io.github.rashkash103.hermes.widget.WidgetRefresh.now(applicationContext)
+        io.github.rashkash103.hermes.widget.HermesWidget.offerPreview(applicationContext)
+      }
+    }
   }
 
   private fun sessionOf(intent: Intent?): String? =
@@ -126,6 +135,7 @@ class MainActivity : ComponentActivity() {
   private fun sharedOf(intent: Intent?): Shared? = intent?.let {
     // The tile and the shortcut: a new, empty thread.
     if (it.action == NewThreadTile.ACTION_NEW_THREAD) return@let Shared(null, emptyList())
+    if (it.action == NewThreadTile.ACTION_NEW_VOICE_THREAD) return@let Shared(null, emptyList(), dictate = true)
     val streams = when (it.action) {
       Intent.ACTION_SEND -> listOfNotNull(it.getParcelableExtra(Intent.EXTRA_STREAM, android.net.Uri::class.java))
       Intent.ACTION_SEND_MULTIPLE -> it.getParcelableArrayListExtra(Intent.EXTRA_STREAM, android.net.Uri::class.java).orEmpty()

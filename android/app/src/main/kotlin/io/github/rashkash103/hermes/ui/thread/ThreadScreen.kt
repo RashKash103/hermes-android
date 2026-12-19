@@ -112,6 +112,8 @@ fun ThreadRoute(
   initialText: String = "",
   /** Files shared from another app, attached once the thread is open. */
   sharedFiles: List<String> = emptyList(),
+  /** Start dictating as soon as the composer is ready. */
+  dictate: Boolean = false,
   onOpenSubagent: (sessionId: String, Subagent) -> Unit = { _, _ -> },
   onReviewMemory: (() -> Unit)? = null,
   viewModel: ThreadViewModel = hiltViewModel(),
@@ -140,6 +142,7 @@ fun ThreadRoute(
     onUnpair = onUnpair,
     onBack = onBack,
     initialText = initialText,
+    dictate = dictate,
     models = ModelActions(
       onPick = viewModel::pickModel,
       onEffort = viewModel::setEffort,
@@ -222,6 +225,7 @@ fun ThreadScreen(
   initialSheetOpen: Boolean = false,
   initialProcessesOpen: Boolean = false,
   initialText: String = "",
+  dictate: Boolean = false,
 ) {
   var sheetOpen by rememberSaveable { mutableStateOf(initialSheetOpen) }
   var processesOpen by rememberSaveable { mutableStateOf(initialProcessesOpen) }
@@ -326,6 +330,7 @@ fun ThreadScreen(
         prefill = state.prefill,
         onPrefillUsed = events.onPrefillUsed,
         initialText = initialText,
+        dictateOnOpen = dictate,
         attachments = state.attachments,
         onAttach = events.onAttach,
         onRemoveAttachment = events.onRemoveAttachment,
@@ -549,6 +554,8 @@ fun Composer(
   prefill: String? = null,
   onPrefillUsed: () -> Unit = {},
   initialText: String = "",
+  /** Open dictation once, as soon as the mic is there (a new thread from the widget's mic). */
+  dictateOnOpen: Boolean = false,
   attachments: List<Attachment> = emptyList(),
   /** Pick files for the next message (content:// URIs); null offers no attach button. */
   onAttach: ((List<String>) -> Unit)? = null,
@@ -559,6 +566,8 @@ fun Composer(
 ) {
   var text by rememberSaveable { mutableStateOf(initialText) }
   var recordingSince by remember { mutableStateOf<Long?>(null) }
+  // Saved, so a rotation doesn't open dictation again.
+  var dictatedOnOpen by rememberSaveable { mutableStateOf(false) }
   val canDictate = rememberCanDictate()
   val uploading = attachments.any { it.state == Attachment.State.Uploading }
   val withFiles = attachments.any { it.state == Attachment.State.Ready }
@@ -645,6 +654,8 @@ fun Composer(
                 onVoiceNote = onVoiceNote,
                 busy = transcribing,
                 onRecording = { recordingSince = if (it) System.currentTimeMillis() else null },
+                dictateNow = dictateOnOpen && !dictatedOnOpen,
+                onDictated = { dictatedOnOpen = true },
               )
             }
           } else {
@@ -835,6 +846,8 @@ private fun VoiceButton(
   onVoiceNote: ((ByteArray, String) -> Unit)?,
   busy: Boolean,
   onRecording: (Boolean) -> Unit,
+  dictateNow: Boolean = false,
+  onDictated: () -> Unit = {},
 ) {
   val context = androidx.compose.ui.platform.LocalContext.current
   val recorder = remember { io.github.rashkash103.hermes.capture.VoiceRecorder(context) }
@@ -853,6 +866,12 @@ private fun VoiceButton(
           .putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
           .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Speak to Hermes"),
       )
+    }
+  }
+  LaunchedEffect(dictateNow) {
+    if (dictateNow && canDictate) {
+      onDictated()
+      tap()
     }
   }
   val holdable = onVoiceNote != null && !busy

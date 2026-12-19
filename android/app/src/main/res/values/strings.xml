@@ -1,4 +1,5 @@
 <resources>
     <string name="app_name">Hermes</string>
     <string name="new_thread">New thread</string>
+    <string name="widget_description">What needs you, your Main thread and recent threads, with buttons for a new thread</string>
 </resources>

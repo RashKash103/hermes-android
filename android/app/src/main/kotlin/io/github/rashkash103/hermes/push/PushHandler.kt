@@ -68,8 +68,18 @@ class PushHandler(
   private val request: suspend (BridgeCredentials, String) -> RequestDetail?,
   private val board: NoticeBoard,
   private val summary: suspend (BridgeCredentials, String) -> ThreadSummary? = { _, _ -> null },
+  /** After every push: e.g. the widget refreshes, since what needs the user may have changed. */
+  private val afterPush: suspend () -> Unit = {},
 ) {
   suspend fun handle(p: PushPayload) {
+    try {
+      show(p)
+    } finally {
+      afterPush()
+    }
+  }
+
+  private suspend fun show(p: PushPayload) {
     when (p.kind) {
       PushPayload.Kind.Approval, PushPayload.Kind.Question -> {
         val creds = credentials() ?: return
