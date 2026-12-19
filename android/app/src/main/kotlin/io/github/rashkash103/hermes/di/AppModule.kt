@@ -22,8 +22,11 @@ import io.github.rashkash103.hermes.data.ForegroundReporter
 import io.github.rashkash103.hermes.data.Inbox
 import io.github.rashkash103.hermes.push.Notifier
 import io.github.rashkash103.hermes.push.PushHandler
+import io.github.rashkash103.hermes.push.PushState
 import io.github.rashkash103.hermes.push.PushTargets
 import io.github.rashkash103.hermes.push.QuestionAnswers
+import io.github.rashkash103.hermes.push.RunBoard
+import io.github.rashkash103.hermes.push.ThreadActions
 import io.github.rashkash103.hermes.data.InboxRemote
 import io.github.rashkash103.hermes.data.ConnectionGateway
 import io.github.rashkash103.hermes.data.FolderRepository
@@ -136,12 +139,24 @@ object AppModule {
 
   @Provides
   @Singleton
-  fun notifier(@ApplicationContext context: Context) = Notifier(context)
+  fun pushState(@ApplicationContext context: Context) = PushState(context)
+
+  @Provides
+  @Singleton
+  fun notifier(@ApplicationContext context: Context, push: PushState) = Notifier(context, push)
 
   @Provides
   @Singleton
   fun pushHandler(bridge: BridgeApi, settings: SettingsStore, notifier: Notifier) =
-    PushHandler(credentials = { settings.currentCredentials() }, request = bridge::request, board = notifier)
+    PushHandler(credentials = { settings.currentCredentials() }, request = bridge::request, board = notifier, summary = bridge::summary)
+
+  @Provides
+  fun runBoard(notifier: Notifier): RunBoard = notifier
+
+  @Provides
+  @Singleton
+  fun threadActions(bridge: BridgeApi, settings: SettingsStore) =
+    ThreadActions(credentials = { settings.currentCredentials() }, send = bridge::sendMessage, interrupt = bridge::interrupt)
 
   @Provides
   @Singleton
@@ -150,8 +165,8 @@ object AppModule {
 
   @Provides
   @Singleton
-  fun pushTargets(bridge: BridgeApi, settings: SettingsStore) =
-    PushTargets(credentials = { settings.currentCredentials() }, setPush = { c, body -> bridge.setPush(c, body) })
+  fun pushTargets(bridge: BridgeApi, settings: SettingsStore, push: PushState) =
+    PushTargets(credentials = { settings.currentCredentials() }, setPush = { c, body -> bridge.setPush(c, body) }, ready = { push.ready = it })
 
   @Provides
   @Singleton

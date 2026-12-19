@@ -69,6 +69,8 @@ type Server struct {
 	Describer PromptDescriber
 	// PairingTTL is how long a code made by POST /v1/pairing-codes lasts. Default: 10 minutes.
 	PairingTTL time.Duration
+	// Threads serves /v1/sessions/{id}/summary, /messages and /interrupt. Nil: 503.
+	Threads ThreadClient
 }
 
 // MainResolver is mainthread.Resolver.
@@ -105,6 +107,9 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /v1/requests/{id}/respond", authed(http.HandlerFunc(s.respond)))
 	mux.Handle("POST /v1/requests/{id}/answer", authed(http.HandlerFunc(s.answer)))
 	mux.Handle("PUT /v1/state", authed(http.HandlerFunc(s.putState)))
+	mux.Handle("GET /v1/sessions/{id}/summary", authed(http.HandlerFunc(s.threadSummary)))
+	mux.Handle("POST /v1/sessions/{id}/messages", authed(http.HandlerFunc(s.threadSend)))
+	mux.Handle("POST /v1/sessions/{id}/interrupt", authed(http.HandlerFunc(s.threadInterrupt)))
 
 	// Only these two answer without a sign-in.
 	public := http.NewServeMux()

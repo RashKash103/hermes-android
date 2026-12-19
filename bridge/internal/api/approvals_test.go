@@ -109,3 +109,54 @@ func TestQuestionAnsweredOverREST(t *testing.T) {
 		t.Fatalf("second answer: %d %s", resp.StatusCode, b)
 	}
 }
+
+// A run that ended, as its notification shows it; a reply from the notification; Stop.
+func TestThreadFromANotification(t *testing.T) {
+	e := newEnv(t)
+	d := e.pair("phone")
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	ws, _, err := d.dialWS(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	c := &rpc{t: t, ws: ws}
+	c.read(ctx)
+	sid := c.call(ctx, "session.create", map[string]any{"source": "gui"})["result"].(map[string]any)["session_id"].(string)
+	c.call(ctx, "prompt.submit", map[string]any{"session_id": sid, "text": "hello", "submission_id": "a"})
+	c.waitEvent(ctx, "message.complete")
+
+	resp, b := d.do("GET", "/v1/sessions/"+sid+"/summary", nil)
+	if resp.StatusCode != 200 || !strings.Contains(string(b), `"preview":"`) || !strings.Contains(string(b), `"session_id":"`+sid) {
+		t.Fatalf("summary: %d %s", resp.StatusCode, b)
+	}
+	if resp, b := d.do("GET", "/v1/sessions/nope/summary", nil); resp.StatusCode != 404 {
+		t.Fatalf("unknown thread: %d %s", resp.StatusCode, b)
+	}
+
+	// Slash commands are refused, as on the socket.
+	if resp, b := d.do("POST", "/v1/sessions/"+sid+"/messages", map[string]any{"text": "/yolo"}); resp.StatusCode != 409 || !strings.Contains(string(b), "commands_not_allowed") {
+		t.Fatalf("command: %d %s", resp.StatusCode, b)
+	}
+	if resp, b := d.do("POST", "/v1/sessions/"+sid+"/messages", map[string]any{"text": " "}); resp.StatusCode != 400 {
+		t.Fatalf("empty: %d %s", resp.StatusCode, b)
+	}
+
+	// With an approval open, a bare "yes" is refused; it would answer it.
+	c.call(ctx, "prompt.submit", map[string]any{"session_id": sid, "text": "clean /approve", "submission_id": "b"})
+	c.waitEvent(ctx, "approval.request")
+	if resp, b := d.do("POST", "/v1/sessions/"+sid+"/messages", map[string]any{"text": "Yes"}); resp.StatusCode != 409 || !strings.Contains(string(b), "approval_requires_signature") {
+		t.Fatalf("yes with an approval open: %d %s", resp.StatusCode, b)
+	}
+	// Stop ends the turn, and the approval with it.
+	if resp, b := d.do("POST", "/v1/sessions/"+sid+"/interrupt", nil); resp.StatusCode != 204 {
+		t.Fatalf("interrupt: %d %s", resp.StatusCode, b)
+	}
+	c.waitEvent(ctx, "message.complete")
+
+	if resp, b := d.do("POST", "/v1/sessions/"+sid+"/messages", map[string]any{"text": "and then?"}); resp.StatusCode != 202 {
+		t.Fatalf("reply: %d %s", resp.StatusCode, b)
+	}
+	c.waitEvent(ctx, "message.complete")
+}

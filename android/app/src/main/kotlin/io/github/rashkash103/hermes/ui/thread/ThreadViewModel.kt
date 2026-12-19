@@ -9,6 +9,7 @@ import io.github.rashkash103.hermes.data.Approvals
 import io.github.rashkash103.hermes.data.TranscriptItem
 import io.github.rashkash103.hermes.data.Folder
 import io.github.rashkash103.hermes.data.ForegroundReporter
+import io.github.rashkash103.hermes.push.RunBoard
 import io.github.rashkash103.hermes.data.FolderRepository
 import io.github.rashkash103.hermes.data.ModelChoice
 import io.github.rashkash103.hermes.data.ModelOptions
@@ -70,9 +71,11 @@ class ThreadViewModel @Inject constructor(
   private val settings: SettingsStore? = null,
   private val approvalSender: Approvals? = null,
   private val foreground: ForegroundReporter? = null,
+  private val runs: RunBoard? = null,
 ) : ViewModel() {
   private val onScreen = MutableStateFlow(false)
   private var reported: String? = null
+  private var live: String? = null
   private val approvals = MutableStateFlow<Map<String, ApprovalAnswer>>(emptyMap())
   private val filed = MutableStateFlow<Folder?>(null)
 
@@ -115,7 +118,24 @@ class ThreadViewModel @Inject constructor(
           reported = id
         }
     }
+    // Leaving a thread while Hermes works on it: a live notification follows the run until it ends
+    // (the run's push clears it) or the thread is back on screen.
+    viewModelScope.launch {
+      var since = 0L
+      var seen = false
+      combine(onScreen, repository.transcript.map { t -> t?.let { Run(it.sessionId, it.title, it.running) } }.distinctUntilChanged()) { on, r -> on to r }
+        .collect { (on, r) ->
+          if (r == null) return@collect
+          live = r.sessionId
+          if (r.running && since == 0L) since = System.currentTimeMillis()
+          if (!r.running) since = 0L
+          seen = seen || on
+          if (seen && !on && r.running) runs?.working(r.sessionId, r.title, since) else runs?.notWorking(r.sessionId)
+        }
+    }
   }
+
+  private data class Run(val sessionId: String, val title: String?, val running: Boolean)
 
   /** The screen is resumed ([on]) or paused, the app going to the background included. */
   fun setOnScreen(on: Boolean) {
@@ -123,6 +143,8 @@ class ThreadViewModel @Inject constructor(
   }
 
   override fun onCleared() {
+    // Back to the list inside the app: the list shows the run, so no notification.
+    live?.let { runs?.notWorking(it) }
     foreground?.hide(reported)
     super.onCleared()
   }

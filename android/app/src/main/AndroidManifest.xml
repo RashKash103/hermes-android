@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- A run in progress as a Live Update (Android 16). -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
 
     <uses-feature
         android:name="android.hardware.camera"
@@ -30,6 +32,10 @@
         <!-- A question's answer from a notification: a reply or one of its choices. -->
         <receiver
             android:name=".push.AnswerReceiver"
+            android:exported="false" />
+        <!-- A reply to a finished run, or Stop on one in progress. -->
+        <receiver
+            android:name=".push.ThreadReceiver"
             android:exported="false" />
         <activity
             android:name=".MainActivity"

@@ -2,6 +2,7 @@ package io.github.rashkash103.hermes.push
 
 import io.github.rashkash103.hermes.core.bridge.BridgeCredentials
 import io.github.rashkash103.hermes.core.bridge.RequestDetail
+import io.github.rashkash103.hermes.core.bridge.ThreadSummary
 import io.github.rashkash103.hermes.core.rpc.string
 import java.io.IOException
 import kotlinx.serialization.json.JsonArray
@@ -34,7 +35,19 @@ data class PromptNotice(
   val isCommand: Boolean get() = kind == Kind.Approval && promptId.isNotEmpty()
 }
 
-data class RunNotice(val tag: String, val sessionId: String, val title: String, val text: String)
+/** A run that ended. [preview] is the start of Hermes's reply, from the bridge. */
+data class RunNotice(
+  val tag: String,
+  val sessionId: String,
+  val title: String,
+  val text: String,
+  val thread: String? = null,
+  val preview: String? = null,
+  val failed: Boolean = false,
+)
+
+/** The tag of a thread's live "working" notification. */
+fun runTag(sessionId: String) = "run:$sessionId"
 
 /** Shows and clears notifications. Notifier is the Android one. */
 interface NoticeBoard {
@@ -43,11 +56,18 @@ interface NoticeBoard {
   fun clear(tag: String)
 }
 
+/** A run going on in a thread the user left. Notifier is the Android one. */
+interface RunBoard {
+  fun working(sessionId: String, title: String?, since: Long, note: String? = null)
+  fun notWorking(sessionId: String)
+}
+
 /** Turns a push into a notification: it fetches what to show from the bridge, signed. */
 class PushHandler(
   private val credentials: suspend () -> BridgeCredentials?,
   private val request: suspend (BridgeCredentials, String) -> RequestDetail?,
   private val board: NoticeBoard,
+  private val summary: suspend (BridgeCredentials, String) -> ThreadSummary? = { _, _ -> null },
 ) {
   suspend fun handle(p: PushPayload) {
     when (p.kind) {
@@ -63,8 +83,23 @@ class PushHandler(
         if (detail == null) board.clear(p.id) else board.prompt(notice(p.id, detail))
       }
       PushPayload.Kind.Resolved -> board.clear(p.id)
-      PushPayload.Kind.Done -> board.runEnded(RunNotice(p.id, p.sessionId ?: return, "Hermes finished", "Tap to see the reply."))
-      PushPayload.Kind.Error -> board.runEnded(RunNotice(p.id, p.sessionId ?: return, "Hermes ran into an error", "Tap to see what happened."))
+      PushPayload.Kind.Done, PushPayload.Kind.Error -> {
+        val session = p.sessionId ?: return
+        board.clear(runTag(session))
+        val failed = p.kind == PushPayload.Kind.Error
+        // The reply's start makes the notification worth reading; without it, a plain one.
+        val sum = credentials()?.let { c -> runCatching { summary(c, session) }.getOrNull() }
+        board.runEnded(
+          RunNotice(
+            p.id, session,
+            title = if (failed) "Hermes ran into an error" else "Hermes finished",
+            text = if (failed) "Tap to see what happened." else sum?.preview ?: "Tap to see the reply.",
+            thread = sum?.title?.takeIf { it.isNotBlank() },
+            preview = sum?.preview?.takeIf { !failed && it.isNotBlank() },
+            failed = failed,
+          ),
+        )
+      }
       PushPayload.Kind.Delivery -> board.runEnded(RunNotice(p.id, p.sessionId ?: return, "New in Main", "Tap to read it."))
     }
   }

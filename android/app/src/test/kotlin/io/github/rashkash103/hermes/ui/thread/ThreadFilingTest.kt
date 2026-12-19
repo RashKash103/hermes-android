@@ -153,5 +153,35 @@ class ThreadFilingTest {
     }
     assertEquals(0, existing.calls.count { it.first == "llm.oneshot" })
   }
-}
 
+  private class Runs : io.github.rashkash103.hermes.push.RunBoard {
+    val log = mutableListOf<String>()
+    override fun working(sessionId: String, title: String?, since: Long, note: String?) { log += "working $sessionId" }
+    override fun notWorking(sessionId: String) { log += "idle $sessionId" }
+  }
+
+  @Test
+  fun leavingAThreadWhileHermesWorksPostsARunNotification() = runTest(dispatcher) {
+    val gw = gateway().apply {
+      handlers["session.create"] = {
+        json("""{"session_id":"s1","messages":[],"running":true,"revision":1,"execution_generation":1,"last_sequence":0,"replay_epoch":"e1"}""")
+      }
+    }
+    val runs = Runs()
+    val settings = SettingsStore(PreferenceDataStoreFactory.create(scope = io) { dir.resolve("${'$'}{files++}.preferences_pb") })
+    val vm = ThreadViewModel(ThreadRepository(gw, backgroundScope), FolderRepository(gw), settings, runs = runs)
+    backgroundScope.launch { vm.state.collect {} }
+    vm.start(null, isMain = false)
+    settle()
+    // Not yet on screen: nothing, even though it's running.
+    assertTrue(runs.log.none { it.startsWith("working") })
+    vm.setOnScreen(true)
+    settle()
+    vm.setOnScreen(false)
+    settle()
+    assertEquals("working s1", runs.log.last())
+    vm.setOnScreen(true)
+    settle()
+    assertEquals("idle s1", runs.log.last())
+  }
+}

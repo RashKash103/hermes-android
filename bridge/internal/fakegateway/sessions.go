@@ -325,7 +325,8 @@ func (s *Server) transcript(id string, limit int, order string) (any, *rpcError)
 	}
 	rows := []map[string]any{}
 	for _, m := range msgs {
-		rows = append(rows, map[string]any{"role": m.Role, "content": m.Content, "row_id": m.RowID, "timestamp": m.Timestamp, "row_kind": "message"})
+		// Hermes projects a row's display text as text (tui_gateway/contracts/common.py:171-178).
+		rows = append(rows, map[string]any{"role": m.Role, "text": m.Content, "content": m.Content, "row_id": m.RowID, "timestamp": m.Timestamp, "row_kind": "message"})
 	}
 	return map[string]any{"session_id": id, "rows": rows, "next_cursor": nil, "reset": false}, nil
 }

@@ -41,6 +41,7 @@ import (
 	"github.com/RashKash103/hermes-android/bridge/internal/proxy"
 	"github.com/RashKash103/hermes-android/bridge/internal/push"
 	"github.com/RashKash103/hermes-android/bridge/internal/store"
+	"github.com/RashKash103/hermes-android/bridge/internal/threads"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -196,6 +197,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 		Log:        log,
 		Main:       &mainthread.Resolver{HermesHome: cfg.HermesHome, Key: cfg.MainKey},
 		Approvals:  &approvals.Responder{Dialer: dialer},
+		Threads:    &threads.Client{Dialer: dialer},
 		Inbox:      watcher,
 		Describer:  &inbox.Describer{Dialer: dialer},
 		Foreground: foreground,

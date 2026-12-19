@@ -1,11 +1,14 @@
 package io.github.rashkash103.hermes.push
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.drawable.Icon
+import android.os.Bundle
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.TypefaceSpan
@@ -24,12 +27,17 @@ import java.util.concurrent.ConcurrentHashMap
  * replaces or clears it. Approvals can be answered from the shade, through biometrics; questions
  * by reply or by one of their choices. The lock screen shows only that Hermes is waiting.
  */
-class Notifier(private val context: Context) : NoticeBoard {
+class Notifier(private val context: Context, private val push: PushState? = null) : NoticeBoard, RunBoard {
   private val manager = NotificationManagerCompat.from(context)
 
   /** What each prompt notification showed, to restore it when an answer from it fails. */
   private val shown = ConcurrentHashMap<String, PromptNotice>()
   private val replied: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+  private data class Working(val title: String?, val since: Long)
+  private val working = ConcurrentHashMap<String, Working>()
+  private val hermes = Person.Builder().setName("Hermes").setBot(true).setKey("hermes").build()
+  private val you = Person.Builder().setName("You").setKey("you").build()
 
   init {
     manager.createNotificationChannelsCompat(
@@ -41,6 +49,10 @@ class Notifier(private val context: Context) : NoticeBoard {
         NotificationChannelCompat.Builder(CHANNEL_RUNS, NotificationManager.IMPORTANCE_DEFAULT)
           .setName("Finished runs")
           .setDescription("When Hermes finishes or hits an error while the app is closed")
+          .build(),
+        NotificationChannelCompat.Builder(CHANNEL_WORKING, NotificationManager.IMPORTANCE_LOW)
+          .setName("Runs in progress")
+          .setDescription("A run still going in a thread you left, with Stop")
           .build(),
       ),
     )
@@ -96,9 +108,8 @@ class Notifier(private val context: Context) : NoticeBoard {
   }
 
   private fun question(b: NotificationCompat.Builder, n: PromptNotice) {
-    val hermes = Person.Builder().setName("Hermes").setBot(true).setKey("hermes").build()
     b.setStyle(
-      NotificationCompat.MessagingStyle(Person.Builder().setName("You").setKey("you").build())
+      NotificationCompat.MessagingStyle(you)
         .setConversationTitle(n.thread)
         .addMessage(n.text, System.currentTimeMillis(), hermes),
     )
@@ -167,15 +178,119 @@ class Notifier(private val context: Context) : NoticeBoard {
     shown[tag] = n
   }
 
-  override fun runEnded(n: RunNotice) = post(
-    n.tag,
-    NotificationCompat.Builder(context, CHANNEL_RUNS)
+  override fun runEnded(n: RunNotice) {
+    val b = NotificationCompat.Builder(context, CHANNEL_RUNS)
       .setContentTitle(n.title)
       .setContentText(n.text)
-      .setCategory(NotificationCompat.CATEGORY_STATUS)
+      .setSubText(n.thread)
+      .setCategory(if (n.preview != null) NotificationCompat.CATEGORY_MESSAGE else NotificationCompat.CATEGORY_STATUS)
       .setGroup(GROUP_RUNS)
-      .setContentIntent(open(n.sessionId, n.tag)),
+      .setContentIntent(open(n.sessionId, n.tag))
+      .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+      .setPublicVersion(publicVersion(CHANNEL_RUNS, if (n.failed) "Hermes ran into an error" else "Hermes finished"))
+    if (n.preview != null) {
+      b.setStyle(
+        NotificationCompat.MessagingStyle(you)
+          .setConversationTitle(n.thread)
+          .addMessage(n.preview, System.currentTimeMillis(), hermes),
+      )
+    }
+    b.addAction(replyAction(n.tag, n.sessionId, ThreadReceiver.ACTION_REPLY, if (n.failed) "Try again" else "Reply", "Message Hermes"))
+    post(n.tag, b)
+  }
+
+  /**
+   * A run still going in a thread the user left: Android 16 promotes it to a Live Update, a chip
+   * in the status bar with the time it's been running, and it has Stop.
+   */
+  override fun working(sessionId: String, title: String?, since: Long, note: String?) {
+    if (push?.ready == false) return
+    if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+    val tag = runTag(sessionId)
+    working[sessionId] = Working(title, since)
+    val stop = PendingIntent.getBroadcast(
+      context,
+      (tag + "stop").hashCode(),
+      Intent(context, ThreadReceiver::class.java).setAction(ThreadReceiver.ACTION_STOP)
+        .putExtra(ThreadReceiver.EXTRA_TAG, tag)
+        .putExtra(ThreadReceiver.EXTRA_SESSION_ID, sessionId),
+      PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+    val n = Notification.Builder(context, CHANNEL_WORKING)
+      .setSmallIcon(R.drawable.ic_notifications)
+      .setContentTitle(note ?: "Hermes is working")
+      .setContentText(title?.takeIf { it.isNotBlank() } ?: "Tap to watch it.")
+      .setStyle(Notification.ProgressStyle().setProgressIndeterminate(true))
+      .setOngoing(true)
+      // What setRequestPromotedOngoing (API 36.1) sets; 36.0 reads the same extra.
+      .addExtras(Bundle().apply { putBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING, true) })
+      .setShortCriticalText("Hermes")
+      .setWhen(since)
+      .setShowWhen(true)
+      .setUsesChronometer(true)
+      .setOnlyAlertOnce(true)
+      .setCategory(Notification.CATEGORY_PROGRESS)
+      .setTimeoutAfter(WORKING_MS)
+      .setContentIntent(open(sessionId, tag))
+      .setVisibility(Notification.VISIBILITY_PRIVATE)
+      .setPublicVersion(
+        Notification.Builder(context, CHANNEL_WORKING).setSmallIcon(R.drawable.ic_notifications)
+          .setContentTitle("Hermes is working").build(),
+      )
+      .addAction(Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_stop_filled), "Stop", stop).build())
+      .build()
+    manager.notify(tag, ID, n)
+  }
+
+  override fun notWorking(sessionId: String) {
+    working.remove(sessionId)
+    manager.cancel(runTag(sessionId), ID)
+  }
+
+  /** Stop from the notification didn't go through: it stays, saying so. */
+  fun stopFailed(sessionId: String, why: String) {
+    val w = working[sessionId] ?: return
+    working(sessionId, w.title, w.since, why)
+  }
+
+  /** A reply from a finished run's notification went out: a new run starts. */
+  fun replySent(tag: String, sessionId: String, text: String) {
+    note(tag, sessionId, "Sent", text)
+    working(sessionId, working[sessionId]?.title, System.currentTimeMillis(), null)
+  }
+
+  /** A reply didn't go out. */
+  fun replyFailed(tag: String, sessionId: String, why: String) = note(tag, sessionId, why, "Open Hermes to try again.", timeout = null)
+
+  private fun note(tag: String, sessionId: String, title: String, text: String, timeout: Long? = ANSWERED_MS) = post(
+    tag,
+    NotificationCompat.Builder(context, CHANNEL_RUNS)
+      .setContentTitle(title)
+      .setContentText(text)
+      .setContentIntent(open(sessionId, tag))
+      .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+      .setPublicVersion(publicVersion(CHANNEL_RUNS, "Hermes"))
+      .apply { timeout?.let { setTimeoutAfter(it) } }
+      .setSilent(true),
   )
+
+  private fun replyAction(tag: String, sessionId: String, action: String, label: String, hint: String): NotificationCompat.Action {
+    val pending = PendingIntent.getBroadcast(
+      context,
+      (tag + action).hashCode(),
+      Intent(context, ThreadReceiver::class.java).setAction(action)
+        .putExtra(ThreadReceiver.EXTRA_TAG, tag)
+        .putExtra(ThreadReceiver.EXTRA_SESSION_ID, sessionId),
+      // The system fills in the reply's text, so this one must stay mutable.
+      PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+    return NotificationCompat.Action.Builder(R.drawable.ic_reply, label, pending)
+      .addRemoteInput(RemoteInput.Builder(ThreadReceiver.KEY_TEXT).setLabel(hint).build())
+      .setAllowGeneratedReplies(false)
+      .setAuthenticationRequired(true)
+      .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+      .build()
+  }
 
   override fun clear(tag: String) {
     // After a direct reply Android keeps the notification and ignores a cancel until the app
@@ -193,11 +308,12 @@ class Notifier(private val context: Context) : NoticeBoard {
     replied += tag
   }
 
-  private fun publicVersion() = NotificationCompat.Builder(context, CHANNEL_PROMPTS)
-    .setSmallIcon(R.drawable.ic_notifications)
-    .setContentTitle("Hermes is waiting for you")
-    .setContentText("Unlock to see it.")
-    .build()
+  private fun publicVersion(channel: String = CHANNEL_PROMPTS, title: String = "Hermes is waiting for you") =
+    NotificationCompat.Builder(context, channel)
+      .setSmallIcon(R.drawable.ic_notifications)
+      .setContentTitle(title)
+      .setContentText("Unlock to see it.")
+      .build()
 
   private fun post(tag: String, builder: NotificationCompat.Builder) {
     if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
@@ -218,6 +334,7 @@ class Notifier(private val context: Context) : NoticeBoard {
   companion object {
     const val CHANNEL_PROMPTS = "prompts"
     const val CHANNEL_RUNS = "runs"
+    const val CHANNEL_WORKING = "working"
     const val ACTION_OPEN_THREAD = "io.github.rashkash103.hermes.OPEN_THREAD"
     const val EXTRA_SESSION_ID = "session_id"
     private const val GROUP_RUNS = "runs"
@@ -225,5 +342,6 @@ class Notifier(private val context: Context) : NoticeBoard {
     private const val MAX_CHIPS = 5
     private const val MAX_LABEL = 24
     private const val ANSWERED_MS = 4_000L
+    private const val WORKING_MS = 2 * 60 * 60 * 1000L
   }
 }

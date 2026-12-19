@@ -105,6 +105,14 @@ data class RequestDetail(
   val payload: JsonObject = JsonObject(emptyMap()),
 )
 
+/** GET /v1/sessions/{id}/summary. */
+@Serializable
+data class ThreadSummary(
+  @SerialName("session_id") val sessionId: String,
+  val title: String? = null,
+  val preview: String? = null,
+)
+
 /** A pairing code one phone made for the next (POST /v1/pairing-codes). */
 @Serializable
 data class DeviceInvite(val code: String, val invite: String, @SerialName("expires_at") val expiresAt: String)
@@ -214,6 +222,25 @@ class BridgeApi(
       },
     )
   }
+
+  /** A thread's title and the start of its last reply, for a notification. Null if it's gone. */
+  suspend fun summary(creds: BridgeCredentials, sessionId: String): ThreadSummary? = try {
+    GatewayJson.decodeFromString<ThreadSummary>(signed(creds, "GET", "/v1/sessions/${enc(sessionId)}/summary", null))
+  } catch (e: BridgeException) {
+    if (e.status == 404) null else throw e
+  }
+
+  /** Sends [text] to a thread as the user, e.g. a reply from a notification. */
+  suspend fun sendMessage(creds: BridgeCredentials, sessionId: String, text: String) {
+    signed(creds, "POST", "/v1/sessions/${enc(sessionId)}/messages", buildJsonObject { put("text", text) })
+  }
+
+  /** Stops a thread's running turn. */
+  suspend fun interrupt(creds: BridgeCredentials, sessionId: String) {
+    signed(creds, "POST", "/v1/sessions/${enc(sessionId)}/interrupt", null)
+  }
+
+  private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
 
   /** The phones paired as this user, this one included. */
   suspend fun devices(creds: BridgeCredentials): List<PairedDevice> =

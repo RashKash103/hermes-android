@@ -1,0 +1,200 @@
+// Package threads reads from and writes to one Hermes thread for a phone that isn't connected:
+// what a notification shows when a run ends, a reply typed into it, and Stop on a run in
+// progress. Each call is a short connection of the bridge's own, as approvals are.
+package threads
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/coder/websocket"
+
+	"github.com/RashKash103/hermes-android/bridge/internal/gateway"
+	"github.com/RashKash103/hermes-android/bridge/internal/proxy"
+)
+
+// Dialer opens a connection to the gateway. *gateway.Dialer is one.
+type Dialer interface {
+	Dial(ctx context.Context) (*gateway.Conn, error)
+}
+
+// ErrNotFound means Hermes has no such thread.
+var ErrNotFound = errors.New("no such thread")
+
+// RefusedError is a message the bridge or Hermes would not send, with the reason.
+type RefusedError struct{ Code, Message string }
+
+func (e *RefusedError) Error() string { return e.Code + ": " + e.Message }
+
+// Summary is what a notification shows for a thread.
+type Summary struct {
+	SessionID string `json:"session_id"`
+	Title     string `json:"title,omitempty"`
+	// Preview is the start of Hermes's last reply.
+	Preview string `json:"preview,omitempty"`
+}
+
+// MaxPreview bounds a summary's preview, in runes.
+const MaxPreview = 600
+
+// Client talks to the gateway for one thread at a time.
+type Client struct {
+	Dialer Dialer
+}
+
+type snapshot struct {
+	Generation int64 `json:"execution_generation"`
+	Title      string
+	Approval   bool
+}
+
+// attach resumes the thread without its transcript, which subscribes this connection; closing
+// the connection detaches it.
+func attach(ctx context.Context, ws *websocket.Conn, sessionID string) (*snapshot, error) {
+	raw, err := gateway.Call(ctx, ws, 1, "session.resume", map[string]any{"session_id": sessionID, "omit_messages": true})
+	if err != nil {
+		return nil, refused(err)
+	}
+	var s struct {
+		Generation int64 `json:"execution_generation"`
+		Title      string
+		Info       struct {
+			Title string `json:"title"`
+		} `json:"info"`
+		Prompts []struct {
+			Kind string `json:"kind"`
+		} `json:"prompts"`
+	}
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return nil, err
+	}
+	out := &snapshot{Generation: s.Generation, Title: s.Info.Title}
+	if out.Title == "" {
+		out.Title = s.Title
+	}
+	for _, p := range s.Prompts {
+		out.Approval = out.Approval || p.Kind == "approval"
+	}
+	return out, nil
+}
+
+// Summary returns the thread's title and the start of Hermes's last reply.
+func (c *Client) Summary(ctx context.Context, sessionID string) (*Summary, error) {
+	conn, err := c.Dialer.Dial(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.WS.Close(websocket.StatusNormalClosure, "read")
+	snap, err := attach(ctx, conn.WS, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := gateway.Call(ctx, conn.WS, 2, "session.transcript", map[string]any{"session_id": sessionID, "order": "latest", "limit": 8})
+	if err != nil {
+		return nil, refused(err)
+	}
+	var page struct {
+		Rows []struct {
+			Role    string          `json:"role"`
+			Text    *string         `json:"text"`
+			Content json.RawMessage `json:"content"`
+		} `json:"rows"`
+	}
+	if err := json.Unmarshal(raw, &page); err != nil {
+		return nil, err
+	}
+	out := &Summary{SessionID: sessionID, Title: snap.Title}
+	// Rows are oldest first: the last assistant row with text is the reply.
+	for i := len(page.Rows) - 1; i >= 0; i-- {
+		r := page.Rows[i]
+		if r.Role != "assistant" {
+			continue
+		}
+		text := ""
+		if r.Text != nil {
+			text = *r.Text
+		} else {
+			_ = json.Unmarshal(r.Content, &text)
+		}
+		if text = strings.TrimSpace(text); text != "" {
+			out.Preview = clip(text, MaxPreview)
+			break
+		}
+	}
+	return out, nil
+}
+
+// MaxMessage bounds a message sent from a notification.
+const MaxMessage = 16 << 10
+
+// Send sends text to the thread as the user, through the same check the app socket's
+// prompt.submit goes through (proxy.MessageRefusal).
+func (c *Client) Send(ctx context.Context, sessionID, text string) error {
+	if strings.TrimSpace(text) == "" || len(text) > MaxMessage || !utf8.ValidString(text) {
+		return &RefusedError{"invalid_request", "text is required, at most 16 KiB"}
+	}
+	conn, err := c.Dialer.Dial(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.WS.Close(websocket.StatusNormalClosure, "sent")
+	snap, err := attach(ctx, conn.WS, sessionID)
+	if err != nil {
+		return err
+	}
+	if code, msg := proxy.MessageRefusal(text, snap.Approval); code != "" {
+		return &RefusedError{code, msg}
+	}
+	id := make([]byte, 8)
+	_, _ = rand.Read(id)
+	_, err = gateway.Call(ctx, conn.WS, 2, "prompt.submit", map[string]any{
+		"session_id": sessionID, "text": text, "submission_id": "bridge-" + hex.EncodeToString(id),
+	})
+	return refused(err)
+}
+
+// Interrupt stops the thread's running turn, as the app's Stop does.
+func (c *Client) Interrupt(ctx context.Context, sessionID string) error {
+	conn, err := c.Dialer.Dial(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.WS.Close(websocket.StatusNormalClosure, "stopped")
+	snap, err := attach(ctx, conn.WS, sessionID)
+	if err != nil {
+		return err
+	}
+	_, err = gateway.Call(ctx, conn.WS, 2, "session.interrupt", map[string]any{"session_id": sessionID, "execution_generation": snap.Generation})
+	return refused(err)
+}
+
+func refused(err error) error {
+	var rpcErr *gateway.RPCError
+	if !errors.As(err, &rpcErr) {
+		return err
+	}
+	var data struct {
+		Reason string `json:"reason"`
+	}
+	_ = json.Unmarshal(rpcErr.Data, &data)
+	if data.Reason == "not_found" {
+		return ErrNotFound
+	}
+	if data.Reason == "" {
+		data.Reason = rpcErr.Message
+	}
+	return &RefusedError{data.Reason, rpcErr.Message}
+}
+
+func clip(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	r := []rune(s)
+	return strings.TrimSpace(string(r[:n])) + "…"
+}

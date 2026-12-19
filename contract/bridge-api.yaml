@@ -314,9 +314,13 @@ paths:
         "503": { $ref: "#/components/responses/Error" }
   /v1/sessions/{id}/summary:
     get:
-      summary: Title and latest-message preview for building a notification
+      summary: Title and the start of the last reply, for a "Hermes finished" notification
+      description: >-
+        Read on the bridge's own short connection (`session.resume` without messages, then
+        `session.transcript` newest first). This is where a notification's text comes from; a
+        push never carries any.
       parameters:
-        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: id, in: path, required: true, schema: { type: string, maxLength: 256 } }
       responses:
         "200":
           description: Summary
@@ -324,13 +328,51 @@ paths:
             application/json:
               schema:
                 type: object
+                additionalProperties: false
                 required: [session_id]
                 properties:
                   session_id: { type: string }
-                  title: { type: [string, "null"] }
-                  preview: { type: [string, "null"] }
-                  is_main: { type: boolean }
+                  title: { type: string }
+                  preview: { type: string, maxLength: 1800, description: "Hermes's last reply, cut at 600 characters" }
         "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /v1/sessions/{id}/messages:
+    post:
+      summary: Send a message to a thread, e.g. a reply typed into a notification
+      description: >-
+        The bridge sends `prompt.submit` on its own connection after the same check the app
+        socket's goes through (internal/proxy/policy.go): no slash commands, and no reply Hermes
+        would take as an answer while an approval is open.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, maxLength: 256 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [text]
+              properties:
+                text: { type: string, minLength: 1, maxLength: 16384 }
+      responses:
+        "202": { description: Hermes took it; the run's end comes as a push }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: Refused (`commands_not_allowed`, `approval_requires_signature`) or Hermes refused it
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "503": { $ref: "#/components/responses/Error" }
+  /v1/sessions/{id}/interrupt:
+    post:
+      summary: Stop the thread's running turn, e.g. from a run's progress notification
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, maxLength: 256 } }
+      responses:
+        "204": { description: Stopped, or nothing was running }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /v1/main:
     get:
       summary: Current session ID behind the Matrix DM

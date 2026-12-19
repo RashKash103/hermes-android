@@ -20,9 +20,11 @@ class KeystoreSigner : RequestSigner {
     if (!keyStore.containsAlias(APPROVAL_ALIAS)) {
       try {
         generate(APPROVAL_ALIAS, userAuth = true)
-      } catch (e: IllegalStateException) {
-        // Thrown when no strong biometric is enrolled.
-        throw BiometricRequiredException(e)
+      } catch (e: Exception) {
+        // No strong biometric enrolled: an IllegalStateException, which Android 17 wraps in
+        // another exception.
+        if (generateSequence<Throwable>(e) { it.cause }.any { it is IllegalStateException }) throw BiometricRequiredException(e)
+        throw e
       }
     }
     if (!keyStore.containsAlias(DEVICE_ALIAS)) generate(DEVICE_ALIAS, userAuth = false)

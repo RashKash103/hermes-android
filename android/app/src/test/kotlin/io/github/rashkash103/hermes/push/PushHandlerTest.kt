@@ -3,6 +3,7 @@ package io.github.rashkash103.hermes.push
 import io.github.rashkash103.hermes.core.bridge.BridgeCredentials
 import io.github.rashkash103.hermes.core.bridge.BridgeException
 import io.github.rashkash103.hermes.core.bridge.RequestDetail
+import io.github.rashkash103.hermes.core.bridge.ThreadSummary
 import java.io.IOException
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
@@ -92,6 +93,20 @@ class PushHandlerTest {
     handler.handle(PushPayload(PushPayload.Kind.Error, "turn:t2", null, "s2"))
     assertEquals(listOf("Hermes finished", "Hermes ran into an error"), board.runs.map { it.title })
 
+    // With the bridge's summary: the reply's start, and the thread's live notification goes.
+    val withSummary = Board()
+    PushHandler({ creds }, { _, _ -> null }, withSummary) { _, id -> ThreadSummary(id, "Garden", "Plant them in May.") }
+      .handle(PushPayload(PushPayload.Kind.Done, "turn:t3", null, "s3"))
+    val n = withSummary.runs.single()
+    assertEquals("Plant them in May.", n.preview)
+    assertEquals("Garden", n.thread)
+    assertEquals(listOf("run:s3"), withSummary.cleared)
+    // The summary failing still leaves a notification.
+    val offline = Board()
+    PushHandler({ creds }, { _, _ -> null }, offline) { _, _ -> throw IOException("offline") }
+      .handle(PushPayload(PushPayload.Kind.Done, "turn:t4", null, "s4"))
+    assertEquals("Tap to see the reply.", offline.runs.single().text)
+
     val unpaired = Board()
     PushHandler({ null }, { _, _ -> error("no call") }, unpaired).handle(PushPayload(PushPayload.Kind.Approval, "prompt:a", "a", "s1"))
     assertTrue(unpaired.prompts.isEmpty())
@@ -137,5 +152,30 @@ class PushHandlerTest {
     assertEquals(QuestionAnswers.Outcome.AlreadySettled, settled.answer("s", "q", 3, "dev"))
     val offline = QuestionAnswers({ creds }) { _, _, _, _, _ -> throw IOException("offline") }
     assertEquals(QuestionAnswers.Outcome.Failed, offline.answer("s", "q", 3, "dev"))
+  }
+
+  @Test
+  fun repliesAndStopFromARunsNotification() = runTest {
+    val sent = mutableListOf<String>()
+    val ok = ThreadActions({ creds }, { _, s, t -> sent += "$s:$t" }, { _, s -> sent += "stop:$s" })
+    assertEquals(ThreadActions.Outcome.Done, ok.reply("s1", " more please "))
+    assertEquals(ThreadActions.Outcome.Done, ok.stop("s1"))
+    assertEquals(listOf("s1:more please", "stop:s1"), sent)
+    assertTrue(ok.reply("s1", "  ") is ThreadActions.Outcome.Failed)
+
+    val refused = ThreadActions({ creds }, { _, _, _ -> throw BridgeException(409, "commands_not_allowed", "no") }, { _, _ -> })
+    assertEquals(ThreadActions.Outcome.Failed("Commands can't be sent from here"), refused.reply("s1", "/yolo"))
+    val unpaired = ThreadActions({ null }, { _, _, _ -> error("no call") }, { _, _ -> error("no call") })
+    assertTrue(unpaired.stop("s1") is ThreadActions.Outcome.Failed)
+  }
+
+  @Test
+  fun aPushTargetSaysWhetherPushesWillArrive() = runTest {
+    val ready = mutableListOf<Boolean>()
+    val targets = PushTargets({ creds }, { _, _ -> }, { ready += it }, warn = {})
+    targets.unifiedPush("https://ntfy.example/up1", "key", "auth")
+    targets.none()
+    PushTargets({ creds }, { _, _ -> throw IOException("offline") }, { ready += it }, warn = {}).fcm("token")
+    assertEquals(listOf(true, false), ready)
   }
 }

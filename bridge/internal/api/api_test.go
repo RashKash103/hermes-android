@@ -29,6 +29,7 @@ import (
 	"github.com/RashKash103/hermes-android/bridge/internal/proxy"
 	"github.com/RashKash103/hermes-android/bridge/internal/push"
 	"github.com/RashKash103/hermes-android/bridge/internal/store"
+	"github.com/RashKash103/hermes-android/bridge/internal/threads"
 	"github.com/RashKash103/hermes-android/bridge/internal/userauth"
 )
 
@@ -67,6 +68,7 @@ func newEnv(t *testing.T) *env {
 		Inbox:       watcher,
 		Describer:   &inbox.Describer{Dialer: dialer},
 		Approvals:   &approvals.Responder{Dialer: dialer},
+		Threads:     &threads.Client{Dialer: dialer},
 		Store:       st,
 		Verifier:    &auth.Verifier{Store: st},
 		WebSocket:   &proxy.Handler{Dialer: dialer},

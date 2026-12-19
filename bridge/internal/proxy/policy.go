@@ -134,14 +134,24 @@ func promptSubmit(c *connState, params json.RawMessage) *refusal {
 		Text      string `json:"text"`
 	}
 	_ = json.Unmarshal(params, &p)
-	text := strings.TrimSpace(p.Text)
-	if strings.HasPrefix(text, "/") {
-		return &refusal{"commands_not_allowed", "slash commands can't be sent as messages"}
-	}
-	if c.approvalOpen(p.SessionID) && approvalWords[strings.ToLower(text)] {
-		return &refusal{"approval_requires_signature", "answer the open approval on its card"}
+	if code, msg := MessageRefusal(p.Text, c.approvalOpen(p.SessionID)); code != "" {
+		return &refusal{code, msg}
 	}
 	return nil
+}
+
+// MessageRefusal says why a message can't be sent from the phone, or "" if it can: no slash
+// commands, and no reply Hermes would take as an answer while an approval is open. The bridge's
+// own sends (a reply from a notification) go through it too.
+func MessageRefusal(text string, approvalOpen bool) (code, message string) {
+	t := strings.TrimSpace(text)
+	if strings.HasPrefix(t, "/") {
+		return "commands_not_allowed", "slash commands can't be sent as messages"
+	}
+	if approvalOpen && approvalWords[strings.ToLower(t)] {
+		return "approval_requires_signature", "answer the open approval on its card"
+	}
+	return "", ""
 }
 
 // connState is what one app socket's policy remembers: which approvals are open per session, from

@@ -1,0 +1,96 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"net/http"
+
+	"github.com/RashKash103/hermes-android/bridge/internal/auth"
+	"github.com/RashKash103/hermes-android/bridge/internal/threads"
+)
+
+// ThreadClient is threads.Client.
+type ThreadClient interface {
+	Summary(ctx context.Context, sessionID string) (*threads.Summary, error)
+	Send(ctx context.Context, sessionID, text string) error
+	Interrupt(ctx context.Context, sessionID string) error
+}
+
+func (s *Server) threadID(w http.ResponseWriter, r *http.Request) (string, bool) {
+	if s.Threads == nil {
+		writeError(w, http.StatusServiceUnavailable, "threads_unavailable", "")
+		return "", false
+	}
+	id := r.PathValue("id")
+	if id == "" || len(id) > 256 {
+		writeError(w, http.StatusBadRequest, "invalid_request", "bad session id")
+		return "", false
+	}
+	return id, true
+}
+
+// threadSummary is what a notification shows when a run ends: the title and the start of the
+// last reply. Text comes only from here, signed; never in a push.
+func (s *Server) threadSummary(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.threadID(w, r)
+	if !ok {
+		return
+	}
+	sum, err := s.Threads.Summary(r.Context(), id)
+	if err != nil {
+		s.threadError(w, "summary", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, sum)
+}
+
+// threadSend is a reply typed into a notification. It goes through the check the app socket's
+// prompt.submit does: no slash commands, nothing that would answer an open approval.
+func (s *Server) threadSend(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.threadID(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Text string `json:"text"`
+	}
+	if err := decodeStrict(r.Body, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	if err := s.Threads.Send(r.Context(), id, req.Text); err != nil {
+		s.threadError(w, "send", err)
+		return
+	}
+	dev, _ := auth.FromContext(r.Context())
+	s.log().Info("message sent", "device", dev.Device.ID, "session", id)
+	w.WriteHeader(http.StatusAccepted)
+}
+
+// threadInterrupt is Stop on a run in progress.
+func (s *Server) threadInterrupt(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.threadID(w, r)
+	if !ok {
+		return
+	}
+	if err := s.Threads.Interrupt(r.Context(), id); err != nil {
+		s.threadError(w, "interrupt", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) threadError(w http.ResponseWriter, what string, err error) {
+	var refused *threads.RefusedError
+	switch {
+	case errors.Is(err, threads.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "no such thread")
+	case errors.As(err, &refused) && refused.Code == "invalid_request":
+		writeError(w, http.StatusBadRequest, refused.Code, refused.Message)
+	case refused != nil:
+		writeError(w, http.StatusConflict, refused.Code, refused.Message)
+	default:
+		s.log().Error(what, "err", err)
+		writeError(w, http.StatusServiceUnavailable, "gateway_unavailable", "couldn't reach Hermes")
+	}
+}
