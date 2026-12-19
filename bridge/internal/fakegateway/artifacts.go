@@ -1,8 +1,11 @@
 package fakegateway
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"time"
 )
 
 // artifactDemo is a reply with one block of each kind the app shows rendered ("/artifacts").
@@ -45,6 +48,16 @@ func (s *Server) showArtifact(sess *session) {
 			"Water every **second** morning; mulch once the soil warms.")
 }
 
+// dashboardRuns counts "/dashboard" calls, so each one is a visibly newer version.
+func (s *Server) dashboardRuns() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if a, ok := s.artifacts["pipeline-pulse"]; ok {
+		return a["version"].(int) + 1
+	}
+	return 1
+}
+
 // showDashboard is "/dashboard": a show_artifact call with a dashboard of every section type.
 func (s *Server) showDashboard(sess *session) {
 	days := []string{"Dec 6", "Dec 7", "Dec 8", "Dec 9", "Dec 10", "Dec 11", "Dec 12", "Dec 13", "Dec 14", "Dec 15", "Dec 16", "Dec 17", "Dec 18", "Dec 19"}
@@ -53,7 +66,7 @@ func (s *Server) showDashboard(sess *session) {
 		"subtitle": "main · last 14 days · 412 runs",
 		"sections": []any{
 			map[string]any{"type": "stats", "items": []any{
-				map[string]any{"label": "Success rate", "value": "91%", "delta": "+3.2 pts", "trend": "up"},
+				map[string]any{"label": "Success rate", "value": fmt.Sprintf("%d%%", 90+s.dashboardRuns()), "delta": "+3.2 pts", "trend": "up"},
 				map[string]any{"label": "Median run", "value": "6m 12s", "delta": "+48s", "trend": "up", "good": false},
 				map[string]any{"label": "Runs", "value": "412", "delta": "−5%", "trend": "down", "tone": "neutral"},
 				map[string]any{"label": "Flaky tests", "value": "7", "delta": "2 new", "trend": "up", "tone": "warning", "caption": "Quarantined: 3"},
@@ -103,10 +116,37 @@ func (s *Server) showDashboard(sess *session) {
 	s.showArtifactCall(sess, "Pipeline pulse", "dashboard", "pipeline-pulse", string(content))
 }
 
+// artifactRef is the hash the app pins an artifact by, as the plugin computes it.
+func artifactRef(id string) string {
+	sum := sha256.Sum256([]byte("tool:" + id))
+	return hex.EncodeToString(sum[:])[:16]
+}
+
+// storedArtifact is plugin.hermes-android.artifact: the newest version of an id or ref.
+func (s *Server) storedArtifact(id, ref string) map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k, a := range s.artifacts {
+		if k == id || (ref != "" && artifactRef(k) == ref) {
+			return a
+		}
+	}
+	return map[string]any{"error": "not_found"}
+}
+
 // showArtifactCall streams a show_artifact tool call and stores it as Hermes would.
 func (s *Server) showArtifactCall(sess *session, title, kind, id, content string) {
 	s.mu.Lock()
 	callID := fmt.Sprintf("call_art_%d", sess.nextRow+1)
+	if s.artifacts == nil {
+		s.artifacts = map[string]map[string]any{}
+	}
+	version := 1
+	if old, ok := s.artifacts[id]; ok {
+		version = old["version"].(int) + 1
+	}
+	s.artifacts[id] = map[string]any{"id": id, "ref": artifactRef(id), "title": title, "kind": kind, "content": content,
+		"version": version, "updated_at": float64(time.Now().Unix())}
 	s.mu.Unlock()
 	args := map[string]any{"title": title, "kind": kind, "id": id, "content": content}
 	body, _ := json.Marshal(map[string]any{"artifact_id": id, "title": title, "kind": kind,

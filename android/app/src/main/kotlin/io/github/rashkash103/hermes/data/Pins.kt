@@ -81,6 +81,7 @@ class PinRepository(
   private val remote: suspend () -> StateRemote?,
   private val gateway: Gateway,
   private val cache: PinCache,
+  private val live: LiveArtifacts = LiveArtifacts(gateway),
 ) {
   private val _pins = MutableStateFlow<List<PinnedArtifact>>(emptyList())
   val pins: StateFlow<List<PinnedArtifact>> = _pins.asStateFlow()
@@ -97,8 +98,12 @@ class PinRepository(
     val r = remote() ?: return false
     return try {
       show(pinsOf(r.get().state))
-      // Pinned on another phone: read them now, so their cards show what they are.
-      _pins.value.filter { it.artifact == null }.forEach { refresh(it.pin.key) }
+      // The plugin's newest copy of each, so the cards show today's numbers; a pin it doesn't have
+      // and this phone hasn't read (pinned on another phone) comes from its thread.
+      for (p in _pins.value) {
+        val newer = live.byRef(p.pin.ref)
+        if (newer != null) store(p.pin, newer) else if (p.artifact == null) refresh(p.pin.key)
+      }
       true
     } catch (e: CancellationException) {
       throw e
@@ -114,13 +119,15 @@ class PinRepository(
     _pins.value = emptyList()
   }
 
-  fun isPinned(thread: String, artifact: Artifact): Boolean = _pins.value.any { it.pin.key == "$thread/${refOf(artifact.pinId)}" }
+  fun isPinned(thread: String, artifact: Artifact): Boolean =
+    refOf(artifact.pinId).let { ref -> _pins.value.any { it.pin.ref == ref && (it.pin.thread == thread || artifact.id != null) } }
 
   /** Pins [artifact] of [thread]. Returns why it couldn't, or null. */
   suspend fun pin(thread: String, artifact: Artifact, now: Long = System.currentTimeMillis()): String? {
     val pin = Pin(thread, refOf(artifact.pinId), artifact.kind.name, now)
     store(pin, artifact)
-    return mutate { list -> if (list.any { it.key == pin.key }) list else (listOf(pin) + list).take(MAX_PINS) }
+    // One pin per artifact: a tool artifact's id is the same in every thread that revised it.
+    return mutate { list -> if (list.any { it.key == pin.key }) list else (listOf(pin) + list.filterNot { it.ref == pin.ref }).take(MAX_PINS) }
   }
 
   /** Unpins it. Returns why it couldn't, or null. */
@@ -141,6 +148,12 @@ class PinRepository(
   /** Reads the pin's thread for the artifact's newest version. Null when it's gone or unreachable. */
   suspend fun refresh(key: String): Artifact? {
     val pin = _pins.value.firstOrNull { it.pin.key == key }?.pin ?: return null
+    // The plugin's copy first: it follows revisions from any thread. Fenced blocks, or a Hermes
+    // without the plugin's store, come from the thread itself.
+    live.byRef(pin.ref)?.let { a ->
+      store(pin, a)
+      return a
+    }
     val rows = ArrayList<JsonObject>()
     var cursor: String? = null
     return try {

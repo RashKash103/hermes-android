@@ -557,6 +557,18 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 			return nil, unknownMethod(method)
 		}
 		return s.pluginPrompts(), nil
+	case "plugin.hermes-android.artifact":
+		if s.opts.NoPlugin {
+			return nil, unknownMethod(method)
+		}
+		var p struct {
+			ID  string `json:"id"`
+			Ref string `json:"ref"`
+		}
+		if e := decode(params, []string{"id", "ref"}, &p); e != nil {
+			return nil, e
+		}
+		return s.storedArtifact(p.ID, p.Ref), nil
 	case "plugin.hermes-android.transcribe":
 		if s.opts.NoPlugin {
 			return nil, unknownMethod(method)

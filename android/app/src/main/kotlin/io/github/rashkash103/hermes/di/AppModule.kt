@@ -244,7 +244,11 @@ object AppModule {
 
   @Provides
   @Singleton
-  fun pins(settings: SettingsStore, bridge: BridgeApi, gateway: Gateway, @ApplicationContext context: Context) =
+  fun liveArtifacts(gateway: Gateway) = io.github.rashkash103.hermes.data.LiveArtifacts(gateway)
+
+  @Provides
+  @Singleton
+  fun pins(settings: SettingsStore, bridge: BridgeApi, gateway: Gateway, live: io.github.rashkash103.hermes.data.LiveArtifacts, @ApplicationContext context: Context) =
     io.github.rashkash103.hermes.data.PinRepository(
       remote = {
         settings.currentCredentials()?.let { creds ->
@@ -257,6 +261,7 @@ object AppModule {
       },
       gateway = gateway,
       cache = io.github.rashkash103.hermes.data.FilePinCache(java.io.File(context.filesDir, "pins")),
+      live = live,
     )
 
   @Provides

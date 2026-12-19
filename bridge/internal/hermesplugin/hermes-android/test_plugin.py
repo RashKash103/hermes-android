@@ -4,6 +4,7 @@
 """
 import importlib.util
 import json
+import os
 import pathlib
 import sys
 import types
@@ -51,7 +52,7 @@ class PluginTest(unittest.TestCase):
 
     def test_registers_hooks_and_rpc(self):
         self.assertEqual(set(self.ctx.hooks), {"on_session_prompt", "on_session_prompt_settled", "on_session_end"})
-        self.assertEqual(set(self.ctx.rpcs), {"prompts", "transcribe"})
+        self.assertEqual(set(self.ctx.rpcs), {"prompts", "transcribe", "artifact"})
         toolset, schema, _, kw = self.ctx.tools["show_artifact"]
         self.assertEqual(schema["name"], "show_artifact")
         # Only on the surface that can show it, never on messaging platforms.
@@ -156,10 +157,34 @@ class ShowArtifactTest(unittest.TestCase):
             self.assertIn(why, out["error"])
 
     def setUp(self):
+        import tempfile
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        old = os.environ.get("HERMES_HOME")
+        os.environ["HERMES_HOME"] = home.name
+        self.addCleanup(lambda: os.environ.__setitem__("HERMES_HOME", old) if old is not None else os.environ.pop("HERMES_HOME", None))
+        self.home = home.name
         self.mod = load()
 
     def call(self, **args):
         return json.loads(self.mod.show_artifact(args))
+
+    def test_keeps_the_newest_version_for_the_app_to_read(self):
+        self.call(title="Pulse", kind="markdown", content="# v1")
+        out = self.call(title="Pulse", kind="markdown", content="# v2")
+        self.assertEqual(out["version"], 2)
+        by_id = self.mod.get_artifact({"id": "pulse"})
+        self.assertEqual((by_id["content"], by_id["version"]), ("# v2", 2))
+        # The app pins by a hash of "tool:<id>" (PinRepository.refOf); the same one finds it.
+        import hashlib
+        ref = hashlib.sha256(b"tool:pulse").hexdigest()[:16]
+        self.assertEqual(self.mod.get_artifact({"ref": ref})["title"], "Pulse")
+        self.assertTrue(os.path.exists(os.path.join(self.home, "hermes-android", "artifacts", "pulse.json")))
+
+    def test_reading_takes_only_an_id_or_a_ref(self):
+        self.assertEqual(self.mod.get_artifact({"id": "../../etc/passwd"}), {"error": "pass an id or a ref"})
+        self.assertEqual(self.mod.get_artifact({"ref": "zz"}), {"error": "pass an id or a ref"})
+        self.assertEqual(self.mod.get_artifact({"id": "missing"}), {"error": "not_found"})
 
     def test_names_a_new_artifact(self):
         out = self.call(title="Garden plan", kind="markdown", content="# Plan")

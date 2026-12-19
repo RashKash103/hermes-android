@@ -84,6 +84,8 @@ type Server struct {
 	// Received records every frame clients sent, for assertions.
 	received []json.RawMessage
 	closed   bool
+	// artifacts is what the plugin keeps of each show_artifact id: its newest version.
+	artifacts map[string]map[string]any
 }
 
 // Start launches the control socket and the WebSocket listener.

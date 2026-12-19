@@ -67,12 +67,15 @@ data class ThreadKey(
 @Serializable
 data class SubagentKey(val sessionId: String, val subagentId: String, val goal: String) : NavKey
 
+/** Hands the paired app's artifact viewers their live source. */
+@dagger.hilt.android.lifecycle.HiltViewModel
+class LiveArtifactsViewModel @javax.inject.Inject constructor(val live: io.github.rashkash103.hermes.data.LiveArtifacts) : androidx.lifecycle.ViewModel()
+
 /**
  * Once paired: the thread list, and the threads opened from it. On a wide window (an unfolded
  * foldable, a tablet) the list and the open thread sit side by side, and a subagent opens as a
  * third pane; folded, the same back stack shows one pane at a time.
  */
-@OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
 fun PairedNavigation(
   onUnpair: () -> Unit,
@@ -80,6 +83,21 @@ fun PairedNavigation(
   onOpened: () -> Unit = {},
   shared: io.github.rashkash103.hermes.data.Shared? = null,
   onShared: () -> Unit = {},
+) {
+  val live = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel<LiveArtifactsViewModel>().live
+  androidx.compose.runtime.CompositionLocalProvider(io.github.rashkash103.hermes.ui.artifacts.LocalLiveArtifacts provides live) {
+    PairedNavigationContent(onUnpair, openSession, onOpened, shared, onShared)
+  }
+}
+
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+@Composable
+private fun PairedNavigationContent(
+  onUnpair: () -> Unit,
+  openSession: String?,
+  onOpened: () -> Unit,
+  shared: io.github.rashkash103.hermes.data.Shared?,
+  onShared: () -> Unit,
 ) {
   val backStack = rememberNavBackStack(ThreadsKey)
   // Never pops the thread list: two back events in a row (a double tap on a top-bar arrow, a

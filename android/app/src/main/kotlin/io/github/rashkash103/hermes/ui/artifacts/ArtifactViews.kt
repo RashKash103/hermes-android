@@ -81,6 +81,12 @@ data class ArtifactPins(val pinned: Set<String>, val toggle: (Artifact) -> Unit)
 
 val LocalArtifactPins = androidx.compose.runtime.compositionLocalOf<ArtifactPins?> { null }
 
+/** Where an open viewer finds a newer version of a show_artifact artifact; null in previews. */
+val LocalLiveArtifacts = androidx.compose.runtime.staticCompositionLocalOf<io.github.rashkash103.hermes.data.LiveArtifacts?> { null }
+
+/** How often an open viewer looks for a newer version. */
+private const val LIVE_POLL_MILLIS = 30_000L
+
 internal fun ArtifactKind.iconRes(): Int = icon()
 
 /** A block of a reply the app can show rendered: its kind and title, Open, and its code on demand. */
@@ -146,8 +152,21 @@ private fun CodeBlock(source: String, modifier: Modifier = Modifier) {
 /** The artifact full screen, rendered; or its code. Share sends the code as text. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ArtifactViewer(artifact: Artifact, onDismiss: () -> Unit, onOpenThread: (() -> Unit)? = null) {
+fun ArtifactViewer(given: Artifact, onDismiss: () -> Unit, onOpenThread: (() -> Unit)? = null) {
   val pins = LocalArtifactPins.current
+  // A tool artifact stays live while open: a revision from any thread or scheduled job replaces it.
+  val live = LocalLiveArtifacts.current
+  var artifact by remember(given) { mutableStateOf(given) }
+  given.id?.let { id ->
+    if (live != null) {
+      androidx.compose.runtime.LaunchedEffect(id) {
+        while (true) {
+          live.byId(id)?.let { newer -> if (newer.source != artifact.source) artifact = newer }
+          kotlinx.coroutines.delay(LIVE_POLL_MILLIS)
+        }
+      }
+    }
+  }
   var showCode by rememberSaveable { mutableStateOf(false) }
   val context = LocalContext.current
   Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {

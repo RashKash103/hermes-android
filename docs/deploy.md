@@ -117,8 +117,10 @@ It also gives the agent a `show_artifact` tool (toolset `hermes-android`, on by 
 the CLI's toolsets, which gateway sessions use; messaging platforms don't get it). The agent hands
 over a dashboard, document, web page, diagram, chart, image or table, and the app draws the call as
 a card that opens full screen. A dashboard is JSON sections (stat tiles, charts, tables, notes, lists,
-progress, a timeline) that the app draws as native Material UI, with no WebView. The tool checks the input and names the artifact; it stores nothing and
-sends nothing. Turn it off with `hermes tools` like any toolset.
+progress, a timeline) that the app draws as native Material UI, with no WebView. The tool checks the input, names the artifact and keeps its newest
+version in `$HERMES_HOME/hermes-android/artifacts` (at most 200, oldest dropped first); it sends
+nothing anywhere. The app reads that copy with `plugin.hermes-android.artifact`, so a pinned or open
+artifact shows a revision made in any thread, a scheduled job's included, without a model call. Turn it off with `hermes tools` like any toolset.
 
 `install-plugin` replaces only `plugins/hermes-android`. It is the one thing the bridge image
 writes to Hermes' files, and only from the init container. Once Hermes is up, the bridge logs

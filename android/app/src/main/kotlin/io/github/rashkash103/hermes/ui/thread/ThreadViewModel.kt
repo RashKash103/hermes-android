@@ -120,7 +120,8 @@ class ThreadViewModel @Inject constructor(
   /** The pin refs of this thread's pinned artifacts, for the viewer's pin button. */
   val pinned: StateFlow<Set<String>> = (pins?.pins ?: MutableStateFlow(emptyList()))
     .combine(repository.transcript.map { it?.sessionId }.distinctUntilChanged()) { list, id ->
-      list.filter { it.pin.thread == id }.map { it.pin.ref }.toSet()
+      // A tool artifact is pinned whichever thread pinned it; a fenced block only in its own.
+      list.filter { it.pin.thread == id || it.artifact?.id != null }.map { it.pin.ref }.toSet()
     }
     .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), emptySet())
 
@@ -129,8 +130,9 @@ class ThreadViewModel @Inject constructor(
     val p = pins ?: return
     val thread = repository.transcript.value?.sessionId ?: return
     viewModelScope.launch {
-      val key = thread + "/" + io.github.rashkash103.hermes.data.PinRepository.refOf(artifact.pinId)
-      val failure = if (p.isPinned(thread, artifact)) p.unpin(key) else p.pin(thread, artifact)
+      val ref = io.github.rashkash103.hermes.data.PinRepository.refOf(artifact.pinId)
+      val existing = p.pins.value.firstOrNull { it.pin.ref == ref && (it.pin.thread == thread || artifact.id != null) }
+      val failure = if (existing != null) p.unpin(existing.pin.key) else p.pin(thread, artifact)
       failure?.let { notice.value = it }
     }
   }

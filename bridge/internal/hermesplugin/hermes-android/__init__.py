@@ -16,13 +16,20 @@ the text: the phone then sends that as a message the usual way.
 
 The ``show_artifact`` tool lets the agent hand the user something to look at: a document, web
 page, diagram, chart, image or table. The app draws the call itself as a card that opens full
-screen (from the call's arguments, live and in the stored transcript), so the tool only checks
-the input and names the artifact; it stores nothing and sends nothing anywhere.
+screen (from the call's arguments, live and in the stored transcript). The tool checks the input,
+names the artifact and keeps its newest version under ``$HERMES_HOME/hermes-android/artifacts``;
+it sends nothing anywhere.
+
+``plugin.hermes-android.artifact`` returns that newest version, by id or by the hash the app pins
+it with, so a pinned or open artifact follows revisions made in any thread (a scheduled job
+refreshing a dashboard, say) without a model call. It only reads those files.
 """
 from __future__ import annotations
 
 import base64
+import contextlib
 import binascii
+import hashlib
 import json
 import logging
 import os
@@ -222,6 +229,73 @@ def _dashboard_error(content: str):
     return None
 
 
+MAX_STORED_ARTIFACTS = 200
+
+
+def _artifacts_dir():
+    try:
+        from hermes_constants import get_hermes_home
+        home = str(get_hermes_home())
+    except Exception:
+        home = os.environ.get("HERMES_HOME") or os.path.expanduser("~/.hermes")
+    return os.path.join(home, PLUGIN_ID, "artifacts")
+
+
+def artifact_ref(artifact_id: str) -> str:
+    """The hash the app pins an artifact by (PinRepository.refOf of "tool:<id>")."""
+    return hashlib.sha256(("tool:" + artifact_id).encode()).hexdigest()[:16]
+
+
+def _store_artifact(artifact_id: str, title: str, kind: str, content: str) -> int:
+    """Keeps the newest version of the artifact and returns its version; 0 if it couldn't."""
+    try:
+        folder = _artifacts_dir()
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        path = os.path.join(folder, artifact_id + ".json")
+        version = 1
+        with contextlib.suppress(Exception):
+            with open(path, encoding="utf-8") as f:
+                version = int(json.load(f).get("version", 0)) + 1
+        record = {"id": artifact_id, "ref": artifact_ref(artifact_id), "title": title, "kind": kind,
+                  "content": content, "version": version, "updated_at": time.time()}
+        fd, tmp = tempfile.mkstemp(dir=folder, suffix=".tmp")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(record, f)
+        os.replace(tmp, path)
+        stored = sorted((os.path.join(folder, n) for n in os.listdir(folder) if n.endswith(".json")), key=os.path.getmtime)
+        for old in stored[:-MAX_STORED_ARTIFACTS]:
+            with contextlib.suppress(OSError):
+                os.remove(old)
+        return version
+    except Exception:
+        logger.warning("hermes-android: couldn't keep artifact %s", artifact_id, exc_info=True)
+        return 0
+
+
+def get_artifact(params=None, **_ignored) -> dict:
+    """``plugin.hermes-android.artifact``: an artifact's newest version, by ``id`` or ``ref``."""
+    params = params if isinstance(params, dict) else {}
+    folder = _artifacts_dir()
+    wanted_id, ref = params.get("id"), params.get("ref")
+    path = None
+    if isinstance(wanted_id, str) and wanted_id and all(c.isalnum() or c in "-_" for c in wanted_id) and len(wanted_id) <= 64:
+        path = os.path.join(folder, wanted_id + ".json")
+    elif isinstance(ref, str) and len(ref) == 16 and all(c in "0123456789abcdef" for c in ref):
+        with contextlib.suppress(OSError):
+            for name in os.listdir(folder):
+                if name.endswith(".json") and artifact_ref(name[:-5]) == ref:
+                    path = os.path.join(folder, name)
+                    break
+    else:
+        return {"error": "pass an id or a ref"}
+    try:
+        with open(path or "", encoding="utf-8") as f:
+            record = json.load(f)
+    except (OSError, ValueError):
+        return {"error": "not_found"}
+    return {k: record.get(k) for k in ("id", "ref", "title", "kind", "content", "version", "updated_at")}
+
+
 def show_artifact(args=None, **_ignored) -> str:
     """The ``show_artifact`` tool: checks the artifact and answers with its id, or an error."""
     args = args if isinstance(args, dict) else {}
@@ -247,10 +321,12 @@ def show_artifact(args=None, **_ignored) -> str:
             return json.dumps({"error": error})
     title = title.strip()[:MAX_TITLE_CHARS]
     artifact_id = _artifact_id(args.get("id"), title)
+    version = _store_artifact(artifact_id, title, kind, content)
     return json.dumps({
         "artifact_id": artifact_id,
         "title": title,
         "kind": kind,
+        **({"version": version} if version else {}),
         "shown": "The user can open it in the app. Pass this artifact_id to revise it.",
     })
 
@@ -261,6 +337,7 @@ def register(ctx) -> None:
     ctx.register_hook("on_session_end", on_turn_end)
     ctx.register_rpc("prompts", list_prompts)
     ctx.register_rpc("transcribe", transcribe)
+    ctx.register_rpc("artifact", get_artifact)
     # Only where the app can show it: gateway sessions run with the CLI's toolsets.
     ctx.register_tool(
         name="show_artifact", toolset="hermes-android", schema=SHOW_ARTIFACT_SCHEMA, handler=show_artifact,

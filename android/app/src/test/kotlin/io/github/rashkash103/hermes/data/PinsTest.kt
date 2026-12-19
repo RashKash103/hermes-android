@@ -120,9 +120,39 @@ class PinsTest {
     val got = phone.pins.value.single().artifact!!
     assertEquals("# Pulse v2", got.source)
     assertEquals(2, got.version)
-    assertEquals("latest", (gw.calls.first().second["order"] as JsonPrimitive).content)
+    // No plugin store here (the method is unknown): it read the thread, newest first.
+    assertEquals("plugin.hermes-android.artifact", gw.calls.first().first)
+    assertEquals("latest", (gw.calls.first { it.first == "session.transcript" }.second["order"] as JsonPrimitive).content)
     phone.forget()
     assertTrue(phone.pins.value.isEmpty())
+  }
+
+  @Test
+  fun thePluginsCopyWinsOverTheThread() = runBlocking {
+    val bridge = Bridge()
+    PinRepository({ bridge }, ThreadRepositoryTest.FakeGateway(), MemoryCache()).pin("t1", pulse)
+    val gw = ThreadRepositoryTest.FakeGateway()
+    gw.handlers["plugin.hermes-android.artifact"] = { p ->
+      assertEquals(PinRepository.refOf("tool:pulse"), (p["ref"] as JsonPrimitive).content)
+      GatewayJson.parseToJsonElement("""{"id": "pulse", "title": "Pulse", "kind": "markdown", "content": "# From a cron job", "version": 7}""")
+    }
+    val phone = PinRepository({ bridge }, gw, MemoryCache())
+    phone.load()
+    val got = phone.pins.value.single().artifact!!
+    assertEquals("# From a cron job", got.source)
+    assertEquals(7, got.version)
+    assertTrue(gw.calls.none { it.first == "session.transcript" })
+    assertNull(LiveArtifacts.parse(GatewayJson.parseToJsonElement("""{"error": "not_found"}""") as JsonObject))
+  }
+
+  @Test
+  fun aToolArtifactIsPinnedOnceWhicheverThreadPinsIt() = runBlocking {
+    val bridge = Bridge()
+    val pins = PinRepository({ bridge }, ThreadRepositoryTest.FakeGateway(), MemoryCache())
+    pins.pin("t1", pulse)
+    assertTrue(pins.isPinned("t2", pulse))
+    pins.pin("t2", pulse.copy(source = "# v2"))
+    assertEquals(listOf("t2"), PinRepository.pinsOf(bridge.state).map { it.thread })
   }
 
   @Test
