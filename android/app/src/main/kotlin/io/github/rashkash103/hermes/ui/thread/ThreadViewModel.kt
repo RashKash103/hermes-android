@@ -80,6 +80,8 @@ data class ThreadUiState(
   val commands: List<SlashCommand> = SlashCommands.APP,
   /** Text a command asked to put in the composer, once. */
   val prefill: String? = null,
+  /** A passage to quote above whatever is in the composer, once. */
+  val quote: String? = null,
   /** Files on their way into the next message. */
   val attachments: List<Attachment> = emptyList(),
   /** This thread's messages in the outbox, oldest first. */
@@ -163,6 +165,7 @@ class ThreadViewModel @Inject constructor(
   private val notice = MutableStateFlow<String?>(null)
   private val commands = MutableStateFlow(SlashCommands.APP)
   private val prefill = MutableStateFlow<String?>(null)
+  private val quote = MutableStateFlow<String?>(null)
   private val attachments = MutableStateFlow<List<Attachment>>(emptyList())
   private val transcribing = MutableStateFlow(false)
   private val editing = MutableStateFlow<Long?>(null)
@@ -183,6 +186,7 @@ class ThreadViewModel @Inject constructor(
       .combine(combine(commands, prefill, attachments) { c, p, a -> Triple(c, p, a) }) { s, (c, p, a) ->
         s.copy(commands = c, prefill = p, attachments = a)
       }
+      .combine(quote) { s, q -> s.copy(quote = q) }
       .combine(outbox?.items ?: kotlinx.coroutines.flow.flowOf(emptyList())) { s, queued ->
         s.copy(outbox = queued.filter { it.sessionId == s.transcript?.sessionId })
       }
@@ -636,8 +640,14 @@ class ThreadViewModel @Inject constructor(
     viewModelScope.launch { runCatching { repository.detach(path) } }
   }
 
+  /** Starts a message quoting a passage of a reply. */
+  fun askAbout(text: String) {
+    quote.value = text
+  }
+
   fun prefillUsed() {
     prefill.value = null
+    quote.value = null
   }
 
   /**

@@ -147,6 +147,7 @@ fun ThreadRoute(
     }
   }
   androidx.compose.runtime.CompositionLocalProvider(
+    io.github.rashkash103.hermes.ui.components.LocalAskAbout provides viewModel::askAbout,
     io.github.rashkash103.hermes.ui.artifacts.LocalArtifactPins provides io.github.rashkash103.hermes.ui.artifacts.ArtifactPins(pinned, viewModel::togglePin),
     // Already in the thread: a form's "Open thread" is closing the viewer.
     io.github.rashkash103.hermes.ui.artifacts.LocalArtifactThread provides (state.transcript?.sessionId ?: sessionId)?.let { io.github.rashkash103.hermes.ui.artifacts.ArtifactThread(it) },
@@ -452,6 +453,7 @@ fun ThreadScreen(
         onStop = onStop,
         commands = state.commands,
         prefill = state.prefill,
+        quote = state.quote,
         onPrefillUsed = events.onPrefillUsed,
         initialText = initialText,
         dictateOnOpen = dictate,
@@ -717,6 +719,8 @@ fun Composer(
   commands: List<SlashCommand> = emptyList(),
   prefill: String? = null,
   onPrefillUsed: () -> Unit = {},
+  /** Put above the draft rather than in place of it. */
+  quote: String? = null,
   initialText: String = "",
   /** Open dictation once, as soon as the mic is there (a new thread from the widget's mic). */
   dictateOnOpen: Boolean = false,
@@ -740,6 +744,12 @@ fun Composer(
   LaunchedEffect(prefill) {
     if (prefill != null) {
       text = prefill
+      onPrefillUsed()
+    }
+  }
+  LaunchedEffect(quote) {
+    if (quote != null) {
+      text = quote + text.trimStart()
       onPrefillUsed()
     }
   }

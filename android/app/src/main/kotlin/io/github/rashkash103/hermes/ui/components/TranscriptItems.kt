@@ -251,7 +251,7 @@ fun AssistantMessage(item: TranscriptItem.Assistant, modifier: Modifier = Modifi
     val parts = remember(item.text) { ArtifactBlocks.split(item.text) }
     if (parts.size == 1 && parts[0] is ReplyPart.Text) {
       val state = rememberMarkdownState(item.text, retainState = true, immediate = true)
-      SelectionContainer {
+      AskableSelection {
         Markdown(state, modifier = Modifier.fillMaxWidth())
       }
     } else {
@@ -259,7 +259,7 @@ fun AssistantMessage(item: TranscriptItem.Assistant, modifier: Modifier = Modifi
         when (part) {
           is ReplyPart.Text -> {
             val state = rememberMarkdownState(part.markdown, retainState = true, immediate = true)
-            SelectionContainer { Markdown(state, modifier = Modifier.fillMaxWidth()) }
+            AskableSelection { Markdown(state, modifier = Modifier.fillMaxWidth()) }
           }
           is ReplyPart.Block -> ArtifactCard(part.artifact)
         }
