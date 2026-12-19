@@ -54,6 +54,7 @@ type Options struct {
 // Server is a running fake gateway.
 type Server struct {
 	procCount  int
+	restores   []string // rollback.restore calls that went through: "session hash file"
 	opts       Options
 	InstanceID string
 	ProfileID  string
@@ -309,4 +310,11 @@ func randomToken() string {
 		out[i] = alphabet[int(b[i%32]+byte(i))%64]
 	}
 	return string(out)
+}
+
+// Restores lists the rollback.restore calls that went through, for tests.
+func (s *Server) Restores() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.restores...)
 }

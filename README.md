@@ -29,7 +29,7 @@ and the small bridge that connects it to the agent's gateway.
 | M4 | Stop/steer, slash commands, models, usage | Done: Stop, Steer, slash commands and skills, models, usage, thinking, subagents (read, steer, stop) |
 | M5 | Share sheet, attachments, voice, widget, offline outbox | In: share text, photos and files to a new thread; attach photos and files in the composer; Quick Settings tile and app shortcut for a new thread; offline outbox; dictation (tap the mic) and voice notes Hermes transcribes (hold it); home-screen widget (what needs you, Main, recent threads, new thread and dictate buttons) |
 | M6 | PR cards, routines, scheduled deliveries | |
-| — | Thread tools | In: edit a message, ask again, or branch a thread from any reply; background processes (list, stop); diagrams, charts, SVG and web pages in replies open full screen, rendered on the phone with no network access; documents, pages, charts and tables Hermes hands over with the plugin's `show_artifact` tool, versioned when it revises them |
+| — | Thread tools | In: edit a message, ask again, or branch a thread from any reply; background processes (list, stop); checkpoints (see what changed, restore with biometrics); diagrams, charts, SVG and web pages in replies open full screen, rendered on the phone with no network access; documents, pages, charts and tables Hermes hands over with the plugin's `show_artifact` tool, versioned when it revises them |
 | — | Foldables and tablets | Done: list and thread side by side when unfolded (a subagent as a third pane), one pane folded; folding keeps the open thread and draft |
 
 ## Security model
@@ -45,6 +45,8 @@ and the small bridge that connects it to the agent's gateway.
   for each use. The bridge refuses approvals sent any other way and logs every one.
 - Push messages carry IDs only. The phone fetches the content over the authenticated channel.
 - The bridge holds no model, GitHub or Google account credentials.
+- Restoring a checkpoint rewrites files and can undo a turn, so it is signed with the approval key
+  like an approval, and logged; the socket only lists checkpoints and shows their diffs.
 - Diagrams, charts and web pages from replies render in a WebView that loads only the app's
   bundled renderers: a content security policy refuses every network request, there is no file
   access and no JavaScript bridge, and HTML runs in a sandboxed frame.

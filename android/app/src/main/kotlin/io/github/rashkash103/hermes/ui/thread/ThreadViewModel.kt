@@ -1,5 +1,9 @@
 package io.github.rashkash103.hermes.ui.thread
 
+import io.github.rashkash103.hermes.data.RestoreOutcome
+import io.github.rashkash103.hermes.data.Checkpoint
+import io.github.rashkash103.hermes.data.CheckpointsState
+import io.github.rashkash103.hermes.data.CheckpointRestorer
 import io.github.rashkash103.hermes.data.TranscriptReducer
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -84,6 +88,8 @@ data class ThreadUiState(
   val editing: Long? = null,
   /** A branch was made: the screen opens this thread once, then calls branchOpened. */
   val branchedTo: String? = null,
+  /** The checkpoints sheet, when open. */
+  val checkpoints: CheckpointsState? = null,
 ) {
   val canSend: Boolean get() = transcript != null && connection == ConnectionState.Connected
 
@@ -105,6 +111,7 @@ class ThreadViewModel @Inject constructor(
   private val valueSender: ValueAnswers? = null,
   private val files: FileReader? = null,
   private val outbox: Outbox? = null,
+  private val restorer: CheckpointRestorer? = null,
 ) : ViewModel() {
   private val onScreen = MutableStateFlow(false)
   private var reported: String? = null
@@ -125,6 +132,7 @@ class ThreadViewModel @Inject constructor(
   private val transcribing = MutableStateFlow(false)
   private val editing = MutableStateFlow<Long?>(null)
   private val branchedTo = MutableStateFlow<String?>(null)
+  private val checkpoints = MutableStateFlow<CheckpointsState?>(null)
 
   val state: StateFlow<ThreadUiState> =
     combine(
@@ -144,6 +152,7 @@ class ThreadViewModel @Inject constructor(
       }
       .combine(transcribing) { s, t -> s.copy(transcribing = t) }
       .combine(combine(editing, branchedTo) { e, b -> e to b }) { s, (e, b) -> s.copy(editing = e, branchedTo = b) }
+      .combine(checkpoints) { s, c -> s.copy(checkpoints = c) }
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ThreadUiState())
 
   private var started = false
@@ -427,6 +436,48 @@ class ThreadViewModel @Inject constructor(
 
   fun branchOpened() {
     branchedTo.value = null
+  }
+
+  fun openCheckpoints() {
+    checkpoints.value = CheckpointsState()
+    viewModelScope.launch {
+      repository.checkpoints().fold(
+        onSuccess = { (enabled, list) -> checkpoints.update { it?.copy(loading = false, enabled = enabled, list = list) } },
+        onFailure = { e -> checkpoints.update { it?.copy(loading = false, error = e.message) } },
+      )
+    }
+  }
+
+  fun closeCheckpoints() {
+    checkpoints.value = null
+  }
+
+  fun checkpointDiff(hash: String) {
+    if (checkpoints.value?.diffs?.containsKey(hash) != false) return
+    viewModelScope.launch {
+      repository.checkpointDiff(hash).fold(
+        onSuccess = { d -> checkpoints.update { it?.copy(diffs = it.diffs + (hash to d)) } },
+        onFailure = { e -> checkpoints.update { it?.copy(error = e.message) } },
+      )
+    }
+  }
+
+  /** Restores a checkpoint, behind biometrics; the thread is read again since it may lose a turn. */
+  fun restore(checkpoint: Checkpoint) {
+    val sender = restorer ?: return
+    val sessionId = repository.transcript.value?.sessionId ?: return
+    checkpoints.update { it?.copy(restoring = checkpoint.hash, error = null) }
+    viewModelScope.launch {
+      when (val outcome = sender.restore(sessionId, checkpoint)) {
+        is RestoreOutcome.Restored -> {
+          checkpoints.value = null
+          repository.reload()
+          notice.value = if (outcome.turnsUndone > 0) "Restored. Hermes undid the last turn with it." else "Restored the files."
+        }
+        RestoreOutcome.Cancelled -> checkpoints.update { it?.copy(restoring = null) }
+        is RestoreOutcome.Failed -> checkpoints.update { it?.copy(restoring = null, error = outcome.message) }
+      }
+    }
   }
 
   fun refreshProcesses() {

@@ -149,7 +149,8 @@ type session struct {
 	subs        map[*conn]string // conn -> subscription id
 	deleted     bool
 	// projectID is the row's project_id: nil infers from folders, "" is detached (Home).
-	projectID *string
+	projectID   *string
+	checkpoints []*checkpoint
 }
 
 func (s *Server) newSession(source, title string) *session {

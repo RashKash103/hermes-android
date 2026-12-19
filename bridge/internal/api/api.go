@@ -117,6 +117,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /v1/sessions/{id}/summary", authed(http.HandlerFunc(s.threadSummary)))
 	mux.Handle("POST /v1/sessions/{id}/messages", authed(http.HandlerFunc(s.threadSend)))
 	mux.Handle("POST /v1/sessions/{id}/interrupt", authed(http.HandlerFunc(s.threadInterrupt)))
+	mux.Handle("POST /v1/sessions/{id}/rollback", authed(http.HandlerFunc(s.threadRestore)))
 
 	// Only these two answer without a sign-in.
 	public := http.NewServeMux()

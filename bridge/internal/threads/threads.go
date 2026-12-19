@@ -248,6 +248,69 @@ func (c *Client) Send(ctx context.Context, sessionID, text, submission string) e
 	return refused(err)
 }
 
+var checkpointHash = regexp.MustCompile(`^[0-9a-fA-F]{4,64}$`)
+
+// MaxRestorePath bounds the file path of a one-file restore, in bytes.
+const MaxRestorePath = 1024
+
+// validRestorePath is a path inside the workspace: relative, no "..", no NUL.
+func validRestorePath(p string) bool {
+	if p == "" || len(p) > MaxRestorePath || !utf8.ValidString(p) || strings.ContainsRune(p, 0) ||
+		strings.HasPrefix(p, "/") || strings.HasPrefix(p, "~") {
+		return false
+	}
+	for _, part := range strings.Split(strings.ReplaceAll(p, "\\", "/"), "/") {
+		if part == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+// Restore brings the thread's workspace back to a checkpoint (rollback.restore,
+// tui_gateway/methods_tools.py): one file when filePath is set, else the whole tree, which also
+// rewinds the thread's last turn when that turn made or followed the checkpoint. Hermes answers
+// {success, error?, history_removed?, ...}; a restore that didn't happen is a RefusedError.
+func (c *Client) Restore(ctx context.Context, sessionID, hash, filePath string) (json.RawMessage, error) {
+	if !checkpointHash.MatchString(hash) {
+		return nil, &RefusedError{"invalid_request", "hash is 4 to 64 hex digits"}
+	}
+	if filePath != "" && !validRestorePath(filePath) {
+		return nil, &RefusedError{"invalid_request", "file_path must be a relative path inside the workspace"}
+	}
+	conn, err := c.Dialer.Dial(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.WS.Close(websocket.StatusNormalClosure, "restored")
+	if _, err := attach(ctx, conn.WS, sessionID); err != nil {
+		return nil, err
+	}
+	params := map[string]any{"session_id": sessionID, "hash": hash}
+	if filePath != "" {
+		params["file_path"] = filePath
+	}
+	raw, err := gateway.Call(ctx, conn.WS, 2, "rollback.restore", params)
+	if err != nil {
+		return nil, refused(err)
+	}
+	var result struct {
+		Success bool   `json:"success"`
+		Error   string `json:"error"`
+	}
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	if !result.Success {
+		msg := result.Error
+		if msg == "" {
+			msg = "Hermes didn't restore it"
+		}
+		return nil, &RefusedError{"not_restored", msg}
+	}
+	return raw, nil
+}
+
 // Interrupt stops the thread's running turn, as the app's Stop does.
 func (c *Client) Interrupt(ctx context.Context, sessionID string) error {
 	conn, err := c.Dialer.Dial(ctx)

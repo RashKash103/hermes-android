@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -16,6 +17,7 @@ type ThreadClient interface {
 	Send(ctx context.Context, sessionID, text, submission string) error
 	Interrupt(ctx context.Context, sessionID string) error
 	Recent(ctx context.Context, limit int) ([]threads.Recent, error)
+	Restore(ctx context.Context, sessionID, hash, filePath string) (json.RawMessage, error)
 }
 
 // threadsRecent is the newest threads for the home-screen widget: ?limit=1..10, default 5.
@@ -105,6 +107,48 @@ func (s *Server) threadInterrupt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// threadRestore brings a thread's workspace back to a checkpoint. It rewrites files and can
+// rewind the thread, and an old checkpoint could hold an older config, so like an approval it
+// needs the approval key (biometrics on the phone) and is logged; the socket offers only
+// rollback.list and rollback.diff.
+func (s *Server) threadRestore(w http.ResponseWriter, r *http.Request) {
+	dev, _ := auth.FromContext(r.Context())
+	if dev.Key != auth.KeyApproval {
+		writeError(w, http.StatusForbidden, "approval_key_required", "sign a restore with the approval key")
+		return
+	}
+	id, ok := s.threadID(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Hash     string `json:"hash"`
+		FilePath string `json:"file_path"`
+	}
+	if err := decodeStrict(r.Body, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	result, err := s.Threads.Restore(r.Context(), id, req.Hash, req.FilePath)
+	what := req.FilePath
+	if what == "" {
+		what = "whole workspace"
+	}
+	outcome := "restored"
+	if err != nil {
+		outcome = "refused: " + err.Error()
+	}
+	if aerr := s.Store.Audit(r.Context(), dev.Device.ID, id, "rollback.restore", req.Hash+"\n"+what+"\n"+outcome); aerr != nil {
+		s.log().Error("audit restore", "err", aerr)
+	}
+	s.log().Info("checkpoint restore", "device", dev.Device.ID, "session", id, "hash", req.Hash, "file", req.FilePath, "ok", err == nil)
+	if err != nil {
+		s.threadError(w, "restore", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"result": result})
 }
 
 func (s *Server) threadError(w http.ResponseWriter, what string, err error) {

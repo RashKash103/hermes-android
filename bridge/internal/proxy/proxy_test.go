@@ -102,6 +102,10 @@ func TestPolicy(t *testing.T) {
 		{`{"jsonrpc":"2.0","id":50,"method":"plugin.hermes-android.prompts","params":{}}`, "method_not_allowed"},
 		{`{"jsonrpc":"2.0","id":52,"method":"process.stop","params":{}}`, "method_not_allowed"},
 		{`{"jsonrpc":"2.0","id":53,"method":"process.kill","params":{"session_id":"s1","process_id":"p1"}}`, ""},
+		// Checkpoints: read on the socket, restore only with the approval key over REST.
+		{`{"jsonrpc":"2.0","id":54,"method":"rollback.list","params":{"session_id":"s1"}}`, ""},
+		{`{"jsonrpc":"2.0","id":55,"method":"rollback.diff","params":{"session_id":"s1","hash":"abcd"}}`, ""},
+		{`{"jsonrpc":"2.0","id":56,"method":"rollback.restore","params":{"session_id":"s1","hash":"abcd"}}`, "method_not_allowed"},
 		// No provider credentials through the bridge.
 		{`{"jsonrpc":"2.0","id":20,"method":"model.save_key","params":{"provider":"x","api_key":"k"}}`, "method_not_allowed"},
 		{`{"jsonrpc":"2.0","id":21,"method":"session.create","params":{"api_key":"k"}}`, "credentials_not_allowed"},

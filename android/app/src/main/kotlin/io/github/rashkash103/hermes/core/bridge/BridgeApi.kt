@@ -364,6 +364,14 @@ class BridgeApi(
   suspend fun approveMemory(creds: BridgeCredentials, id: String, sign: (ByteArray) -> ByteArray): String =
     GatewayJson.decodeFromString<MemoryReport>(approvalPost(creds, "/v1/memory/pending/${enc(id)}/approve", JsonObject(emptyMap()), sign)).report
 
+  /**
+   * Restores a thread's checkpoint, signed with the approval key the user just unlocked
+   * (POST /v1/sessions/{id}/rollback). Returns Hermes' answer: {success, history_removed?, ...}.
+   */
+  suspend fun restoreCheckpoint(creds: BridgeCredentials, sessionId: String, body: JsonObject, sign: (ByteArray) -> ByteArray): JsonObject =
+    GatewayJson.parseToJsonElement(approvalPost(creds, "/v1/sessions/${enc(sessionId)}/rollback", body, sign))
+      .let { (it as? JsonObject)?.get("result") as? JsonObject } ?: JsonObject(emptyMap())
+
   /** Drops a staged memory write. */
   suspend fun rejectMemory(creds: BridgeCredentials, id: String) {
     signed(creds, "POST", "/v1/memory/pending/${enc(id)}/reject", JsonObject(emptyMap()))

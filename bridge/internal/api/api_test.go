@@ -936,3 +936,75 @@ func TestEditAndBranchThroughTheProxy(t *testing.T) {
 		t.Fatalf("branch rows: %v", got)
 	}
 }
+
+// Checkpoints: the socket lists and diffs them; restoring takes the approval key over REST, is
+// logged, and a whole-tree restore rewinds the turn that made the checkpoint.
+func TestCheckpointsListOnTheSocketRestoreWithTheApprovalKey(t *testing.T) {
+	e := newEnv(t)
+	d := e.pair("phone")
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	ws, _, err := d.dialWS(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	c := &rpc{t: t, ws: ws}
+	c.read(ctx)
+	sid := c.call(ctx, "session.create", map[string]any{"source": "gui"})["result"].(map[string]any)["session_id"].(string)
+	c.call(ctx, "prompt.submit", map[string]any{"session_id": sid, "text": "first", "submission_id": "sub_1"})
+	c.waitEvent(ctx, "message.complete")
+	c.call(ctx, "prompt.submit", map[string]any{"session_id": sid, "text": "edit the plan /checkpoint", "submission_id": "sub_2"})
+	c.waitEvent(ctx, "message.complete")
+
+	list := c.call(ctx, "rollback.list", map[string]any{"session_id": sid})["result"].(map[string]any)
+	rows := list["checkpoints"].([]any)
+	if len(rows) != 1 {
+		t.Fatalf("checkpoints: %v", list)
+	}
+	hash := rows[0].(map[string]any)["hash"].(string)
+	if diff := c.call(ctx, "rollback.diff", map[string]any{"session_id": sid, "hash": hash}); diff["error"] != nil {
+		t.Fatalf("diff: %v", diff)
+	}
+	if r := c.call(ctx, "rollback.restore", map[string]any{"session_id": sid, "hash": hash}); r["error"] == nil {
+		t.Fatalf("restore went through the socket: %v", r)
+	}
+
+	path := "/v1/sessions/" + sid + "/rollback"
+	if resp, body := d.do("POST", path, map[string]any{"hash": hash}); resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("device key restored: %d %s", resp.StatusCode, body)
+	}
+	for _, bad := range []map[string]any{{"hash": "zz"}, {"hash": hash, "file_path": "../etc/passwd"}, {"hash": hash, "file_path": "/etc/passwd"}} {
+		if resp, body := d.doApproval("POST", path, bad); resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("%v: %d %s", bad, resp.StatusCode, body)
+		}
+	}
+	if resp, body := d.doApproval("POST", path, map[string]any{"hash": "abcdef12"}); resp.StatusCode != http.StatusConflict {
+		t.Fatalf("unknown checkpoint: %d %s", resp.StatusCode, body)
+	}
+	if resp, body := d.doApproval("POST", path, map[string]any{"hash": hash, "file_path": "notes/plan-1.md"}); resp.StatusCode != http.StatusOK {
+		t.Fatalf("file restore: %d %s", resp.StatusCode, body)
+	}
+	resp, body := d.doApproval("POST", path, map[string]any{"hash": hash})
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"history_removed":1`) {
+		t.Fatalf("restore: %d %s", resp.StatusCode, body)
+	}
+	if got := e.fake.Restores(); len(got) != 2 {
+		t.Fatalf("restores: %v", got)
+	}
+	msgs := c.call(ctx, "session.resume", map[string]any{"session_id": sid})["result"].(map[string]any)["messages"].([]any)
+	if len(msgs) != 2 {
+		t.Fatalf("the checkpoint's turn stayed: %v", msgs)
+	}
+	// Every attempt signed with the approval key is logged, refusals too; the device key's isn't one.
+	log, _ := e.store.AuditLog(ctx, 20)
+	n := 0
+	for _, entry := range log {
+		if entry.Action == "rollback.restore" {
+			n++
+		}
+	}
+	if n != 6 {
+		t.Fatalf("audit rows: %d %v", n, log)
+	}
+}

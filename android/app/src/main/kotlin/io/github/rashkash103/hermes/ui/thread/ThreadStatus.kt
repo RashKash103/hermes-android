@@ -1,5 +1,7 @@
 package io.github.rashkash103.hermes.ui.thread
 
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ExperimentalMaterial3Api
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -436,3 +438,97 @@ internal fun elapsedLabel(seconds: Int): String? = when {
   seconds < 60 -> "${seconds}s"
   else -> "${seconds / 60}m ${(seconds % 60).toString().padStart(2, '0')}s"
 }
+
+/**
+ * The thread's checkpoints: snapshots Hermes took of the workspace before the agent changed
+ * files. A row opens what changed since; Restore asks for biometrics.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun CheckpointsSheet(
+  state: io.github.rashkash103.hermes.data.CheckpointsState,
+  running: Boolean,
+  onDiff: (String) -> Unit,
+  onRestore: (io.github.rashkash103.hermes.data.Checkpoint) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  ModalBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.testTag("checkpoints-sheet")) {
+    Column(
+      Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState()),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Text("Checkpoints", style = MaterialTheme.typography.titleLarge)
+      Text(
+        "Hermes saves the workspace before the agent changes files. Restoring puts the files back and may undo the turn that changed them.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+      when {
+        state.loading -> LoadingIndicator(Modifier.align(Alignment.CenterHorizontally))
+        !state.enabled -> Text("Checkpoints are off in Hermes' config.", style = MaterialTheme.typography.bodyMedium)
+        state.list.isEmpty() -> Text("No checkpoints in this thread yet.", style = MaterialTheme.typography.bodyMedium)
+      }
+      var open by remember { mutableStateOf<String?>(null) }
+      state.list.forEach { c ->
+        val expanded = open == c.hash
+        androidx.compose.material3.Card(
+          onClick = {
+            open = if (expanded) null else c.hash
+            if (!expanded) onDiff(c.hash)
+          },
+          colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+          shape = MaterialTheme.shapes.large,
+          modifier = Modifier.fillMaxWidth().testTag("checkpoint-${c.hash}"),
+        ) {
+          Column(Modifier.padding(16.dp).animateContentSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+              Icon(painterResource(R.drawable.ic_history), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+              Column(Modifier.weight(1f)) {
+                Text(c.message.ifBlank { "Checkpoint" }, style = MaterialTheme.typography.titleSmall)
+                Text(
+                  checkpointTime(c.timestamp) + "  ·  " + c.hash.take(8),
+                  style = MaterialTheme.typography.labelMedium.merge(CodeStyle),
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            }
+            if (expanded) {
+              val diff = state.diffs[c.hash]
+              if (diff == null) {
+                LoadingIndicator(Modifier.size(32.dp))
+              } else {
+                if (diff.stat.isNotBlank()) {
+                  Text(diff.stat.trim(), style = MaterialTheme.typography.bodySmall.merge(CodeStyle))
+                }
+                if (diff.diff.isNotBlank()) {
+                  io.github.rashkash103.hermes.ui.components.DiffView(diff.diff)
+                } else {
+                  Text("Nothing changed since.", style = MaterialTheme.typography.bodyMedium)
+                }
+              }
+              val restoring = state.restoring == c.hash
+              androidx.compose.material3.FilledTonalButton(
+                onClick = { onRestore(c) },
+                enabled = !running && state.restoring == null,
+                modifier = Modifier.testTag("checkpoint-restore"),
+              ) {
+                if (restoring) LoadingIndicator(Modifier.size(20.dp)) else Icon(painterResource(R.drawable.ic_fingerprint), null, Modifier.size(18.dp))
+                Text("  Restore")
+              }
+              if (running) {
+                Text("Wait for Hermes to finish first.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+/** A checkpoint's ISO time as the phone's local date and time; the raw text if it doesn't parse. */
+internal fun checkpointTime(iso: String): String = runCatching {
+  val at = java.time.OffsetDateTime.parse(iso).atZoneSameInstant(java.time.ZoneId.systemDefault())
+  at.format(java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.SHORT))
+}.getOrElse { iso }

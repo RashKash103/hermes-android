@@ -173,6 +173,10 @@ fun ThreadRoute(
       onRegenerate = viewModel::regenerate,
       onBranch = viewModel::branch,
       onCancelEdit = viewModel::cancelEdit,
+      onOpenCheckpoints = viewModel::openCheckpoints,
+      onCloseCheckpoints = viewModel::closeCheckpoints,
+      onCheckpointDiff = viewModel::checkpointDiff,
+      onRestoreCheckpoint = viewModel::restore,
       onKillProcess = viewModel::killProcess,
       onReviewMemory = onReviewMemory,
       onQueued = viewModel::queued,
@@ -207,6 +211,11 @@ data class ThreadEventActions(
   val onRegenerate: ((String) -> Unit)? = null,
   val onBranch: ((TranscriptItem.Assistant) -> Unit)? = null,
   val onCancelEdit: () -> Unit = {},
+  /** The checkpoints sheet: open, close, read a diff, restore one. */
+  val onOpenCheckpoints: () -> Unit = {},
+  val onCloseCheckpoints: () -> Unit = {},
+  val onCheckpointDiff: (String) -> Unit = {},
+  val onRestoreCheckpoint: (io.github.rashkash103.hermes.data.Checkpoint) -> Unit = {},
   /** Read the thread's background processes again, and stop one. */
   val onRefreshProcesses: () -> Unit = {},
   val onKillProcess: ((String) -> Unit)? = null,
@@ -286,6 +295,15 @@ fun ThreadScreen(
     }
     events.onRevealed()
   }
+  state.checkpoints?.let { cp ->
+    CheckpointsSheet(
+      cp,
+      running = transcript?.running == true,
+      onDiff = events.onCheckpointDiff,
+      onRestore = events.onRestoreCheckpoint,
+      onDismiss = events.onCloseCheckpoints,
+    )
+  }
   if (processesOpen && transcript != null) {
     LaunchedEffect(Unit) { events.onRefreshProcesses() }
     ProcessesSheet(transcript.processes.values, onDismiss = { processesOpen = false }, onStop = events.onKillProcess)
@@ -337,6 +355,7 @@ fun ThreadScreen(
           folders.onOpen()
           moving = true
         },
+        onCheckpoints = events.onOpenCheckpoints,
       )
     },
     snackbarHost = { SnackbarHost(snackbar) },
@@ -432,6 +451,7 @@ private fun ThreadTopBar(
   onUnpair: () -> Unit,
   onBack: (() -> Unit)?,
   onMove: () -> Unit,
+  onCheckpoints: () -> Unit = {},
 ) {
   var menu by remember { mutableStateOf(false) }
   TopAppBar(
@@ -474,6 +494,17 @@ private fun ThreadTopBar(
                 onMove()
               },
               modifier = Modifier.testTag("thread-move"),
+            )
+          }
+          if (state.transcript != null) {
+            DropdownMenuItem(
+              text = { Text("Checkpoints") },
+              leadingIcon = { Icon(painterResource(R.drawable.ic_history), contentDescription = null) },
+              onClick = {
+                menu = false
+                onCheckpoints()
+              },
+              modifier = Modifier.testTag("thread-checkpoints"),
             )
           }
           DropdownMenuItem(text = { Text("Unpair this phone") }, onClick = {

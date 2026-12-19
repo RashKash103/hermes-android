@@ -64,6 +64,11 @@ var allowed = map[string]check{
 	// kills every process on the host, stays off.
 	"process.list": nil,
 	"process.kill": nil,
+	// Checkpoints, read-only (methods_tools.py "rollback.list", "rollback.diff"). rollback.restore
+	// rewrites files and can rewind history, so it goes only through the signed REST endpoint with
+	// the approval key (api/threads.go threadRestore).
+	"rollback.list": nil,
+	"rollback.diff": nil,
 	// Files for the next turn, sent as bytes (attachments.go).
 	"image.attach_bytes": attachRule("image.attach_bytes"),
 	"media.attach_bytes": attachRule("media.attach_bytes"),

@@ -190,6 +190,45 @@ class ThreadRepository(
     _transcript.update { t -> t?.takeIf { it.sessionId == id }?.let { TranscriptReducer.subagentRoster(it, roster) } ?: t }
   }
 
+  /** This thread's checkpoints, newest first (rollback.list); enabled is false when they're off. */
+  suspend fun checkpoints(): Result<Pair<Boolean, List<Checkpoint>>> = threadCall("rollback.list") { r ->
+    (r.bool("enabled") != false) to r.objects("checkpoints").mapNotNull { c ->
+      c.string("hash")?.let { Checkpoint(it, c.string("timestamp").orEmpty(), c.string("message").orEmpty()) }
+    }
+  }
+
+  /** What changed since a checkpoint (rollback.diff). */
+  suspend fun checkpointDiff(hash: String): Result<CheckpointDiff> = threadCall("rollback.diff", { put("hash", hash) }) { r ->
+    CheckpointDiff(r.string("stat").orEmpty(), r.string("diff").orEmpty())
+  }
+
+  private suspend fun <T> threadCall(
+    method: String,
+    params: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit = {},
+    read: (JsonObject) -> T,
+  ): Result<T> {
+    val id = _transcript.value?.sessionId ?: return Result.failure(IllegalStateException("This thread isn't open yet."))
+    return try {
+      val r = gateway.call(method, buildJsonObject {
+        put("session_id", id)
+        params()
+      }) as? JsonObject ?: JsonObject(emptyMap())
+      Result.success(read(r))
+    } catch (e: kotlinx.coroutines.CancellationException) {
+      throw e
+    } catch (e: RpcException) {
+      Result.failure(IllegalStateException(if (e.code == -32601 || e.reason == "method_not_allowed") "This Hermes can't do that." else e.describe()))
+    } catch (e: Exception) {
+      Result.failure(IllegalStateException("Couldn't reach Hermes."))
+    }
+  }
+
+  /** Reads the whole thread again, after something changed it outside a turn (a restore). */
+  suspend fun reload() {
+    val id = _transcript.value?.sessionId ?: return
+    lock.withLock { runCatching { adopt(gateway.call("session.resume", resumeParams(id)).jsonObject) } }
+  }
+
   /** Reads this thread's background processes (process.list); best effort. */
   suspend fun refreshProcesses() {
     val id = _transcript.value?.sessionId ?: return

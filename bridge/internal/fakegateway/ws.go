@@ -385,6 +385,22 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 			return nil, e
 		}
 		return s.listProcesses(p.SessionID)
+	case "rollback.list", "rollback.diff", "rollback.restore":
+		var p struct {
+			SessionID string `json:"session_id"`
+			Hash      string `json:"hash"`
+			FilePath  string `json:"file_path"`
+		}
+		if e := decode(params, []string{"session_id", "hash", "file_path", "all", "profile"}, &p); e != nil {
+			return nil, e
+		}
+		switch method {
+		case "rollback.list":
+			return s.listCheckpoints(p.SessionID)
+		case "rollback.diff":
+			return s.diffCheckpoint(p.SessionID, p.Hash)
+		}
+		return s.restoreCheckpoint(p.SessionID, p.Hash, p.FilePath)
 	case "process.kill":
 		var p struct {
 			SessionID string `json:"session_id"`

@@ -234,6 +234,16 @@ object AppModule {
 
   @Provides
   @Singleton
+  fun checkpointRestorer(settings: SettingsStore, signer: RequestSigner, gate: BiometricGate, bridge: BridgeApi) =
+    io.github.rashkash103.hermes.data.CheckpointRestorer(
+      credentials = { settings.currentCredentials() },
+      newSignature = { (signer as KeystoreSigner).approvalSignature() },
+      unlock = gate::unlock,
+      send = bridge::restoreCheckpoint,
+    )
+
+  @Provides
+  @Singleton
   fun settingsSync(settings: SettingsStore, bridge: BridgeApi, @AppScope scope: CoroutineScope) =
     SettingsSync(settings, scope) {
       settings.currentCredentials()?.let { creds ->
