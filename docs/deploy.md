@@ -62,13 +62,53 @@ Add a container next to `hermes` in the Deployment (pin the image by digest):
 
 The pod-level `runAsUser: 10000` applies to the sidecar too, which is what the control socket
 requires. To find the Main thread the bridge reads Hermes' session routing (`state.db`, falling
-back to `sessions/sessions.json`) read-only; it never writes to Hermes' files. The bridge's database (device public keys, push targets, the audit log) lives on the
+back to `sessions/sessions.json`) read-only; the sidecar never writes to Hermes' files. The bridge's database (device public keys, push targets, the audit log) lives on the
 same volume; anything running as that UID can already reach the gateway, so this adds no new
 exposure.
 
 `/healthz` reports `"gateway": "connected"` once the gateway is up. At start the bridge waits up
 to five minutes for a compatible gateway and exits if the gateway's protocol is one it does not
 understand.
+
+## The Hermes plugin (inbox and notifications)
+
+The inbox and push notifications need the `hermes-android` Hermes plugin, which ships inside the
+bridge image. It uses Hermes' `on_session_prompt`, `on_session_prompt_settled` and
+`on_session_end` hooks to tell the bridge, by ID only, which prompts are open and which turns
+ended. It never sends a command, a question, an answer or any message text, and it can't answer
+or change a prompt. Without it the bridge still works; it logs that the plugin is missing, and the
+app shows no inbox and gets no notifications.
+
+Install it with an init container that uses the bridge image (the same digest as the sidecar), so
+the plugin always matches the bridge:
+
+```yaml
+initContainers:
+  # after sync-config
+  - name: install-android-plugin
+    image: ghcr.io/rashkash103/hermes-android-bridge:<version>@sha256:<digest>
+    args: ["install-plugin", "/opt/data/plugins"]
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop: ["ALL"]
+    volumeMounts:
+      - name: data
+        mountPath: /opt/data
+```
+
+Then enable it in the Hermes config, next to any plugins already listed:
+
+```yaml
+plugins:
+  enabled:
+    - hermes-android
+```
+
+`install-plugin` replaces only `plugins/hermes-android`. It is the one thing the bridge image
+writes to Hermes' files, and only from the init container. Once Hermes is up, the bridge logs
+`inbox watcher following Hermes`.
 
 ## Network and sign-in
 

@@ -62,6 +62,10 @@ type Server struct {
 	Invite func(code string) string
 	// Approvals answers approvals for POST /v1/requests/{id}/respond. Nil: 503.
 	Approvals ApprovalResponder
+	// Inbox lists the prompts open across every thread, for GET /v1/inbox. Nil: always empty.
+	Inbox Inbox
+	// Describer reads one prompt's payload, for GET /v1/requests/{id}.
+	Describer PromptDescriber
 	// PairingTTL is how long a code made by POST /v1/pairing-codes lasts. Default: 10 minutes.
 	PairingTTL time.Duration
 }
@@ -95,6 +99,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("DELETE /v1/devices/{id}", authed(http.HandlerFunc(s.revoke)))
 	mux.Handle("POST /v1/pairing-codes", authed(http.HandlerFunc(s.newPairingCode)))
 	mux.Handle("GET /v1/state", authed(http.HandlerFunc(s.state)))
+	mux.Handle("GET /v1/inbox", authed(http.HandlerFunc(s.inboxList)))
+	mux.Handle("GET /v1/requests/{id}", authed(http.HandlerFunc(s.request)))
 	mux.Handle("POST /v1/requests/{id}/respond", authed(http.HandlerFunc(s.respond)))
 	mux.Handle("PUT /v1/state", authed(http.HandlerFunc(s.putState)))
 

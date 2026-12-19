@@ -85,6 +85,7 @@ type prompt struct {
 	payload    map[string]any
 	generation int64
 	answer     chan string
+	opened     time.Time
 }
 
 type serverRequest struct {

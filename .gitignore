@@ -30,3 +30,4 @@ bridge/coverage.out
 .env
 .env.*
 *.env
+__pycache__/

@@ -49,8 +49,14 @@ model:
   provider: $PROVIDER
 approvals:
   mode: manual
+plugins:
+  enabled:
+    - hermes-android
 EOF
   chmod 600 "$DATA/config.yaml"
+  # The bridge's plugin, installed as the pod's init container installs it.
+  docker run --rm "${LOCKDOWN[@]}" --network none -v "$DATA:/opt/data" "$BRIDGE_IMAGE" \
+    install-plugin /opt/data/plugins >/dev/null
   down >/dev/null 2>&1 || true
   rm -f "$DATA/gateway.sock"  # a stale one from the last run would look ready
   docker run -d --name "$NAME" "${LOCKDOWN[@]}" \

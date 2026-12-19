@@ -192,31 +192,52 @@ paths:
         "502": { $ref: "#/components/responses/Error" }
   /v1/inbox:
     get:
-      summary: Pending approval and clarify requests across all threads
+      summary: Prompts open across all threads
+      description: |
+        Approvals, questions, sudo and secret requests waiting for a person, by ID. The
+        hermes-android Hermes plugin is the source (docs/deploy.md); without it the list is
+        empty and state is no_plugin. Carries no prompt text: GET /v1/requests/{id} has it.
       responses:
         "200":
-          description: Pending requests, oldest first
+          description: Open prompts, oldest first
           content:
             application/json:
               schema:
                 type: object
-                required: [requests]
+                required: [requests, state]
                 properties:
                   requests:
                     type: array
                     items: { $ref: "#/components/schemas/PendingRequest" }
+                  state:
+                    description: watching, or connecting / no_plugin when the list may be incomplete
+                    enum: [watching, connecting, no_plugin]
   /v1/requests/{id}:
     get:
-      summary: One pending request, for building its notification
+      summary: One open prompt with Hermes' payload, for its notification or inbox row
+      description: The bridge reads it from the thread's live state on a connection of its own.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
       responses:
         "200":
-          description: The request
+          description: The prompt
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/PendingRequest" }
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PendingRequest"
+                  - type: object
+                    required: [payload]
+                    properties:
+                      title: { type: string, description: The thread's title, if it has one }
+                      payload:
+                        type: object
+                        description: |
+                          Hermes' own payload, verbatim: approval.request's {command, description,
+                          choices, ...}, clarify.request's {question, choices, multi_select}, or a
+                          sudo / secret request's params.
         "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /v1/requests/{id}/respond:
     post:
       summary: Answer an approval, signed with the approval key
@@ -453,15 +474,13 @@ components:
       description: X.509 SubjectPublicKeyInfo DER of an ECDSA P-256 key, base64url without padding
     PendingRequest:
       type: object
-      required: [id, kind, session_id, method, params, created_at]
+      required: [id, kind, session_id, execution_generation, opened_at]
       properties:
-        id: { type: string, description: The gateway's request ID }
-        kind: { type: string, enum: [approval, question, sudo, secret] }
+        id: { type: string, description: "The prompt_id (approval, clarify) or srq- request id (sudo, secret)" }
+        kind: { type: string, description: "approval, clarify, sudo, secret, or a vault.* request" }
         session_id: { type: string }
-        method: { type: string, description: The gateway's server-request method name }
-        params: { description: The gateway's request params, verbatim }
-        created_at: { type: string, format: date-time }
-        expires_at: { type: [string, "null"], format: date-time }
+        execution_generation: { type: integer }
+        opened_at: { type: string, format: date-time }
     Error:
       type: object
       required: [error]

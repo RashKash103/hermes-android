@@ -1,0 +1,8 @@
+name: hermes-android
+version: 0.1.0
+description: "Tells the Hermes Android bridge which prompts are open and which turns ended, by ID only, so it can notify the phone."
+author: "hermes-android"
+provides_hooks:
+  - on_session_prompt
+  - on_session_prompt_settled
+  - on_session_end

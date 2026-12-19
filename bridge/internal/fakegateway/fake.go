@@ -45,7 +45,10 @@ type Options struct {
 	DeltaDelay time.Duration
 	// PromptTimeout bounds approval/clarify/sudo waits. Default 300 s.
 	PromptTimeout time.Duration
-	Log           *slog.Logger
+	// NoPlugin leaves out the hermes-android plugin (hermes-plugin/hermes-android): no
+	// plugin.hermes-android.* events, and its prompts method is unknown.
+	NoPlugin bool
+	Log      *slog.Logger
 }
 
 // Server is a running fake gateway.

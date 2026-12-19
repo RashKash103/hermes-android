@@ -430,6 +430,11 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 			return nil, e
 		}
 		return map[string]any{"text": s.oneshot(p.Instructions, p.Input)}, nil
+	case pluginPromptsMethod:
+		if s.opts.NoPlugin {
+			return nil, unknownMethod(method)
+		}
+		return s.pluginPrompts(), nil
 	case "model.options":
 		var p struct {
 			SessionID string `json:"session_id"`

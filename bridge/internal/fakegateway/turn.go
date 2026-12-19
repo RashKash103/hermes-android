@@ -114,6 +114,7 @@ func (s *Server) respondPrompt(c *conn, id, promptID string, generation int64, k
 	delete(sess.prompts, promptID)
 	p.answer <- answer
 	s.publishLocked(sess, kind+".settled", map[string]any{"prompt_id": promptID, "execution_generation": generation})
+	s.promptSettledLocked(sess, promptID)
 	return map[string]any{"status": "resolved", "prompt_id": promptID}, nil
 }
 
@@ -127,7 +128,9 @@ func (s *Server) ask(ctx context.Context, sess *session, gen int64, kind string,
 	p := &prompt{kind: kind, payload: payload, generation: gen, answer: make(chan string, 1)}
 	s.mu.Lock()
 	sess.prompts[id] = p
+	p.opened = time.Now()
 	s.publishLocked(sess, kind+".request", payload)
+	s.pluginEventLocked("prompt.opened", s.pluginPromptLocked(sess, id, p))
 	s.mu.Unlock()
 	timer := time.NewTimer(s.opts.PromptTimeout)
 	defer timer.Stop()
@@ -141,6 +144,7 @@ func (s *Server) ask(ctx context.Context, sess *session, gen int64, kind string,
 	if _, open := sess.prompts[id]; open {
 		delete(sess.prompts, id)
 		s.publishLocked(sess, kind+".settled", map[string]any{"prompt_id": id, "execution_generation": gen})
+		s.promptSettledLocked(sess, id)
 	}
 	s.mu.Unlock()
 	return "", false
@@ -161,6 +165,9 @@ func (s *Server) serverRequest(ctx context.Context, sess *session, method string
 	for c := range sess.subs {
 		c.send(frame)
 	}
+	// sudo and secret are PERSON_METHODS: the plugin hears of them too (gateway/session_prompt_hooks.py).
+	s.pluginEventLocked("prompt.opened", map[string]any{"session_id": sess.id, "prompt_id": r.id, "kind": method,
+		"execution_generation": sess.generation, "opened_at": float64(time.Now().UnixMilli()) / 1000})
 	s.mu.Unlock()
 	timer := time.NewTimer(120 * time.Second)
 	defer timer.Stop()
@@ -176,6 +183,7 @@ func (s *Server) serverRequest(ctx context.Context, sess *session, method string
 	}
 	s.mu.Lock()
 	delete(sess.srqs, r.id)
+	s.pluginEventLocked("prompt.settled", map[string]any{"session_id": sess.id, "prompt_id": r.id})
 	cancel := map[string]any{"jsonrpc": "2.0", "method": "event", "params": map[string]any{
 		"type": "request.cancel", "session_id": sess.id, "payload": map[string]any{"id": r.id, "method": method, "reason": reason}}}
 	for c := range sess.subs {
@@ -242,6 +250,13 @@ func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen in
 			payload["failure_reason"] = "fake failure"
 		}
 		s.publishLocked(sess, "message.complete", payload)
+		if status != "interrupted" {
+			result := "done"
+			if status == "error" {
+				result = "error"
+			}
+			s.pluginEventLocked("turn.ended", map[string]any{"session_id": sess.id, "turn_id": turnID, "outcome": result, "platform": "local"})
+		}
 		sess.running = false
 		sess.cancelTurn = nil
 		s.mu.Unlock()

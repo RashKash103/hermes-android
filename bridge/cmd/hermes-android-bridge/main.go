@@ -35,6 +35,8 @@ import (
 	"github.com/RashKash103/hermes-android/bridge/internal/auth"
 	"github.com/RashKash103/hermes-android/bridge/internal/config"
 	"github.com/RashKash103/hermes-android/bridge/internal/gateway"
+	"github.com/RashKash103/hermes-android/bridge/internal/hermesplugin"
+	"github.com/RashKash103/hermes-android/bridge/internal/inbox"
 	"github.com/RashKash103/hermes-android/bridge/internal/mainthread"
 	"github.com/RashKash103/hermes-android/bridge/internal/proxy"
 	"github.com/RashKash103/hermes-android/bridge/internal/push"
@@ -54,6 +56,17 @@ func main() {
 func run(args []string, out io.Writer, getenv func(string) string) error {
 	if len(args) == 0 {
 		args = []string{"serve"}
+	}
+	// Needs no configuration: it runs in an init container that shares only Hermes' data volume.
+	if args[0] == "install-plugin" {
+		if len(args) != 2 {
+			return errors.New("usage: install-plugin <hermes plugins dir>")
+		}
+		if err := hermesplugin.Install(args[1]); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "installed %s in %s; enable it with plugins.enabled: [%s]\n", hermesplugin.Name, args[1], hermesplugin.Name)
+		return nil
 	}
 	cfg, err := config.FromEnv(getenv)
 	if err != nil {
@@ -127,22 +140,42 @@ func serve(ctx context.Context, cfg *config.Config) error {
 		return err
 	}
 
-	fcmEnabled := false
+	senders := map[string]push.Sender{}
 	if cfg.FCMServiceAccountFile != "" {
 		key, err := os.ReadFile(cfg.FCMServiceAccountFile)
 		if err != nil {
 			return fmt.Errorf("read FCM service account: %w", err)
 		}
-		if _, err := push.NewFCMFromServiceAccount(ctx, key); err != nil {
+		fcm, err := push.NewFCMFromServiceAccount(ctx, key)
+		if err != nil {
 			return fmt.Errorf("FCM service account: %w", err)
 		}
-		fcmEnabled = true
+		senders["fcm"] = fcm
 	}
 	var up *push.UnifiedPush
 	if cfg.UnifiedPushEnabled() {
 		up = &push.UnifiedPush{AllowedHosts: cfg.UnifiedPushAllowList()}
+		senders["unifiedpush"] = up
 	}
+	fcmEnabled := senders["fcm"] != nil
 	log.Info("push transports", "fcm", fcmEnabled, "unifiedpush", up != nil)
+
+	// Prompts and finished turns across every thread, from the hermes-android plugin. A phone
+	// showing the thread already sees them there, so it gets no push for it.
+	foreground := api.NewForeground()
+	watcher := &inbox.Watcher{
+		Dialer: dialer,
+		Log:    log,
+		Push: &push.Dispatcher{
+			Store:   s,
+			Senders: senders,
+			Log:     log,
+			Skip: func(device string, p push.Payload) bool {
+				return p.Kind != push.KindResolved && p.SessionID != "" && foreground.Showing(device, p.SessionID)
+			},
+		},
+	}
+	go watcher.Run(ctx)
 
 	userAuth, err := cfg.UserAuth(&http.Client{Timeout: 15 * time.Second})
 	if err != nil {
@@ -160,9 +193,12 @@ func serve(ctx context.Context, cfg *config.Config) error {
 			_, err := dialer.Control.Identify(ctx)
 			return err
 		},
-		Log:       log,
-		Main:      &mainthread.Resolver{HermesHome: cfg.HermesHome, Key: cfg.MainKey},
-		Approvals: &approvals.Responder{Dialer: dialer},
+		Log:        log,
+		Main:       &mainthread.Resolver{HermesHome: cfg.HermesHome, Key: cfg.MainKey},
+		Approvals:  &approvals.Responder{Dialer: dialer},
+		Inbox:      watcher,
+		Describer:  &inbox.Describer{Dialer: dialer},
+		Foreground: foreground,
 	}
 	if up != nil {
 		server.UnifiedPush = up

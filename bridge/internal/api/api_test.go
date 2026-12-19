@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -23,6 +24,7 @@ import (
 	"github.com/RashKash103/hermes-android/bridge/internal/auth"
 	"github.com/RashKash103/hermes-android/bridge/internal/fakegateway"
 	"github.com/RashKash103/hermes-android/bridge/internal/gateway"
+	"github.com/RashKash103/hermes-android/bridge/internal/inbox"
 	"github.com/RashKash103/hermes-android/bridge/internal/mainthread"
 	"github.com/RashKash103/hermes-android/bridge/internal/proxy"
 	"github.com/RashKash103/hermes-android/bridge/internal/push"
@@ -57,7 +59,13 @@ func newEnv(t *testing.T) *env {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	dialer := &gateway.Dialer{Control: &gateway.Control{SocketPath: fake.SocketPath()}}
+	watcher := &inbox.Watcher{Dialer: dialer, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Retry: 20 * time.Millisecond}
+	wctx, stop := context.WithCancel(ctx)
+	t.Cleanup(stop)
+	go watcher.Run(wctx)
 	a := &api.Server{
+		Inbox:       watcher,
+		Describer:   &inbox.Describer{Dialer: dialer},
 		Approvals:   &approvals.Responder{Dialer: dialer},
 		Store:       st,
 		Verifier:    &auth.Verifier{Store: st},
