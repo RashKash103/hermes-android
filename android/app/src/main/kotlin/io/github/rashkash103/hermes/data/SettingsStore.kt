@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import io.github.rashkash103.hermes.core.bridge.BridgeCredentials
 import kotlinx.coroutines.flow.Flow
@@ -81,6 +82,35 @@ class SettingsStore(private val store: DataStore<Preferences>) {
     store.edit { it[SKIN] = skin.encode() }
   }
 
+  /** The settings every phone of the user shares, by their name in the bridge's state, with their values here. */
+  suspend fun syncedValues(): Map<String, Boolean> {
+    val p = store.data.first()
+    return SYNCED.mapValues { (_, d) -> p[d.key] ?: d.default }
+  }
+
+  /** Takes another phone's values. Unknown names are ignored. */
+  suspend fun applySynced(values: Map<String, Boolean>) {
+    store.edit { p -> values.forEach { (name, v) -> SYNCED[name]?.let { p[it.key] = v } } }
+  }
+
+  /** Synced settings changed here and not yet sent. */
+  suspend fun pendingSync(): Set<String> = store.data.first()[PENDING_SYNC].orEmpty()
+
+  suspend fun markPending(name: String) {
+    store.edit { it[PENDING_SYNC] = it[PENDING_SYNC].orEmpty() + name }
+  }
+
+  /** Drops the pending names whose value is still the one [sent]: one changed again meanwhile stays. */
+  suspend fun clearPending(sent: Map<String, Boolean>) {
+    store.edit { p ->
+      val left = p[PENDING_SYNC].orEmpty().filterNot { name ->
+        val d = SYNCED[name] ?: return@filterNot true
+        sent[name] == (p[d.key] ?: d.default)
+      }.toSet()
+      if (left.isEmpty()) p.remove(PENDING_SYNC) else p[PENDING_SYNC] = left
+    }
+  }
+
   suspend fun setLastSession(id: String) {
     store.edit { it[LAST_SESSION] = id }
   }
@@ -101,16 +131,29 @@ class SettingsStore(private val store: DataStore<Preferences>) {
     }
   }
 
-  private companion object {
-    val BRIDGE_URL = stringPreferencesKey("bridge_url")
-    val DEVICE_ID = stringPreferencesKey("device_id")
-    val LAST_SESSION = stringPreferencesKey("last_session_id")
-    val AUTH_METHOD = stringPreferencesKey("auth_method")
-    val AUTH_CREDENTIAL = stringPreferencesKey("auth_credential")
-    val USE_HERMES_COLORS = booleanPreferencesKey("use_hermes_colors")
-    val SKIN = stringPreferencesKey("hermes_skin")
-    val THINKING_WORDS = booleanPreferencesKey("thinking_words")
-    val THINKING_FACES = booleanPreferencesKey("thinking_faces")
-    val AUTO_FILE = booleanPreferencesKey("auto_file")
+  private class Synced(val key: Preferences.Key<Boolean>, val default: Boolean)
+
+  companion object {
+    /** Synced setting names (in the bridge's state) to their key here and default. */
+    private val SYNCED by lazy {
+      mapOf(
+        "hermes_colors" to Synced(USE_HERMES_COLORS, false),
+        "thinking_words" to Synced(THINKING_WORDS, true),
+        "thinking_faces" to Synced(THINKING_FACES, false),
+        "auto_file" to Synced(AUTO_FILE, true),
+      )
+    }
+
+    private val BRIDGE_URL = stringPreferencesKey("bridge_url")
+    private val DEVICE_ID = stringPreferencesKey("device_id")
+    private val LAST_SESSION = stringPreferencesKey("last_session_id")
+    private val AUTH_METHOD = stringPreferencesKey("auth_method")
+    private val AUTH_CREDENTIAL = stringPreferencesKey("auth_credential")
+    private val USE_HERMES_COLORS = booleanPreferencesKey("use_hermes_colors")
+    private val SKIN = stringPreferencesKey("hermes_skin")
+    private val THINKING_WORDS = booleanPreferencesKey("thinking_words")
+    private val THINKING_FACES = booleanPreferencesKey("thinking_faces")
+    private val AUTO_FILE = booleanPreferencesKey("auto_file")
+    private val PENDING_SYNC = stringSetPreferencesKey("pending_sync")
   }
 }

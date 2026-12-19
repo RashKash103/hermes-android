@@ -44,6 +44,7 @@ import io.github.rashkash103.hermes.data.GlobalEvents
 import io.github.rashkash103.hermes.data.HermesSkin
 import io.github.rashkash103.hermes.data.ThinkingStyle
 import io.github.rashkash103.hermes.data.SettingsStore
+import io.github.rashkash103.hermes.data.SettingsSync
 import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -66,10 +67,15 @@ class SettingsActions(
   val onThinkingFaces: (Boolean) -> Unit = {},
   val onAutoFile: (Boolean) -> Unit = {},
   val onUnpair: () -> Unit = {},
+  val onDevices: () -> Unit = {},
 )
 
 @HiltViewModel
-class SettingsViewModel @Inject constructor(private val settings: SettingsStore, global: GlobalEvents) : ViewModel() {
+class SettingsViewModel @Inject constructor(
+  private val settings: SettingsStore,
+  private val sync: SettingsSync,
+  global: GlobalEvents,
+) : ViewModel() {
   val state: StateFlow<SettingsUiState> =
     combine(settings.useHermesColors, global.state, settings.credentials, settings.thinkingStyle, settings.autoFile) { on, g, creds, thinking, file ->
       SettingsUiState(on, g.skin, creds?.bridgeUrl, thinking, file)
@@ -77,29 +83,41 @@ class SettingsViewModel @Inject constructor(private val settings: SettingsStore,
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
 
   fun setUseHermesColors(on: Boolean) {
-    viewModelScope.launch { settings.setUseHermesColors(on) }
+    viewModelScope.launch {
+      settings.setUseHermesColors(on)
+      sync.changed("hermes_colors")
+    }
   }
 
   fun setThinkingWords(on: Boolean) {
-    viewModelScope.launch { settings.setThinkingWords(on) }
+    viewModelScope.launch {
+      settings.setThinkingWords(on)
+      sync.changed("thinking_words")
+    }
   }
 
   fun setThinkingFaces(on: Boolean) {
-    viewModelScope.launch { settings.setThinkingFaces(on) }
+    viewModelScope.launch {
+      settings.setThinkingFaces(on)
+      sync.changed("thinking_faces")
+    }
   }
 
   fun setAutoFile(on: Boolean) {
-    viewModelScope.launch { settings.setAutoFile(on) }
+    viewModelScope.launch {
+      settings.setAutoFile(on)
+      sync.changed("auto_file")
+    }
   }
 }
 
 @Composable
-fun SettingsRoute(onBack: () -> Unit, onUnpair: () -> Unit, viewModel: SettingsViewModel = hiltViewModel()) {
+fun SettingsRoute(onBack: () -> Unit, onUnpair: () -> Unit, onDevices: () -> Unit, viewModel: SettingsViewModel = hiltViewModel()) {
   val state by viewModel.state.collectAsStateWithLifecycle()
   SettingsScreen(
     state,
     onBack,
-    SettingsActions(viewModel::setUseHermesColors, viewModel::setThinkingWords, viewModel::setThinkingFaces, viewModel::setAutoFile, onUnpair),
+    SettingsActions(viewModel::setUseHermesColors, viewModel::setThinkingWords, viewModel::setThinkingFaces, viewModel::setAutoFile, onUnpair, onDevices),
   )
 }
 
@@ -182,6 +200,14 @@ fun SettingsScreen(state: SettingsUiState, onBack: () -> Unit, actions: Settings
       state.bridgeUrl?.let {
         Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 12.dp))
       }
+      SegmentedListItem(
+        onClick = actions.onDevices,
+        shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
+        leadingContent = { Icon(painterResource(R.drawable.ic_devices), null) },
+        supportingContent = { Text("Add a phone, or remove one you no longer use. Your settings follow you.") },
+        trailingContent = { Icon(painterResource(R.drawable.ic_chevron_right), null) },
+        modifier = Modifier.padding(bottom = 16.dp).testTag("settings-devices"),
+      ) { Text("Devices") }
       OutlinedButton(onClick = actions.onUnpair, modifier = Modifier.testTag("settings-unpair")) { Text("Unpair this phone") }
     }
   }

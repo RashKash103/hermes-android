@@ -8,13 +8,16 @@ import io.github.rashkash103.hermes.core.bridge.BridgeCredentials
 import io.github.rashkash103.hermes.core.rpc.ConnectionState
 import io.github.rashkash103.hermes.core.rpc.GatewayConnection
 import io.github.rashkash103.hermes.core.signing.RequestSigner
+import io.github.rashkash103.hermes.core.bridge.BridgeApi
 import io.github.rashkash103.hermes.data.SettingsStore
+import io.github.rashkash103.hermes.data.SettingsSync
 import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 sealed interface AppState {
   data object Loading : AppState
@@ -32,6 +35,8 @@ class AppViewModel @Inject constructor(
   private val connection: GatewayConnection,
   private val signer: RequestSigner,
   private val signIn: SignInManager,
+  private val sync: SettingsSync,
+  private val bridge: BridgeApi,
 ) : ViewModel() {
   val state: StateFlow<AppState> = combine(settings.credentials, signIn.needsSignIn) { creds, needsSignIn ->
     when {
@@ -49,7 +54,10 @@ class AppViewModel @Inject constructor(
     viewModelScope.launch {
       state.collect {
         when (it) {
-          is AppState.Paired -> if (visible) connection.start()
+          is AppState.Paired -> if (visible) {
+            connection.start()
+            sync.sync()
+          }
           is AppState.SignInRequired -> connection.stop()
           else -> Unit
         }
@@ -59,7 +67,11 @@ class AppViewModel @Inject constructor(
 
   fun onVisible() {
     visible = true
-    if (state.value is AppState.Paired) connection.start()
+    if (state.value is AppState.Paired) {
+      connection.start()
+      // Settings changed on another phone, and any made here offline.
+      viewModelScope.launch { sync.sync() }
+    }
   }
 
   fun onHidden() {
@@ -71,6 +83,12 @@ class AppViewModel @Inject constructor(
   fun unpair() {
     connection.stop()
     viewModelScope.launch {
+      // Tell the bridge, so the phone leaves the user's device list. Best effort: offline it
+      // stays listed, and can be removed from another phone.
+      settings.currentCredentials()?.let { creds ->
+        // A timeout gives null rather than cancelling the unpair.
+        withTimeoutOrNull(5_000) { runCatching { bridge.revoke(creds, creds.deviceId) } }
+      }
       signIn.forget()
       settings.clear()
       try {

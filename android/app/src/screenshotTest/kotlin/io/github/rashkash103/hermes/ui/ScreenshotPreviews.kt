@@ -15,6 +15,12 @@ import io.github.rashkash103.hermes.data.GlobalState
 import io.github.rashkash103.hermes.data.HermesDisplay
 import io.github.rashkash103.hermes.data.HermesSkin
 import io.github.rashkash103.hermes.data.Transcript
+import io.github.rashkash103.hermes.core.bridge.DeviceInvite
+import io.github.rashkash103.hermes.core.bridge.PairedDevice
+import io.github.rashkash103.hermes.ui.settings.DevicesActions
+import io.github.rashkash103.hermes.ui.settings.DevicesScreen
+import io.github.rashkash103.hermes.ui.settings.DevicesUiState
+import io.github.rashkash103.hermes.ui.settings.InviteContent
 import io.github.rashkash103.hermes.ui.settings.SettingsActions
 import io.github.rashkash103.hermes.ui.settings.SettingsScreen
 import io.github.rashkash103.hermes.ui.settings.SettingsUiState
@@ -288,3 +294,39 @@ fun MoveToFolder() = HermesTheme(dynamicColor = false) {
     MoveToFolderContent("Garden plan", sampleFolders, current = "p_garden", onPick = {}, onNewFolder = {})
   }
 }
+
+private val previewNow = Instant.parse("2026-12-18T18:00:00Z")
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun Devices() = HermesTheme(dynamicColor = false) {
+  DevicesScreen(
+    DevicesUiState(
+      listOf(
+        PairedDevice("d1", "Pixel 9 Pro Fold", "2026-06-01T12:00:00Z", "2026-12-18T17:58:00Z", "fcm", thisDevice = true),
+        PairedDevice("d2", "Pixel 8", "2025-11-01T12:00:00Z", "2026-12-11T09:00:00Z", "unifiedpush"),
+        PairedDevice("d3", "Tablet", "2026-03-01T12:00:00Z", "2026-12-18T15:00:00Z", "none"),
+      ),
+    ),
+    {},
+    DevicesActions(),
+    now = previewNow,
+  )
+}
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun DeviceInviteSheet() = HermesTheme(dynamicColor = false) {
+  Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+    InviteContent(
+      DeviceInvite(
+        "K7PQR-M4XTZ",
+        "hermesbridge://pair?v=1&url=https%3A%2F%2Fhermes-bridge.example.com&code=K7PQR-M4XTZ",
+        "2026-12-18T18:10:00Z",
+      ),
+    )
+  }
+}
+

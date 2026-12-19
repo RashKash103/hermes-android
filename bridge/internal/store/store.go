@@ -122,6 +122,14 @@ var migrations = []string{
 	// The signed-in user a device paired as (userauth subject); empty when the bridge asks
 	// for no sign-in.
 	`ALTER TABLE devices ADD COLUMN auth_subject TEXT NOT NULL DEFAULT ''`,
+	// What the app keeps for a user across their phones (settings), as one JSON object. The app
+	// decides its contents; it never puts message text there.
+	`CREATE TABLE user_state (
+		subject    TEXT PRIMARY KEY,
+		revision   INTEGER NOT NULL,
+		body       TEXT NOT NULL,
+		updated_at INTEGER NOT NULL
+	)`,
 }
 
 func (s *Store) migrate(ctx context.Context) error {
@@ -309,6 +317,57 @@ func (s *Store) RevokeDevice(ctx context.Context, id string) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+// UserDevices lists the active devices paired as subject, oldest first.
+func (s *Store) UserDevices(ctx context.Context, subject string) ([]*Device, error) {
+	all, err := s.ActiveDevices(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := all[:0]
+	for _, d := range all {
+		if d.AuthSubject == subject {
+			out = append(out, d)
+		}
+	}
+	return out, nil
+}
+
+// ---- User state ----
+
+// UserState returns subject's state and its revision; revision 0 and "{}" when there is none.
+func (s *Store) UserState(ctx context.Context, subject string) (int64, string, error) {
+	var rev int64
+	var body string
+	err := s.db.QueryRowContext(ctx, `SELECT revision, body FROM user_state WHERE subject = ?`, subject).Scan(&rev, &body)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, "{}", nil
+	}
+	return rev, body, err
+}
+
+// PutUserState replaces subject's state if its revision is still expected, and returns the new
+// revision. ErrConflict when another write came first.
+func (s *Store) PutUserState(ctx context.Context, subject string, expected int64, body string) (int64, error) {
+	var res sql.Result
+	var err error
+	if expected == 0 {
+		res, err = s.db.ExecContext(ctx,
+			`INSERT INTO user_state (subject, revision, body, updated_at) VALUES (?, 1, ?, ?) ON CONFLICT (subject) DO NOTHING`,
+			subject, body, s.now().Unix())
+	} else {
+		res, err = s.db.ExecContext(ctx,
+			`UPDATE user_state SET revision = revision + 1, body = ?, updated_at = ? WHERE subject = ? AND revision = ?`,
+			body, s.now().Unix(), subject, expected)
+	}
+	if err != nil {
+		return 0, err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return 0, ErrConflict
+	}
+	return expected + 1, nil
 }
 
 // SetPush replaces the device's push transport.

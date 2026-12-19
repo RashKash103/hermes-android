@@ -24,6 +24,12 @@ type Store interface {
 	RedeemPairingCode(ctx context.Context, code, name, deviceKey, approvalKey, authSubject string) (*store.Device, error)
 	SetPush(ctx context.Context, id, transport, target string) error
 	Ping(ctx context.Context) error
+	UserDevices(ctx context.Context, subject string) ([]*store.Device, error)
+	RevokeDevice(ctx context.Context, id string) error
+	NewPairingCode(ctx context.Context, ttl time.Duration) (string, error)
+	UserState(ctx context.Context, subject string) (int64, string, error)
+	PutUserState(ctx context.Context, subject string, expected int64, body string) (int64, error)
+	Audit(ctx context.Context, deviceID, requestID, action, detail string) error
 }
 
 // EndpointChecker validates UnifiedPush endpoints before they are stored.
@@ -51,6 +57,11 @@ type Server struct {
 	PairLimiter *RateLimiter
 	// Main finds the Matrix DM's session. Nil disables GET /v1/main.
 	Main MainResolver
+	// Invite builds the pairing link for a code (config.PairingURI). Nil disables POST
+	// /v1/pairing-codes: the bridge has no public URL to put in it.
+	Invite func(code string) string
+	// PairingTTL is how long a code made by POST /v1/pairing-codes lasts. Default: 10 minutes.
+	PairingTTL time.Duration
 }
 
 // MainResolver is mainthread.Resolver.
@@ -78,6 +89,11 @@ func (s *Server) Handler() http.Handler {
 		mux.Handle("GET /v1/ws", authed(s.WebSocket))
 	}
 	mux.Handle("GET /v1/main", authed(http.HandlerFunc(s.main)))
+	mux.Handle("GET /v1/devices", authed(http.HandlerFunc(s.devices)))
+	mux.Handle("DELETE /v1/devices/{id}", authed(http.HandlerFunc(s.revoke)))
+	mux.Handle("POST /v1/pairing-codes", authed(http.HandlerFunc(s.newPairingCode)))
+	mux.Handle("GET /v1/state", authed(http.HandlerFunc(s.state)))
+	mux.Handle("PUT /v1/state", authed(http.HandlerFunc(s.putState)))
 
 	// Only these two answer without a sign-in.
 	public := http.NewServeMux()

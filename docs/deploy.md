@@ -140,6 +140,13 @@ kubectl -n hermes exec -it deploy/hermes -c android-bridge -- hermes-android-bri
 This prints a QR code and a code valid for five minutes, once. Scan it in the app, or with the
 system camera. Other commands: `devices`, `revoke <device-id>`, `audit`, `version`.
 
+After the first phone, you rarely need this: in the app, **Settings › Devices › Add a phone**
+shows the same kind of code for the next phone, and **Remove** unpairs one you no longer use.
+Pairing still needs the bridge's sign-in, as the same user. Phones paired as one user share
+their settings through the bridge (`/v1/state`), so a new phone starts where the old one was;
+threads and folders already live in Hermes. Each phone keeps its own keys: they never leave the
+Keystore, so nothing that can approve is copied. Invites and removals are in the audit log.
+
 ## Hermes configuration
 
 For scheduled job output to appear in the Main thread, set `cron.mirror_delivery: true` in the

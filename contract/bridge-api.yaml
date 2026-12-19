@@ -287,6 +287,107 @@ paths:
           description: Several Matrix DMs and no HERMES_BRIDGE_MAIN_KEY set (error `main_ambiguous`)
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "503": { $ref: "#/components/responses/Error" }
+  /v1/devices:
+    get:
+      summary: The phones paired as the caller's user, oldest first
+      description: Never keys or push targets.
+      responses:
+        "200":
+          description: Devices
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [devices]
+                properties:
+                  devices:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name, created_at, last_seen_at, push, this_device]
+                      properties:
+                        id: { type: string }
+                        name: { type: string }
+                        created_at: { type: string, format: date-time }
+                        last_seen_at: { type: [string, "null"], format: date-time }
+                        push: { enum: [fcm, unifiedpush, none] }
+                        this_device: { type: boolean, description: The phone that asked }
+  /v1/devices/{id}:
+    delete:
+      summary: Unpair one of the user's phones, this one included
+      description: Its keys stop working at once. Logged in the audit log. Another user's phone answers 404.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Revoked }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/pairing-codes:
+    post:
+      summary: Invite another phone, from one already paired
+      description: >-
+        The same single-use code `hermes-android-bridge pair` prints, valid for HERMES_BRIDGE_PAIRING_TTL.
+        Pairing with it still needs the bridge's sign-in. Shares the pairing rate limit. Logged.
+      responses:
+        "201":
+          description: Code
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, invite, expires_at]
+                properties:
+                  code: { type: string }
+                  invite: { type: string, description: "The hermesbridge://pair link, for a QR code" }
+                  expires_at: { type: string, format: date-time }
+        "404":
+          description: The bridge has no HERMES_BRIDGE_PUBLIC_URL (error `no_public_url`)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "429": { $ref: "#/components/responses/Error" }
+  /v1/state:
+    get:
+      summary: What the app keeps for the user across their phones
+      description: >-
+        One JSON object the app defines (today `settings`); never message text. Keyed by the
+        sign-in the phone paired as, so every phone of that user shares it.
+      responses:
+        "200":
+          description: State; revision 0 and an empty object before the first write
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserState" }
+    put:
+      summary: Replace the state, if no other phone wrote since `revision`
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revision, state]
+              properties:
+                revision: { type: integer, minimum: 0, description: The revision this write builds on }
+                state: { type: object, description: At most 32 KiB encoded }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [revision]
+                properties:
+                  revision: { type: integer }
+        "400": { $ref: "#/components/responses/Error" }
+        "409":
+          description: Another phone wrote first (error `conflict`). Carries the current state to merge into and retry.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/UserState" }
+                  - { type: object, required: [error], properties: { error: { const: conflict } } }
+        "413": { $ref: "#/components/responses/Error" }
   /v1/uploads:
     post:
       summary: Upload an attachment
@@ -320,6 +421,12 @@ components:
       name: Hermes-Signature
       description: See "Request signing" above.
   schemas:
+    UserState:
+      type: object
+      required: [revision, state]
+      properties:
+        revision: { type: integer, minimum: 0 }
+        state: { type: object }
     AuthMethod:
       type: object
       required: [type]

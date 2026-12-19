@@ -330,3 +330,56 @@ func TestConcurrentNonceUse(t *testing.T) {
 		t.Fatalf("nonce accepted %d times, want 1", wins)
 	}
 }
+
+func TestUserStateRevisions(t *testing.T) {
+	ctx := context.Background()
+	s, _ := newStore(t)
+	rev, body, err := s.UserState(ctx, "alice")
+	if err != nil || rev != 0 || body != "{}" {
+		t.Fatalf("empty state = %d %q %v", rev, body, err)
+	}
+	if rev, err = s.PutUserState(ctx, "alice", 0, `{"a":1}`); err != nil || rev != 1 {
+		t.Fatalf("first put = %d %v", rev, err)
+	}
+	// A second phone that also thought there was nothing loses, rather than overwriting.
+	if _, err = s.PutUserState(ctx, "alice", 0, `{"a":2}`); !errors.Is(err, ErrConflict) {
+		t.Fatalf("stale create = %v", err)
+	}
+	if _, err = s.PutUserState(ctx, "alice", 5, `{"a":2}`); !errors.Is(err, ErrConflict) {
+		t.Fatalf("stale update = %v", err)
+	}
+	if rev, err = s.PutUserState(ctx, "alice", 1, `{"a":3}`); err != nil || rev != 2 {
+		t.Fatalf("update = %d %v", rev, err)
+	}
+	if rev, body, _ = s.UserState(ctx, "alice"); rev != 2 || body != `{"a":3}` {
+		t.Fatalf("state = %d %q", rev, body)
+	}
+	// Each signed-in user has their own.
+	if rev, body, _ = s.UserState(ctx, "bob"); rev != 0 || body != "{}" {
+		t.Fatalf("bob = %d %q", rev, body)
+	}
+}
+
+func TestUserDevicesAreTheSubjectsActiveOnes(t *testing.T) {
+	ctx := context.Background()
+	s, _ := newStore(t)
+	pair := func(name, subject string) *Device {
+		code, err := s.NewPairingCode(ctx, time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d, err := s.RedeemPairingCode(ctx, code, name, "dk-"+name, "ak-"+name, subject)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	a1, _, a2 := pair("a1", "alice"), pair("b1", "bob"), pair("a2", "alice")
+	if err := s.RevokeDevice(ctx, a1.ID); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.UserDevices(ctx, "alice")
+	if err != nil || len(got) != 1 || got[0].ID != a2.ID {
+		t.Fatalf("alice's devices = %v %v", got, err)
+	}
+}

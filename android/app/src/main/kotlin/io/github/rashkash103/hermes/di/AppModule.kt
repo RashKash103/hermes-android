@@ -20,6 +20,8 @@ import io.github.rashkash103.hermes.data.FolderRepository
 import io.github.rashkash103.hermes.data.Gateway
 import io.github.rashkash103.hermes.data.GlobalEvents
 import io.github.rashkash103.hermes.data.SettingsStore
+import io.github.rashkash103.hermes.data.SettingsSync
+import io.github.rashkash103.hermes.data.StateRemote
 import io.github.rashkash103.hermes.data.ThreadListRepository
 import io.github.rashkash103.hermes.data.ThreadRepository
 import java.util.concurrent.TimeUnit
@@ -29,6 +31,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
 import okhttp3.OkHttpClient
 
 /** Scope for work that outlives a screen, such as the gateway connection. */
@@ -103,6 +106,19 @@ object AppModule {
   @Provides
   @Singleton
   fun globalEvents(gateway: Gateway, @AppScope scope: CoroutineScope, settings: SettingsStore) = GlobalEvents(gateway, scope, settings)
+
+  @Provides
+  @Singleton
+  fun settingsSync(settings: SettingsStore, bridge: BridgeApi, @AppScope scope: CoroutineScope) =
+    SettingsSync(settings, scope) {
+      settings.currentCredentials()?.let { creds ->
+        object : StateRemote {
+          override suspend fun get() = bridge.state(creds)
+
+          override suspend fun put(revision: Long, state: JsonObject) = bridge.putState(creds, revision, state)
+        }
+      }
+    }
 
   @Provides
   @Singleton

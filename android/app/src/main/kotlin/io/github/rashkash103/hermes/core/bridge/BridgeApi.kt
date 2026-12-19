@@ -69,6 +69,31 @@ data class MainThread(
   @SerialName("previous_session_ids") val previousSessionIds: List<String> = emptyList(),
 )
 
+/** A phone paired as the same user (GET /v1/devices). */
+@Serializable
+data class PairedDevice(
+  val id: String,
+  val name: String,
+  @SerialName("created_at") val createdAt: String,
+  @SerialName("last_seen_at") val lastSeenAt: String? = null,
+  val push: String = "none",
+  @SerialName("this_device") val thisDevice: Boolean = false,
+)
+
+/** A pairing code one phone made for the next (POST /v1/pairing-codes). */
+@Serializable
+data class DeviceInvite(val code: String, val invite: String, @SerialName("expires_at") val expiresAt: String)
+
+/** What the app keeps for the user across phones, at a revision (GET /v1/state). */
+@Serializable
+data class UserState(val revision: Long, val state: JsonObject)
+
+/** A PUT /v1/state answer: saved at [Saved.revision], or another phone wrote first. */
+sealed interface StateWrite {
+  data class Saved(val revision: Long) : StateWrite
+  data class Conflict(val current: UserState) : StateWrite
+}
+
 /**
  * Whether a response means the sign-in was refused rather than the device signature: the bridge's
  * own sign-in errors, a proxy's bare 401, or a proxy redirecting to its login page.
@@ -140,21 +165,60 @@ class BridgeApi(
     if (e.status == 404) null else throw e
   }
 
-  private suspend fun signed(creds: BridgeCredentials, method: String, path: String, json: JsonObject?): String =
+  /** The phones paired as this user, this one included. */
+  suspend fun devices(creds: BridgeCredentials): List<PairedDevice> =
+    GatewayJson.decodeFromString<DevicesBody>(signed(creds, "GET", "/v1/devices", null)).devices
+
+  /** Unpairs one of the user's phones; its keys stop working at once. */
+  suspend fun revoke(creds: BridgeCredentials, deviceId: String) {
+    signed(creds, "DELETE", "/v1/devices/$deviceId", null)
+  }
+
+  /** A single-use invite for another phone. */
+  suspend fun invite(creds: BridgeCredentials): DeviceInvite =
+    GatewayJson.decodeFromString(signed(creds, "POST", "/v1/pairing-codes", null))
+
+  suspend fun state(creds: BridgeCredentials): UserState =
+    GatewayJson.decodeFromString(signed(creds, "GET", "/v1/state", null))
+
+  /** Replaces the state if no other phone wrote since [revision]. */
+  suspend fun putState(creds: BridgeCredentials, revision: Long, state: JsonObject): StateWrite {
+    val (code, text) = send(creds, "PUT", "/v1/state", buildJsonObject {
+      put("revision", revision)
+      put("state", state)
+    })
+    return when (code) {
+      in 200..299 -> StateWrite.Saved(GatewayJson.decodeFromString<Revision>(text).revision)
+      409 -> StateWrite.Conflict(GatewayJson.decodeFromString(text))
+      else -> throw parseError(code, text)
+    }
+  }
+
+  @Serializable
+  private data class DevicesBody(val devices: List<PairedDevice>)
+
+  @Serializable
+  private data class Revision(val revision: Long)
+
+  private suspend fun signed(creds: BridgeCredentials, method: String, path: String, json: JsonObject?): String {
+    val (code, text) = send(creds, method, path, json)
+    if (code !in 200..299) throw parseError(code, text)
+    return text
+  }
+
+  private suspend fun send(creds: BridgeCredentials, method: String, path: String, json: JsonObject?): Pair<Int, String> =
     withContext(Dispatchers.IO) {
       val bytes = json?.toString()?.toByteArray() ?: ByteArray(0)
-      val (code, text) = execute { authorization ->
+      execute { authorization ->
         // Signed afresh on a retry: each signature's nonce is single use.
         val headers = authenticator.headers(creds.deviceId, method, path, bytes)
         Request.Builder()
           .url(creds.bridgeUrl + path)
-          .method(method, if (json == null && method == "GET") null else bytes.toRequestBody(JSON))
+          .method(method, if (json == null && method in BODILESS) null else bytes.toRequestBody(JSON))
           .apply { headers.forEach { (k, v) -> header(k, v) } }
           .apply { authorization?.let { header("Authorization", it) } }
           .build()
       }
-      if (code !in 200..299) throw parseError(code, text)
-      text
     }
 
   /** Sends with the sign-in header; if the sign-in is refused, renews it once and retries. */
@@ -180,5 +244,6 @@ class BridgeApi(
 
   companion object {
     private val JSON = "application/json".toMediaType()
+    private val BODILESS = setOf("GET", "DELETE")
   }
 }

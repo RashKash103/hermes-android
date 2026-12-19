@@ -13,6 +13,7 @@ import java.security.KeyFactory
 import java.security.spec.X509EncodedKeySpec
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import okhttp3.OkHttpClient
@@ -183,5 +184,53 @@ class BridgeApiTest {
     server.enqueue(MockResponse.Builder().code(200).body("<html>sign in</html>").build())
     assertNull(api.authMethod(base))
     assertFalse(server.takeRequest().headers.names().contains("Authorization"))
+  }
+
+  @Test
+  fun stateWritesReportConflictsWithTheCurrentState() = runTest {
+    signer.ensureKeys()
+    val creds = BridgeCredentials(base, "dev_abc")
+    server.enqueue(MockResponse.Builder().code(200).body("""{"revision":4}""").build())
+    server.enqueue(
+      MockResponse.Builder().code(409)
+        .body("""{"error":"conflict","revision":5,"state":{"settings":{"auto_file":false}}}""").build(),
+    )
+    val state = kotlinx.serialization.json.buildJsonObject { put("settings", kotlinx.serialization.json.JsonObject(emptyMap())) }
+    assertEquals(StateWrite.Saved(4), api.putState(creds, 3, state))
+    val sent = GatewayJson.parseToJsonElement(server.takeRequest().body!!.utf8()).jsonObject
+    assertEquals("3", sent["revision"].toString())
+    val conflict = api.putState(creds, 3, state) as StateWrite.Conflict
+    assertEquals(5, conflict.current.revision)
+    assertEquals("false", conflict.current.state["settings"]!!.jsonObject["auto_file"].toString())
+  }
+
+  @Test
+  fun revokeSendsNoBody() = runTest {
+    signer.ensureKeys()
+    server.enqueue(MockResponse.Builder().code(204).build())
+    api.revoke(BridgeCredentials(base, "dev_abc"), "dev_old")
+    val request = server.takeRequest()
+    assertEquals("DELETE", request.method)
+    assertEquals("/v1/devices/dev_old", request.url.encodedPath)
+    assertEquals(0L, request.bodySize)
+  }
+
+  @Test
+  fun devicesAndInvitesParse() = runTest {
+    signer.ensureKeys()
+    val creds = BridgeCredentials(base, "dev_abc")
+    server.enqueue(
+      MockResponse.Builder().code(200).body(
+        """{"devices":[{"id":"d1","name":"Pixel","created_at":"2026-12-18T12:00:00Z","last_seen_at":null,"push":"none","this_device":true}]}""",
+      ).build(),
+    )
+    server.enqueue(
+      MockResponse.Builder().code(201)
+        .body("""{"code":"ABCDE-FGHIJ","invite":"hermesbridge://pair?v=1","expires_at":"2026-12-18T12:10:00Z"}""").build(),
+    )
+    val list = api.devices(creds)
+    assertTrue(list.single().thisDevice)
+    assertNull(list.single().lastSeenAt)
+    assertEquals("ABCDE-FGHIJ", api.invite(creds).code)
   }
 }

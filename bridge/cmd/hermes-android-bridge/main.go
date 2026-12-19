@@ -165,6 +165,14 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	if up != nil {
 		server.UnifiedPush = up
 	}
+	if cfg.PublicURL != "" {
+		method, err := cfg.AuthMethod()
+		if err != nil {
+			return err
+		}
+		server.Invite = func(code string) string { return config.PairingURI(cfg.PublicURL, code, method) }
+		server.PairingTTL = cfg.PairingTTL
+	}
 	httpServer := &http.Server{
 		Addr:              cfg.Listen,
 		Handler:           server.Handler(),
