@@ -18,6 +18,7 @@ import io.github.rashkash103.hermes.core.signing.BiometricGate
 import io.github.rashkash103.hermes.push.Notifier
 import io.github.rashkash103.hermes.data.GlobalEvents
 import io.github.rashkash103.hermes.data.SettingsStore
+import io.github.rashkash103.hermes.data.SharedText
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.graphics.Color
 import androidx.core.graphics.toColorInt
@@ -47,6 +48,9 @@ class MainActivity : ComponentActivity() {
   /** A thread a notification asked to open. */
   private var openSession by mutableStateOf<String?>(null)
 
+  /** Text shared from another app, waiting to become a new thread's draft. */
+  private var shared by mutableStateOf<String?>(null)
+
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
@@ -54,6 +58,7 @@ class MainActivity : ComponentActivity() {
     if (savedInstanceState == null) {
       pairingLink = pairingLinkOf(intent)
       openSession = sessionOf(intent)
+      shared = sharedOf(intent)
       deliverSignInRedirect(intent)
     }
     setContent {
@@ -64,7 +69,7 @@ class MainActivity : ComponentActivity() {
       val seed = global.skin?.takeIf { useHermesColors }?.accent(dark)?.let { Color(it.toColorInt()) }
       HermesTheme(darkTheme = dark, seed = seed) {
         CompositionLocalProvider(LocalThinkingStyle provides thinking) {
-          HermesAppContent(appViewModel, pairingLink, openSession, onOpened = { openSession = null })
+          HermesAppContent(appViewModel, pairingLink, openSession, onOpened = { openSession = null }, shared = shared, onShared = { shared = null })
         }
       }
     }
@@ -79,6 +84,7 @@ class MainActivity : ComponentActivity() {
     super.onNewIntent(intent)
     pairingLinkOf(intent)?.let { pairingLink = it }
     sessionOf(intent)?.let { openSession = it }
+    sharedOf(intent)?.let { shared = it }
     deliverSignInRedirect(intent)
   }
 
@@ -102,6 +108,10 @@ class MainActivity : ComponentActivity() {
 
   private fun sessionOf(intent: Intent?): String? =
     intent?.takeIf { it.action == Notifier.ACTION_OPEN_THREAD }?.getStringExtra(Notifier.EXTRA_SESSION_ID)
+
+  private fun sharedOf(intent: Intent?): String? = intent?.let {
+    SharedText.draftOf(it.action, it.type, it.getCharSequenceExtra(Intent.EXTRA_SUBJECT), it.getCharSequenceExtra(Intent.EXTRA_TEXT))
+  }
 
   private fun pairingLinkOf(intent: Intent?): String? =
     intent?.data?.takeIf { it.scheme == "hermesbridge" }?.toString()

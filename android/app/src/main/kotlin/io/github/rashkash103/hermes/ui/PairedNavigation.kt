@@ -45,7 +45,13 @@ data object DevicesKey : NavKey
 
 /** A thread; [sessionId] null starts a new one. */
 @Serializable
-data class ThreadKey(val sessionId: String?, val isMain: Boolean = false, val folderId: String? = null) : NavKey
+data class ThreadKey(
+  val sessionId: String?,
+  val isMain: Boolean = false,
+  val folderId: String? = null,
+  /** A new thread's composer starts with this, e.g. text shared from another app. */
+  val draft: String? = null,
+) : NavKey
 
 /** One delegated child of [sessionId]'s thread. */
 @Serializable
@@ -58,7 +64,13 @@ data class SubagentKey(val sessionId: String, val subagentId: String, val goal: 
  */
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
-fun PairedNavigation(onUnpair: () -> Unit, openSession: String? = null, onOpened: () -> Unit = {}) {
+fun PairedNavigation(
+  onUnpair: () -> Unit,
+  openSession: String? = null,
+  onOpened: () -> Unit = {},
+  shared: String? = null,
+  onShared: () -> Unit = {},
+) {
   val backStack = rememberNavBackStack(ThreadsKey)
   // Never pops the thread list: two back events in a row (a double tap on a top-bar arrow, a
   // gesture racing a tap) would otherwise empty the stack, and NavDisplay throws on that.
@@ -76,6 +88,12 @@ fun PairedNavigation(onUnpair: () -> Unit, openSession: String? = null, onOpened
     while (backStack.size > 1) backStack.removeLastOrNull()
     open(ThreadKey(openSession))
     onOpened()
+  }
+  // Shared from another app: a new thread with the text in its composer, not sent until the person does.
+  LaunchedEffect(shared) {
+    if (shared == null) return@LaunchedEffect
+    open(ThreadKey(null, draft = shared))
+    onShared()
   }
   NotificationPermission()
   NavDisplay(
@@ -108,6 +126,7 @@ fun PairedNavigation(onUnpair: () -> Unit, openSession: String? = null, onOpened
           sessionId = key.sessionId,
           isMain = key.isMain,
           folderId = key.folderId,
+          initialText = key.draft.orEmpty(),
           onBack = pop,
           onUnpair = onUnpair,
           onOpenSubagent = { session, agent -> backStack.add(SubagentKey(session, agent.id, agent.goal)) },

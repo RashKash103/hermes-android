@@ -23,6 +23,9 @@ fun HermesAppContent(
   /** A thread a notification asked to open, once. */
   openSession: String? = null,
   onOpened: () -> Unit = {},
+  /** Text shared from another app, once: a new thread's draft. */
+  shared: String? = null,
+  onShared: () -> Unit = {},
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
   val motion = MaterialTheme.motionScheme
@@ -36,7 +39,7 @@ fun HermesAppContent(
         AppState.Loading::class -> Box(Modifier.fillMaxSize())
         AppState.Unpaired::class -> PairingRoute(initialLink = pairingLink)
         AppState.SignInRequired::class -> ReSignInRoute(onUnpair = viewModel::unpair)
-        else -> PairedNavigation(onUnpair = viewModel::unpair, openSession = openSession, onOpened = onOpened)
+        else -> PairedNavigation(onUnpair = viewModel::unpair, openSession = openSession, onOpened = onOpened, shared = shared, onShared = onShared)
       }
     }
   }

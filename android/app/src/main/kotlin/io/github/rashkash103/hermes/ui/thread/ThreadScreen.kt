@@ -91,6 +91,7 @@ fun ThreadRoute(
   onBack: () -> Unit,
   onUnpair: () -> Unit,
   folderId: String? = null,
+  initialText: String = "",
   onOpenSubagent: (sessionId: String, Subagent) -> Unit = { _, _ -> },
   viewModel: ThreadViewModel = hiltViewModel(),
 ) {
@@ -109,6 +110,7 @@ fun ThreadRoute(
     onDismissError = viewModel::dismissError,
     onUnpair = onUnpair,
     onBack = onBack,
+    initialText = initialText,
     models = ModelActions(
       onPick = viewModel::pickModel,
       onEffort = viewModel::setEffort,
