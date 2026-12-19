@@ -19,6 +19,7 @@ import io.github.rashkash103.hermes.core.bridge.DeviceInvite
 import io.github.rashkash103.hermes.core.bridge.PairedDevice
 import io.github.rashkash103.hermes.ui.settings.DevicesActions
 import io.github.rashkash103.hermes.ui.thread.ApprovalAnswer
+import io.github.rashkash103.hermes.data.TranscriptItem
 import io.github.rashkash103.hermes.ui.settings.DevicesScreen
 import io.github.rashkash103.hermes.ui.settings.DevicesUiState
 import io.github.rashkash103.hermes.ui.settings.InviteContent
@@ -81,6 +82,23 @@ fun ThreadQuestion() = Thread(ThreadUiState(SampleThreads.question, ConnectionSt
 @PhonePreviews
 @Composable
 fun ThreadApproval() = Thread(ThreadUiState(SampleThreads.approval, ConnectionState.Connected))
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ThreadApprovalLongCommand() = Thread(
+  ThreadUiState(
+    SampleThreads.approval.copy(
+      items = SampleThreads.approval.items.dropLast(1) + TranscriptItem.Approval(
+        "p2", "p2", 3,
+        "cd /srv/app && git pull --ff-only && docker compose build --pull web && docker compose up -d web && " +
+          "docker image prune -f || echo \"prune failed; continuing\"",
+        "Restart the web service", listOf("once", "deny"), open = true,
+      ),
+    ),
+    ConnectionState.Connected,
+  ),
+)
 
 @PreviewTest
 @PhonePreviews

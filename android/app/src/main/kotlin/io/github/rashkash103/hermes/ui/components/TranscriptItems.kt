@@ -362,7 +362,10 @@ fun ToolCard(item: TranscriptItem.Tool, modifier: Modifier = Modifier) {
             }
           }
           val detail = item.summary.ifEmpty { if (item.status == ToolStatus.Generating) "Preparing…" else "" }
-          if (detail.isNotEmpty()) {
+          if (expanded && item.name == "terminal" && detail.isNotEmpty()) {
+            // Opened: the whole command, one step per line.
+            CommandBlock(detail, Modifier.padding(top = 4.dp))
+          } else if (detail.isNotEmpty()) {
             Text(
               detail,
               style = MaterialTheme.typography.bodySmall.merge(CodeStyle),
@@ -558,13 +561,7 @@ fun ApprovalCard(
         shape = MaterialTheme.shapes.medium,
         modifier = Modifier.fillMaxWidth(),
       ) {
-        SelectionContainer {
-          Text(
-            item.command,
-            style = MaterialTheme.typography.bodyMedium.merge(CodeStyle),
-            modifier = Modifier.horizontalScroll(rememberScrollState()).padding(12.dp),
-          )
-        }
+        CommandBlock(item.command)
       }
       if (item.open) ApprovalChoices(item.choices, answer, onChoose)
     }
