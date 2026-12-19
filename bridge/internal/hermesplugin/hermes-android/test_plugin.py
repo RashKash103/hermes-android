@@ -146,6 +146,15 @@ class TranscribeTest(unittest.TestCase):
 
 
 class ShowArtifactTest(unittest.TestCase):
+    def test_a_dashboard_must_have_sections_of_a_known_type(self):
+        board = {"title": "CI", "sections": [{"type": "stats", "items": [{"label": "Runs", "value": "4"}]}]}
+        ok = json.loads(self.mod.show_artifact({"title": "CI", "kind": "dashboard", "content": json.dumps(board)}))
+        self.assertEqual(ok["kind"], "dashboard")
+        for content, why in [("not json", "JSON"), ("[1]", "object"), ('{"sections": []}', "sections"),
+                             ('{"sections": [{"type": "sparkle"}]}', "known type")]:
+            out = json.loads(self.mod.show_artifact({"title": "CI", "kind": "dashboard", "content": content}))
+            self.assertIn(why, out["error"])
+
     def setUp(self):
         self.mod = load()
 

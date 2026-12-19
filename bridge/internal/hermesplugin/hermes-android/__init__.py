@@ -153,7 +153,8 @@ def transcribe(params=None, **_ignored) -> dict:
     return {"text": text.strip() if isinstance(text, str) else ""}
 
 
-ARTIFACT_KINDS = ("markdown", "html", "mermaid", "vega-lite", "svg", "csv")
+ARTIFACT_KINDS = ("dashboard", "markdown", "html", "mermaid", "vega-lite", "svg", "csv")
+DASHBOARD_SECTIONS = ("stats", "chart", "table", "text", "callout", "list", "progress", "timeline")
 MAX_ARTIFACT_CHARS = 200_000
 MAX_TITLE_CHARS = 120
 
@@ -162,14 +163,23 @@ SHOW_ARTIFACT_SCHEMA = {
     "description": (
         "Show the user something to look at or keep in their Hermes Android app, where it opens full "
         "screen: a document (markdown), a self-contained web page (html), a diagram (mermaid), a chart "
-        "(vega-lite JSON spec with inline data), an image (svg) or a table (csv). Use it for a finished "
+        "(vega-lite JSON spec with inline data), an image (svg), a table (csv) or a dashboard. Use it for a finished "
         "piece of work the user will read, view or share, not for short answers. Web pages run with no "
         "network access, so inline every script, style and piece of data. The app styles plain HTML, "
         "charts and diagrams in its Material 3 theme: prefer plain semantic HTML (h1-h3, p, section, "
         "table, button, input) and, for any colour you set, the CSS variables --md-sys-color-primary, "
         "-on-primary, -primary-container, -surface, -surface-container, -on-surface, -on-surface-variant, "
-        "-outline and -error, so it matches light and dark. To revise an artifact, call "
-        "again with the id the first call returned: the app shows it as a new version."
+        "-outline and -error, so it matches light and dark. "
+        "Prefer kind dashboard for figures, status and reports: the app draws it as native UI. Its "
+        "content is JSON: {\"title\", \"subtitle\", \"sections\": [...]}, each section an object with "
+        "a \"type\" and an optional \"title\": "
+        "stats {items: [{label, value, delta?, trend?: up|down|flat, good?: bool, tone?, caption?}]}; "
+        "chart {chart: bar|stacked|line|area, x: [labels], series: [{name, values: [numbers], tone?}], unit?, caption?}; "
+        "table {columns: [{key, label, format?: text|number|percent|status|bar|delta|mono, max?}], rows: [{key: value}], caption?}; "
+        "text {markdown}; callout {text, tone}; list {items: [{title, subtitle?, meta?, tone?}]}; "
+        "progress {items: [{label, value, max?, caption?, tone?}]}; timeline {items: [{time?, title, text?, tone?}]}. "
+        "A tone is good, bad, warning or neutral. "
+        "To revise an artifact, call again with the id the first call returned: the app shows it as a new version."
     ),
     "parameters": {
         "type": "object",
@@ -195,6 +205,23 @@ def _artifact_id(value, title: str) -> str:
     return slug or "artifact"
 
 
+def _dashboard_error(content: str):
+    """Why a dashboard's JSON won't show, or None. Unknown section types are left for the app to skip."""
+    try:
+        board = json.loads(content)
+    except ValueError:
+        return "a dashboard must be JSON"
+    if not isinstance(board, dict):
+        return "a dashboard must be a JSON object"
+    sections = board.get("sections")
+    if not isinstance(sections, list) or not sections:
+        return "a dashboard needs a non-empty sections list"
+    known = [s for s in sections if isinstance(s, dict) and s.get("type") in DASHBOARD_SECTIONS]
+    if not known:
+        return "no section has a known type; use: " + ", ".join(DASHBOARD_SECTIONS)
+    return None
+
+
 def show_artifact(args=None, **_ignored) -> str:
     """The ``show_artifact`` tool: checks the artifact and answers with its id, or an error."""
     args = args if isinstance(args, dict) else {}
@@ -214,6 +241,10 @@ def show_artifact(args=None, **_ignored) -> str:
             return json.dumps({"error": "a vega-lite chart must be a JSON spec"})
         if not isinstance(spec, dict):
             return json.dumps({"error": "a vega-lite chart must be a JSON object"})
+    if kind == "dashboard":
+        error = _dashboard_error(content)
+        if error:
+            return json.dumps({"error": error})
     title = title.strip()[:MAX_TITLE_CHARS]
     artifact_id = _artifact_id(args.get("id"), title)
     return json.dumps({
@@ -233,6 +264,6 @@ def register(ctx) -> None:
     # Only where the app can show it: gateway sessions run with the CLI's toolsets.
     ctx.register_tool(
         name="show_artifact", toolset="hermes-android", schema=SHOW_ARTIFACT_SCHEMA, handler=show_artifact,
-        description="Show the user a document, page, diagram, chart, image or table in the Android app.",
+        description="Show the user a dashboard, document, page, diagram, chart, image or table in the Android app.",
         emoji="🖼️", default_platforms=("cli",),
     )

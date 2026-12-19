@@ -40,15 +40,78 @@ const artifactDemo = "\n\nHere is the plan as a diagram:\n\n" +
 // showArtifact runs the hermes-android plugin's show_artifact tool ("/show"): a document the app
 // draws from the call's arguments. The id is fixed, so a second "/show" in a thread is version 2.
 func (s *Server) showArtifact(sess *session) {
+	s.showArtifactCall(sess, "Garden plan", "markdown", "garden-plan",
+		"# Garden plan\n\n| Bed | Crop | Sow |\n| --- | --- | --- |\n| 1 | Tomatoes | March |\n| 2 | Peppers | April |\n\n"+
+			"Water every **second** morning; mulch once the soil warms.")
+}
+
+// showDashboard is "/dashboard": a show_artifact call with a dashboard of every section type.
+func (s *Server) showDashboard(sess *session) {
+	days := []string{"Dec 6", "Dec 7", "Dec 8", "Dec 9", "Dec 10", "Dec 11", "Dec 12", "Dec 13", "Dec 14", "Dec 15", "Dec 16", "Dec 17", "Dec 18", "Dec 19"}
+	d := map[string]any{
+		"title":    "Pipeline pulse",
+		"subtitle": "main · last 14 days · 412 runs",
+		"sections": []any{
+			map[string]any{"type": "stats", "items": []any{
+				map[string]any{"label": "Success rate", "value": "91%", "delta": "+3.2 pts", "trend": "up"},
+				map[string]any{"label": "Median run", "value": "6m 12s", "delta": "+48s", "trend": "up", "good": false},
+				map[string]any{"label": "Runs", "value": "412", "delta": "−5%", "trend": "down", "tone": "neutral"},
+				map[string]any{"label": "Flaky tests", "value": "7", "delta": "2 new", "trend": "up", "tone": "warning", "caption": "Quarantined: 3"},
+			}},
+			map[string]any{"type": "callout", "tone": "warning", "title": "Android job is the bottleneck",
+				"text": "It takes 71% of total run time; D8 ran out of memory twice this week."},
+			map[string]any{"type": "chart", "title": "Runs per day", "chart": "stacked", "x": days, "series": []any{
+				map[string]any{"name": "Passed", "tone": "good", "values": []any{24, 31, 28, 19, 33, 35, 30, 12, 9, 29, 34, 31, 27, 22}},
+				map[string]any{"name": "Failed", "tone": "bad", "values": []any{3, 2, 5, 1, 2, 4, 1, 0, 1, 6, 2, 1, 3, 2}},
+				map[string]any{"name": "Cancelled", "tone": "neutral", "values": []any{1, 0, 2, 0, 1, 1, 0, 0, 0, 2, 1, 0, 1, 0}},
+			}},
+			map[string]any{"type": "chart", "title": "Median duration", "chart": "area", "unit": " min", "x": days, "series": []any{
+				map[string]any{"name": "Android", "values": []any{5.1, 5.3, 5.2, 5.8, 6.0, 5.9, 6.4, 6.1, 6.0, 6.6, 6.3, 6.2, 6.5, 6.2}},
+				map[string]any{"name": "Bridge", "values": []any{1.2, 1.1, 1.2, 1.3, 1.2, 1.2, 1.4, 1.3, 1.2, 1.3, 1.3, 1.2, 1.4, 1.3}},
+			}},
+			map[string]any{"type": "table", "title": "Latest runs", "columns": []any{
+				map[string]any{"key": "commit", "label": "Commit", "format": "mono"},
+				map[string]any{"key": "message", "label": "Message"},
+				map[string]any{"key": "status", "label": "Status", "format": "status"},
+				map[string]any{"key": "minutes", "label": "Minutes", "format": "bar", "max": 12},
+				map[string]any{"key": "delta", "label": "vs median", "format": "delta"},
+			}, "rows": []any{
+				map[string]any{"commit": "2f5ceb0", "message": "Goal, loop and heartbeat controls", "status": "Running", "minutes": 4.2, "delta": -2.0},
+				map[string]any{"commit": "82495d9", "message": "Satisfy staticcheck", "status": "Passed", "minutes": 1.3, "delta": -4.9},
+				map[string]any{"commit": "9de4384", "message": "Close two ways around approvals", "status": "Cancelled", "minutes": 0.8, "delta": -5.4},
+				map[string]any{"commit": "d38dbf1", "message": "Material look for artifacts", "status": "Passed", "minutes": 6.9, "delta": 0.7},
+				map[string]any{"commit": "8d489e6", "message": "show_artifact tool", "status": "Failed", "minutes": 11.4, "delta": 5.2},
+			}},
+			map[string]any{"type": "progress", "title": "Coverage", "items": []any{
+				map[string]any{"label": "Transcript reducer", "value": 94, "tone": "good"},
+				map[string]any{"label": "Proxy policy", "value": 88, "tone": "good"},
+				map[string]any{"label": "Compose UI", "value": 41, "tone": "warning"},
+			}},
+			map[string]any{"type": "list", "title": "Flakiest tests", "items": []any{
+				map[string]any{"title": "SubagentScreenTest.opensChild", "subtitle": "Timed out waiting for idle", "meta": "4 of 30", "tone": "bad"},
+				map[string]any{"title": "ApiTest.TestPushRetry", "subtitle": "Port already in use", "meta": "2 of 30", "tone": "warning"},
+			}},
+			map[string]any{"type": "timeline", "title": "This week", "items": []any{
+				map[string]any{"time": "Dec 19, 14:02", "title": "Gradle heap raised to 4 GB", "text": "D8 out-of-memory failures stopped.", "tone": "good"},
+				map[string]any{"time": "Dec 18, 09:40", "title": "Android job failed on main", "tone": "bad"},
+				map[string]any{"time": "Dec 16, 17:15", "title": "Screenshot tests added to CI"},
+			}},
+			map[string]any{"type": "text", "title": "Notes", "markdown": "Split the **Android** job into unit and screenshot shards to bring the median under *5 minutes*."},
+		},
+	}
+	content, _ := json.Marshal(d)
+	s.showArtifactCall(sess, "Pipeline pulse", "dashboard", "pipeline-pulse", string(content))
+}
+
+// showArtifactCall streams a show_artifact tool call and stores it as Hermes would.
+func (s *Server) showArtifactCall(sess *session, title, kind, id, content string) {
 	s.mu.Lock()
 	callID := fmt.Sprintf("call_art_%d", sess.nextRow+1)
 	s.mu.Unlock()
-	args := map[string]any{"title": "Garden plan", "kind": "markdown", "id": "garden-plan",
-		"content": "# Garden plan\n\n| Bed | Crop | Sow |\n| --- | --- | --- |\n| 1 | Tomatoes | March |\n| 2 | Peppers | April |\n\n" +
-			"Water every **second** morning; mulch once the soil warms."}
-	body, _ := json.Marshal(map[string]any{"artifact_id": "garden-plan", "title": "Garden plan", "kind": "markdown",
+	args := map[string]any{"title": title, "kind": kind, "id": id, "content": content}
+	body, _ := json.Marshal(map[string]any{"artifact_id": id, "title": title, "kind": kind,
 		"shown": "The user can open it in the app. Pass this artifact_id to revise it."})
-	start := map[string]any{"tool_id": callID, "name": "show_artifact", "context": "Garden plan", "tool_call_id": callID,
+	start := map[string]any{"tool_id": callID, "name": "show_artifact", "context": title, "tool_call_id": callID,
 		"tool_name": "show_artifact", "args": args}
 	s.publish(sess, "tool.start", start)
 	complete := map[string]any{"duration_s": 0.01, "is_error": false, "result": string(body)}

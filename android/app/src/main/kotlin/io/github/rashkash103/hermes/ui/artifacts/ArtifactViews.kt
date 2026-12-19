@@ -68,6 +68,7 @@ private fun ArtifactKind.icon(): Int = when (this) {
   ArtifactKind.Html -> R.drawable.ic_web
   ArtifactKind.Markdown -> R.drawable.ic_description
   ArtifactKind.Csv -> R.drawable.ic_table
+  ArtifactKind.Dashboard -> R.drawable.ic_dashboard
 }
 
 /** A block of a reply the app can show rendered: its kind and title, Open, and its code on demand. */
@@ -104,6 +105,11 @@ fun ArtifactCard(artifact: Artifact, modifier: Modifier = Modifier) {
         IconButton(onClick = { showCode = !showCode }, modifier = Modifier.testTag("artifact-code")) {
           Icon(painterResource(R.drawable.ic_code), if (showCode) "Hide code" else "Show code", tint = colors.onSurfaceVariant)
         }
+      }
+      // A dashboard's headline numbers, right in the reply.
+      if (artifact.kind == ArtifactKind.Dashboard) {
+        val stats = remember(artifact.source) { Dashboard.parse(artifact.source)?.sections?.firstNotNullOfOrNull { it as? Dashboard.Stats }?.items?.take(3) }
+        if (stats != null) Box(Modifier.padding(top = 12.dp, end = 8.dp)) { StatGrid(stats, columns = stats.size, compact = true) }
       }
       AnimatedVisibility(showCode) { CodeBlock(artifact.source, Modifier.padding(top = 8.dp, end = 8.dp)) }
     }
@@ -177,6 +183,13 @@ fun ArtifactViewer(artifact: Artifact, onDismiss: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().testTag("artifact-document"),
               )
             }
+          }
+        } else if (artifact.kind == ArtifactKind.Dashboard) {
+          val dashboard = remember(artifact.source) { Dashboard.parse(artifact.source) }
+          if (dashboard != null) {
+            DashboardView(dashboard)
+          } else {
+            Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) { CodeBlock(artifact.source) }
           }
         } else {
           ArtifactWebView(artifact, Modifier.fillMaxSize())

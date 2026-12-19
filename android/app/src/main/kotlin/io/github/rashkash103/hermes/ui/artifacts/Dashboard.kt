@@ -1,0 +1,153 @@
+package io.github.rashkash103.hermes.ui.artifacts
+
+import io.github.rashkash103.hermes.core.rpc.GatewayJson
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+
+/**
+ * A dashboard the show_artifact tool hands over as JSON: a title and sections the app draws as
+ * native Material 3 UI. Parsing is forgiving: an unknown or malformed section is skipped, not
+ * the whole dashboard.
+ */
+data class Dashboard(val title: String?, val subtitle: String?, val sections: List<Section>) {
+  /** Good, bad, warning or neutral: how a value reads, coloured by the theme. */
+  enum class Tone { Good, Bad, Warning, Neutral }
+
+  sealed interface Section {
+    val title: String?
+  }
+
+  data class Stat(val label: String, val value: String, val delta: String?, val trend: String?, val tone: Tone, val caption: String?)
+  data class Stats(override val title: String?, val items: List<Stat>) : Section
+  data class Series(val name: String, val values: List<Double?>, val tone: Tone?)
+
+  /** A bar, stacked bar, line or area chart over [x], drawn natively. */
+  data class Chart(
+    override val title: String?,
+    val caption: String?,
+    val style: String,
+    val x: List<String>,
+    val series: List<Series>,
+    val unit: String?,
+  ) : Section
+  data class Column(val key: String, val label: String, val format: String, val max: Double?)
+  data class Table(override val title: String?, val caption: String?, val columns: List<Column>, val rows: List<List<JsonElement?>>) : Section
+  data class Text(override val title: String?, val markdown: String) : Section
+  data class Callout(override val title: String?, val text: String, val tone: Tone) : Section
+  data class Item(val title: String, val subtitle: String?, val meta: String?, val tone: Tone?)
+  data class ItemList(override val title: String?, val items: List<Item>) : Section
+  data class Bar(val label: String, val value: Double, val caption: String?, val tone: Tone)
+  data class Progress(override val title: String?, val items: List<Bar>) : Section
+  data class Event(val time: String?, val title: String, val text: String?, val tone: Tone)
+  data class Timeline(override val title: String?, val items: List<Event>) : Section
+
+  companion object {
+    const val MAX_SECTIONS = 60
+    const val MAX_ROWS = 500
+
+    fun parse(source: String): Dashboard? {
+      val root = runCatching { GatewayJson.parseToJsonElement(source) }.getOrNull() as? JsonObject ?: return null
+      val sections = (root["sections"] as? JsonArray).orEmpty().take(MAX_SECTIONS).mapNotNull { (it as? JsonObject)?.let(::section) }
+      if (sections.isEmpty()) return null
+      return Dashboard(root.str("title"), root.str("subtitle"), sections)
+    }
+
+    private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+    private fun JsonObject.num(key: String): Double? = (this[key] as? JsonPrimitive)?.let { it.doubleOrNull ?: it.contentOrNull?.toDoubleOrNull() }
+    private fun JsonObject.objs(key: String): List<JsonObject> = (this[key] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+
+    fun tone(value: String?): Tone? = when (value?.lowercase()) {
+      "good", "success", "positive", "ok" -> Tone.Good
+      "bad", "error", "negative", "danger", "critical" -> Tone.Bad
+      "warning", "warn", "caution" -> Tone.Warning
+      "neutral", "info", "default" -> Tone.Neutral
+      else -> null
+    }
+
+    /** How a status word reads, for status cells with no tone of their own. */
+    fun statusTone(value: String): Tone = when (value.trim().lowercase()) {
+      "success", "succeeded", "passed", "pass", "ok", "done", "complete", "completed", "healthy", "up", "green", "merged", "open" -> Tone.Good
+      "failure", "failed", "fail", "error", "errored", "broken", "down", "red", "critical", "cancelled", "canceled" -> Tone.Bad
+      "warning", "warn", "pending", "running", "queued", "in progress", "in_progress", "degraded", "skipped", "flaky", "yellow" -> Tone.Warning
+      else -> Tone.Neutral
+    }
+
+    private fun section(o: JsonObject): Section? {
+      val title = o.str("title")
+      return when (o.str("type")?.lowercase()) {
+        "stats", "metrics", "kpis" -> o.objs("items").mapNotNull { s ->
+          val label = s.str("label") ?: return@mapNotNull null
+          val value = (s["value"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+          val trend = s.str("trend")?.lowercase()
+          val tone = tone(s.str("tone")) ?: when (trend) {
+            "up" -> if (s["good"] is JsonPrimitive && (s["good"] as JsonPrimitive).booleanOrNull == false) Tone.Bad else Tone.Good
+            "down" -> if (s["good"] is JsonPrimitive && (s["good"] as JsonPrimitive).booleanOrNull == true) Tone.Good else Tone.Bad
+            else -> Tone.Neutral
+          }
+          Stat(label, value, s.str("delta"), trend, tone, s.str("caption"))
+        }.takeIf { it.isNotEmpty() }?.let { Stats(title, it) }
+        "chart" -> chart(o, title)
+        "table" -> table(o, title)
+        "text", "markdown" -> (o.str("markdown") ?: o.str("text"))?.let { Text(title, it) }
+        "callout", "note", "alert" -> (o.str("text") ?: o.str("markdown"))?.let { Callout(title, it, tone(o.str("tone")) ?: Tone.Neutral) }
+        "list" -> o.objs("items").mapNotNull { i ->
+          i.str("title")?.let { Item(it, i.str("subtitle"), i.str("meta"), tone(i.str("tone"))) }
+        }.takeIf { it.isNotEmpty() }?.let { ItemList(title, it) }
+        "progress" -> o.objs("items").mapNotNull { b ->
+          val label = b.str("label") ?: return@mapNotNull null
+          val value = b.num("value") ?: return@mapNotNull null
+          val max = b.num("max") ?: if (value > 1) 100.0 else 1.0
+          Bar(label, (value / max).coerceIn(0.0, 1.0), b.str("caption"), tone(b.str("tone")) ?: Tone.Neutral)
+        }.takeIf { it.isNotEmpty() }?.let { Progress(title, it) }
+        "timeline", "activity", "feed" -> o.objs("items").mapNotNull { e ->
+          e.str("title")?.let { Event(e.str("time"), it, e.str("text"), tone(e.str("tone")) ?: Tone.Neutral) }
+        }.takeIf { it.isNotEmpty() }?.let { Timeline(title, it) }
+        else -> null
+      }
+    }
+
+    const val MAX_POINTS = 400
+    private val chartStyles = setOf("bar", "stacked", "line", "area")
+
+    private fun chart(o: JsonObject, title: String?): Chart? {
+      val x = (o["x"] as? JsonArray ?: o["labels"] as? JsonArray).orEmpty().take(MAX_POINTS).map { (it as? JsonPrimitive)?.contentOrNull.orEmpty() }
+      if (x.isEmpty()) return null
+      val series = o.objs("series").take(8).mapIndexedNotNull { i, s ->
+        val values = (s["values"] as? JsonArray ?: s["data"] as? JsonArray)?.take(x.size)?.map { (it as? JsonPrimitive)?.let { p -> p.doubleOrNull } }
+          ?: return@mapIndexedNotNull null
+        if (values.all { it == null }) return@mapIndexedNotNull null
+        Series(s.str("name") ?: "Series ${i + 1}", values + List(x.size - values.size) { null }, tone(s.str("tone")))
+      }
+      if (series.isEmpty()) return null
+      val style = (o.str("chart") ?: o.str("style"))?.lowercase()?.takeIf { it in chartStyles } ?: "bar"
+      return Chart(title, o.str("caption"), style, x, series, o.str("unit"))
+    }
+
+    private fun table(o: JsonObject, title: String?): Table? {
+      val columns = (o["columns"] as? JsonArray).orEmpty().mapIndexedNotNull { i, c ->
+        when (c) {
+          is JsonPrimitive -> c.contentOrNull?.let { Column(it, it, "text", null) }
+          is JsonObject -> {
+            val key = c.str("key") ?: c.str("label") ?: "c$i"
+            Column(key, c.str("label") ?: key, c.str("format")?.lowercase() ?: "text", c.num("max"))
+          }
+          else -> null
+        }
+      }
+      if (columns.isEmpty()) return null
+      val rows = (o["rows"] as? JsonArray).orEmpty().take(MAX_ROWS).mapNotNull { r ->
+        when (r) {
+          is JsonArray -> columns.indices.map { r.getOrNull(it) }
+          is JsonObject -> columns.map { r[it.key] }
+          else -> null
+        }
+      }
+      return Table(title, o.str("caption"), columns, rows)
+    }
+  }
+}

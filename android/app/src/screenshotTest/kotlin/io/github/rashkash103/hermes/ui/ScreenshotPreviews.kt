@@ -641,3 +641,30 @@ fun ReplyArtifacts() = HermesTheme(dynamicColor = false) {
     )
   }
 }
+
+private val sampleDashboard = """
+{"title": "Pipeline pulse", "subtitle": "main · last 7 days", "sections": [
+  {"type": "stats", "items": [
+    {"label": "Success rate", "value": "91%", "delta": "+3.2 pts", "trend": "up"},
+    {"label": "Median run", "value": "6m 12s", "delta": "+48s", "trend": "up", "good": false}]},
+  {"type": "callout", "tone": "warning", "title": "Android job is the bottleneck", "text": "It takes 71% of run time."},
+  {"type": "chart", "title": "Runs per day", "chart": "stacked", "x": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+   "series": [{"name": "Passed", "tone": "good", "values": [24, 31, 28, 19, 33, 12, 9]},
+              {"name": "Failed", "tone": "bad", "values": [3, 2, 5, 1, 2, 0, 1]}]},
+  {"type": "table", "title": "Latest runs", "columns": [
+    {"key": "c", "label": "Commit", "format": "mono"}, {"key": "s", "label": "Status", "format": "status"},
+    {"key": "m", "label": "Minutes", "format": "bar", "max": 12}],
+   "rows": [{"c": "2f5ceb0", "s": "Running", "m": 4.2}, {"c": "82495d9", "s": "Passed", "m": 1.3}, {"c": "8d489e6", "s": "Failed", "m": 11.4}]}
+]}
+""".trimIndent()
+
+/** A dashboard artifact, drawn natively: tiles, a note, a stacked chart and a table. */
+@PreviewTest
+@Preview(widthDp = 411, heightDp = 1000)
+@Preview(widthDp = 411, heightDp = 1000, uiMode = UI_MODE_NIGHT_YES)
+@Composable
+fun DashboardArtifact() = HermesTheme(dynamicColor = false) {
+  androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
+    io.github.rashkash103.hermes.ui.artifacts.DashboardView(io.github.rashkash103.hermes.ui.artifacts.Dashboard.parse(sampleDashboard)!!)
+  }
+}

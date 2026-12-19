@@ -15,6 +15,8 @@ enum class ArtifactKind(val label: String, val tags: Set<String>) {
   /** Only from the show_artifact tool: a fenced markdown or csv block is just text. */
   Markdown("Document", emptySet()),
   Csv("Table", emptySet()),
+  /** Native Material sections from JSON (Dashboard); from the tool, or a fenced dashboard block. */
+  Dashboard("Dashboard", setOf("dashboard")),
   ;
 
   companion object {
@@ -28,6 +30,7 @@ enum class ArtifactKind(val label: String, val tags: Set<String>) {
       "vega-lite" -> VegaLite
       "svg" -> Svg
       "csv" -> Csv
+      "dashboard" -> Dashboard
       else -> null
     }
   }
@@ -61,6 +64,7 @@ data class Artifact(
       ArtifactKind.Mermaid -> mermaidTitle.find(source)?.groupValues?.get(1)
       ArtifactKind.Markdown -> source.lineSequence().firstOrNull { it.startsWith("# ") }?.removePrefix("# ")
       ArtifactKind.Csv -> null
+      ArtifactKind.Dashboard -> io.github.rashkash103.hermes.ui.artifacts.Dashboard.parse(source)?.title
     }?.trim()?.takeIf { it.isNotEmpty() }
   }
 }
