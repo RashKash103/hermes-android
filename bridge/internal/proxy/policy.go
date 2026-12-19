@@ -2,8 +2,10 @@ package proxy
 
 import (
 	"encoding/json"
+	"regexp"
 	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/RashKash103/hermes-android/bridge/internal/gateway"
 )
@@ -16,8 +18,12 @@ import (
 //   - slash.exec / command.dispatch of /approve, /deny, /yolo, /approvals, or a quick_commands alias
 //     of them, which the gateway resolves where the bridge can't see it;
 //   - config.set of yolo or approvals.mode, and session.create with yolo;
-//   - a message that is a slash command (a messaging session runs /approve from text) or, while an
-//     approval is open, a bare approval word such as "yes" (gateway/run_busy.py:884-912).
+//   - a message that is a slash command (a messaging session runs /approve from text), as Hermes
+//     reads one: after leading attachment references (commandText), or, while an approval is open,
+//     a bare approval word such as "yes" (gateway/run_busy.py:884-912). In v1.0.7 a socket's
+//     prompt.submit doesn't reach that bare-word router in either gateway mode (the owner's FIFO
+//     runs rows under executing_admission, session_ingress.py:389), so that check is a second
+//     line; the slash check is the one that matters.
 //
 // It also keeps provider credentials off the bridge: model.save_key, model.disconnect and the
 // api_key / base_url parameters are refused.
@@ -173,7 +179,7 @@ func promptSubmit(c *connState, params json.RawMessage) *refusal {
 // own sends (a reply from a notification) go through it too.
 func MessageRefusal(text string, approvalOpen bool) (code, message string) {
 	t := strings.TrimSpace(text)
-	if strings.HasPrefix(t, "/") {
+	if strings.HasPrefix(commandText(text), "/") {
 		return "commands_not_allowed", "slash commands can't be sent as messages"
 	}
 	if approvalOpen && approvalWords[strings.ToLower(t)] {
@@ -463,4 +469,18 @@ func connectionRespond(_ *connState, params json.RawMessage) *refusal {
 		}
 	}
 	return nil
+}
+
+// attachmentRefs is Hermes' leading attachment references, which it strips before deciding
+// whether a message is a command (gateway/platforms/event.py _ATTACHMENT_REF_RE).
+var attachmentRefs = regexp.MustCompile(`(?i)^(?:@(?:image|file|url):[^\n]+\n?)+`)
+
+// commandText is the text Hermes tests for a leading "/" (MessageEvent._command_text): leading
+// space stripped, then leading attachment references, then space again. Python's str.lstrip
+// also strips \x1c-\x1f, which unicode.IsSpace doesn't.
+func commandText(text string) string {
+	strip := func(s string) string {
+		return strings.TrimLeftFunc(s, func(r rune) bool { return unicode.IsSpace(r) || (r >= 0x1c && r <= 0x1f) })
+	}
+	return strip(attachmentRefs.ReplaceAllString(strip(text), ""))
 }

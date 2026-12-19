@@ -135,6 +135,11 @@ func TestPolicy(t *testing.T) {
 		{`{"jsonrpc":"2.0","id":17,"method":"session.mutate","params":{"operation":"edit_policy","payload":{}}}`, "operation_not_allowed"},
 		{`{"jsonrpc":"2.0","id":18,"method":"prompt.submit","params":{"session_id":"s1","text":"  /approve"}}`, "commands_not_allowed"},
 		{`{"jsonrpc":"2.0","id":19,"method":"prompt.submit","params":{"session_id":"s1","text":"/yolo"}}`, "commands_not_allowed"},
+		// Hermes strips leading attachment references before it looks for a command.
+		{`{"jsonrpc":"2.0","id":19,"method":"prompt.submit","params":{"session_id":"s1","text":"@file:notes.md\n/approve"}}`, "commands_not_allowed"},
+		{`{"jsonrpc":"2.0","id":19,"method":"prompt.submit","params":{"session_id":"s1","text":"@IMAGE:a.png\n@url:x\n  /yolo"}}`, "commands_not_allowed"},
+		{`{"jsonrpc":"2.0","id":19,"method":"prompt.submit","params":{"session_id":"s1","text":"\u001c/approve"}}`, "commands_not_allowed"},
+		{`{"jsonrpc":"2.0","id":19,"method":"prompt.submit","params":{"session_id":"s1","text":"@file:notes.md /approve"}}`, ""},
 		// Connections: skip and Continue only; approving (which installs and carries env) stays on the desktop.
 		{`{"jsonrpc":"2.0","id":30,"method":"connection.respond","params":{"op_id":"o","owner":{"type":"session","session_id":"s1"},"result":{"targets":[{"name":"github","status":"skipped"}]}}}`, ""},
 		{`{"jsonrpc":"2.0","id":31,"method":"connection.respond","params":{"op_id":"o","owner":{"type":"session","session_id":"s1"},"result":{"settled_by":"continue"}}}`, ""},
