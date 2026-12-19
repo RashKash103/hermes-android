@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -127,6 +128,12 @@ func (b *Basic) Check(r *http.Request) (string, error) {
 type OIDC struct {
 	method Method
 	client *http.Client
+	// issuer is the issuer exactly as configured: go-oidc compares it with the discovered one
+	// byte for byte, and some providers' (Authentik's) end in "/".
+	issuer string
+	// Subjects, if set, are the only users who may sign in (HERMES_BRIDGE_OIDC_SUBJECTS): an
+	// identity provider's application often admits everyone in the directory.
+	Subjects map[string]bool
 
 	mu       sync.Mutex
 	verifier *oidc.IDTokenVerifier
@@ -134,7 +141,8 @@ type OIDC struct {
 
 // NewOIDC returns a Checker for issuer and clientID. client may be nil.
 func NewOIDC(issuer, clientID string, scopes []string, bearerKind string, client *http.Client) (*OIDC, error) {
-	issuer = strings.TrimRight(strings.TrimSpace(issuer), "/")
+	exact := strings.TrimSpace(issuer)
+	issuer = strings.TrimRight(exact, "/")
 	if !strings.HasPrefix(issuer, "https://") {
 		return nil, errors.New("the OIDC issuer must be an https URL")
 	}
@@ -157,6 +165,7 @@ func NewOIDC(issuer, clientID string, scopes []string, bearerKind string, client
 	return &OIDC{
 		method: Method{Type: TypeOIDC, Issuer: issuer, ClientID: clientID, Scopes: scopes, Bearer: bearerKind},
 		client: client,
+		issuer: exact,
 	}, nil
 }
 
@@ -168,7 +177,7 @@ func (o *OIDC) tokenVerifier(ctx context.Context) (*oidc.IDTokenVerifier, error)
 	if o.verifier != nil {
 		return o.verifier, nil
 	}
-	provider, err := oidc.NewProvider(oidc.ClientContext(ctx, o.client), o.method.Issuer)
+	provider, err := oidc.NewProvider(oidc.ClientContext(ctx, o.client), o.issuer)
 	if err != nil {
 		return nil, fmt.Errorf("discover %s: %w", o.method.Issuer, err)
 	}
@@ -192,7 +201,7 @@ func (o *OIDC) tokenVerifier(ctx context.Context) (*oidc.IDTokenVerifier, error)
 	}
 	// Keys are fetched with the client but not tied to this request's lifetime.
 	keys := oidc.NewRemoteKeySet(oidc.ClientContext(context.WithoutCancel(ctx), o.client), meta.JWKS)
-	o.verifier = oidc.NewVerifier(o.method.Issuer, keys, &oidc.Config{ClientID: o.method.ClientID, SupportedSigningAlgs: algs})
+	o.verifier = oidc.NewVerifier(o.issuer, keys, &oidc.Config{ClientID: o.method.ClientID, SupportedSigningAlgs: algs})
 	return o.verifier, nil
 }
 
@@ -219,6 +228,10 @@ func (o *OIDC) CheckUntil(r *http.Request) (string, time.Time, error) {
 		return "", time.Time{}, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	if tok.Subject == "" {
+		return "", time.Time{}, ErrInvalid
+	}
+	if len(o.Subjects) > 0 && !o.Subjects[tok.Subject] {
+		slog.Warn("sign-in refused: subject not in HERMES_BRIDGE_OIDC_SUBJECTS", "subject", tok.Subject)
 		return "", time.Time{}, ErrInvalid
 	}
 	return "oidc:" + tok.Subject, tok.Expiry, nil

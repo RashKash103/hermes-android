@@ -20,19 +20,23 @@ import (
 type issuer struct {
 	srv *httptest.Server
 	key *ecdsa.PrivateKey
+	// suffix follows the server URL in the issuer it advertises ("/" for Authentik's style).
+	suffix string
 }
 
-func newIssuer(t *testing.T) *issuer {
+func newIssuer(t *testing.T) *issuer { return newIssuerNamed(t, "") }
+
+func newIssuerNamed(t *testing.T, suffix string) *issuer {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	is := &issuer{key: key}
+	is := &issuer{key: key, suffix: suffix}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"issuer": is.srv.URL, "jwks_uri": is.srv.URL + "/jwks",
+			"issuer": is.srv.URL + is.suffix, "jwks_uri": is.srv.URL + "/jwks",
 			"authorization_endpoint": is.srv.URL + "/authorize", "token_endpoint": is.srv.URL + "/token",
 			"id_token_signing_alg_values_supported": []string{"ES256"},
 		})
@@ -206,5 +210,35 @@ func TestMiddlewarePassesTheSignInsExpiry(t *testing.T) {
 	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil))
 	if !got.Equal(until) {
 		t.Fatalf("expiry %v", got)
+	}
+}
+
+// An issuer that ends in "/", as Authentik's do, works as configured (security audit, docs).
+func TestOIDCIssuerWithATrailingSlash(t *testing.T) {
+	is := newIssuerNamed(t, "/")
+	c, err := NewOIDC(is.srv.URL+"/", "hermes-android", nil, "", is.srv.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, sub := serve(c, "Bearer "+is.token(t, is.srv.URL+"/", "hermes-android", "user-1", time.Now().Add(time.Hour)))
+	if rec.Code != 200 || sub != "oidc:user-1" {
+		t.Fatalf("%d %q %s", rec.Code, sub, rec.Body)
+	}
+}
+
+// With HERMES_BRIDGE_OIDC_SUBJECTS, other users of the issuer are refused (finding 6).
+func TestOIDCSubjectAllowList(t *testing.T) {
+	is := newIssuer(t)
+	c, err := NewOIDC(is.srv.URL, "hermes-android", nil, "", is.srv.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Subjects = map[string]bool{"user-1": true}
+	hour := time.Now().Add(time.Hour)
+	if rec, _ := serve(c, "Bearer "+is.token(t, is.srv.URL, "hermes-android", "user-1", hour)); rec.Code != 200 {
+		t.Fatalf("listed: %d", rec.Code)
+	}
+	if rec, _ := serve(c, "Bearer "+is.token(t, is.srv.URL, "hermes-android", "user-2", hour)); rec.Code != 401 {
+		t.Fatalf("unlisted: %d", rec.Code)
 	}
 }

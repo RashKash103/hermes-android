@@ -195,8 +195,11 @@ OIDC check needs only the issuer's public keys, which the bridge fetches from
    - Client type **Public**.
    - Redirect URI `io.github.rashkash103.hermes:/oauth2redirect` (strict).
    - Scopes `openid`, `profile` and `offline_access`, so the app stays signed in.
-   - Bind it to an application that only you can use.
-   The issuer is `https://<authentik>/application/o/<application slug>/`.
+   - Bind it to an application that only you can use: in Authentik an application with no
+     policy bindings admits every user in the directory. List yourself in
+     `HERMES_BRIDGE_OIDC_SUBJECTS` as well (step 3), so the bridge refuses anyone else too.
+   The issuer is `https://<authentik>/application/o/<application slug>/`. Give it exactly so,
+   trailing `/` included: the bridge compares it with what the provider announces.
 2. Route a hostname to the bridge Service on port 8080. No auth middleware is needed: the
    bridge checks the token itself, as the Hermes web app does with `dashboard.oauth`.
 3. Set on the bridge:
@@ -210,6 +213,10 @@ OIDC check needs only the issuer's public keys, which the bridge fetches from
      value: https://auth.example.com/application/o/hermes-android/
    - name: HERMES_BRIDGE_OIDC_CLIENT_ID
      value: <client id from step 1>
+   # Who may sign in: your user's `sub` (in Authentik, the user's hashed ID by default; a
+   # refused sign-in logs the subject it saw). Comma or space separated.
+   - name: HERMES_BRIDGE_OIDC_SUBJECTS
+     value: <your sub>
    ```
 
 4. NetworkPolicy: allow ingress to port 8080 from the reverse proxy only, and egress to the

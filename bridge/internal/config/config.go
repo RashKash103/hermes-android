@@ -49,6 +49,9 @@ type Config struct {
 	// HERMES_BRIDGE_OIDC_BEARER (id_token, the default, or access_token).
 	OIDCIssuer, OIDCClientID, OIDCBearer string
 	OIDCScopes                           []string
+	// OIDCSubjects, if set, are the only users (the token's sub) who may sign in.
+	// HERMES_BRIDGE_OIDC_SUBJECTS, comma or space separated.
+	OIDCSubjects []string
 	// TokenFile holds the shared token for auth=token. HERMES_BRIDGE_TOKEN_FILE.
 	TokenFile string
 	// HtpasswdFile holds one "user:bcrypt-hash" line for auth=basic. HERMES_BRIDGE_HTPASSWD_FILE.
@@ -80,6 +83,7 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 		OIDCClientID:          get("HERMES_BRIDGE_OIDC_CLIENT_ID", ""),
 		OIDCBearer:            get("HERMES_BRIDGE_OIDC_BEARER", ""),
 		OIDCScopes:            strings.Fields(strings.ReplaceAll(get("HERMES_BRIDGE_OIDC_SCOPES", ""), ",", " ")),
+		OIDCSubjects:          strings.Fields(strings.ReplaceAll(get("HERMES_BRIDGE_OIDC_SUBJECTS", ""), ",", " ")),
 		TokenFile:             get("HERMES_BRIDGE_TOKEN_FILE", ""),
 		HtpasswdFile:          get("HERMES_BRIDGE_HTPASSWD_FILE", ""),
 	}
@@ -141,7 +145,14 @@ func (c *Config) UnifiedPushAllowList() []string {
 func (c *Config) UserAuth(client *http.Client) (userauth.Checker, error) {
 	switch c.Auth {
 	case userauth.TypeOIDC:
-		return userauth.NewOIDC(c.OIDCIssuer, c.OIDCClientID, c.OIDCScopes, c.OIDCBearer, client)
+		o, err := userauth.NewOIDC(c.OIDCIssuer, c.OIDCClientID, c.OIDCScopes, c.OIDCBearer, client)
+		if err == nil && len(c.OIDCSubjects) > 0 {
+			o.Subjects = map[string]bool{}
+			for _, s := range c.OIDCSubjects {
+				o.Subjects[s] = true
+			}
+		}
+		return o, err
 	case userauth.TypeToken:
 		b, err := os.ReadFile(c.TokenFile)
 		if err != nil {
