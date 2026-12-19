@@ -63,6 +63,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -181,6 +182,22 @@ fun UserMessage(
   }
 }
 
+/** Reads replies aloud on the phone; null where that isn't offered (previews, tests). */
+val LocalReadAloud = androidx.compose.runtime.staticCompositionLocalOf<io.github.rashkash103.hermes.data.ReadAloud?> { null }
+
+/** Read aloud, or Stop while this reply is the one being read. */
+@Composable
+private fun ReadAloudButton(item: TranscriptItem.Assistant) {
+  val reader = LocalReadAloud.current ?: return
+  val speaking by reader.speaking.collectAsState()
+  val on = speaking == item.key
+  SmallAction(
+    if (on) R.drawable.ic_stop_filled else R.drawable.ic_volume_up,
+    if (on) "Stop reading" else "Read aloud",
+    "reply-read-aloud",
+  ) { reader.toggle(item.key, item.text) }
+}
+
 /** What the end of a reply offers: Copy always, Regenerate and Branch when Hermes is idle. */
 class ReplyActions(val onRegenerate: (() -> Unit)?, val onBranch: (() -> Unit)?)
 
@@ -260,6 +277,7 @@ fun AssistantMessage(item: TranscriptItem.Assistant, modifier: Modifier = Modifi
     if (replyActions != null) {
       Row(Modifier.padding(top = 2.dp)) {
         CopyButton(item.text)
+        ReadAloudButton(item)
         replyActions.onRegenerate?.let { SmallAction(R.drawable.ic_refresh, "Ask again", "reply-regenerate", it) }
         replyActions.onBranch?.let { SmallAction(R.drawable.ic_alt_route, "Branch from here", "reply-branch", it) }
       }

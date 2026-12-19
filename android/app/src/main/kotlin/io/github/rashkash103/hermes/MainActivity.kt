@@ -43,6 +43,8 @@ class MainActivity : ComponentActivity() {
 
   @Inject lateinit var settings: SettingsStore
 
+  @Inject lateinit var readAloud: io.github.rashkash103.hermes.data.ReadAloud
+
   /** Asks for biometrics before an approval is signed; registered before the activity starts. */
   @Inject lateinit var biometricGate: BiometricGate
 
@@ -73,7 +75,7 @@ class MainActivity : ComponentActivity() {
       val dark = isSystemInDarkTheme()
       val seed = global.skin?.takeIf { useHermesColors }?.accent(dark)?.let { Color(it.toColorInt()) }
       HermesTheme(darkTheme = dark, seed = seed) {
-        CompositionLocalProvider(LocalThinkingStyle provides thinking) {
+        CompositionLocalProvider(LocalThinkingStyle provides thinking, io.github.rashkash103.hermes.ui.components.LocalReadAloud provides readAloud) {
           HermesAppContent(appViewModel, pairingLink, openSession, onOpened = { openSession = null }, shared = shared, onShared = { shared = null })
         }
       }
