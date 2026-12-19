@@ -318,8 +318,15 @@ fun SideResultCard(item: TranscriptItem.SideResult, modifier: Modifier = Modifie
   ) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
       CardHeader(R.drawable.ic_bolt, if (item.kind == SideKind.Btw) "By the way" + (item.question?.let { ": $it" } ?: "") else "Background task done")
-      val state = rememberMarkdownState(item.text, retainState = true, immediate = true)
-      SelectionContainer { Markdown(state) }
+      if (item.pending) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          androidx.compose.material3.LoadingIndicator(Modifier.size(28.dp).testTag("side-pending"))
+          Text("Answering on the side…", style = MaterialTheme.typography.bodyMedium)
+        }
+      } else {
+        val state = rememberMarkdownState(item.text, retainState = true, immediate = true)
+        SelectionContainer { Markdown(state) }
+      }
     }
   }
 }

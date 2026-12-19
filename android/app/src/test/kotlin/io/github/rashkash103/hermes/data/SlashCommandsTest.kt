@@ -32,7 +32,7 @@ class SlashCommandsTest {
     assertEquals(listOf("deploy-now", "release-notes"), commands.filter { it.kind == SlashCommand.Kind.Skill }.map { it.name })
     assertEquals("Draft notes", commands.single { it.name == "release-notes" }.description)
     assertEquals("Show help", commands.single { it.name == "help" }.description)
-    assertEquals(SlashCommands.APP, commands.take(3))
+    assertEquals(SlashCommands.APP, commands.take(SlashCommands.APP.size))
     // Nothing that answers or turns off approvals.
     listOf("approve", "deny", "yolo", "approvals", "ok", "ship", "hello").forEach { n -> assertNull(n, commands.firstOrNull { it.name == n }) }
   }

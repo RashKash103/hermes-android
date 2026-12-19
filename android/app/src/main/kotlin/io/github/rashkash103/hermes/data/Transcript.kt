@@ -169,6 +169,8 @@ sealed interface TranscriptItem {
     val taskId: String,
     val question: String?,
     val text: String,
+    /** Asked from this phone and not answered yet. */
+    val pending: Boolean = false,
   ) : TranscriptItem
 
   /** Hermes opened a preview (open_preview); [open] is false once it closed it. */

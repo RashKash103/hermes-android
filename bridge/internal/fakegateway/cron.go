@@ -69,3 +69,24 @@ func sampleJobs(now time.Time) []map[string]any {
 			"paused_at": at(-72 * time.Hour), "skills": []string{}},
 	}
 }
+
+// btw is prompt.btw: it replies with the task id at once, and the answer comes a moment later as
+// btw.complete, as tui_gateway's _spawn_side_agent does.
+func (s *Server) btw(id, text string) (any, *rpcError) {
+	if text == "" {
+		return nil, &rpcError{Code: 4012, Message: "text required"}
+	}
+	s.mu.Lock()
+	sess := s.sessions[id]
+	s.mu.Unlock()
+	if sess == nil {
+		return nil, refusal("not_found", nil)
+	}
+	task := "btw_" + randomHex(3)
+	go func() {
+		time.Sleep(1500 * time.Millisecond)
+		s.publish(sess, "btw.complete", map[string]any{"task_id": task, "question": text,
+			"text": "On the side: you asked \"" + text + "\". The main thread carries on."})
+	}()
+	return map[string]any{"task_id": task}, nil
+}

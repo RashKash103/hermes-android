@@ -293,6 +293,25 @@ class TranscriptEventsTest {
   }
 
   @Test
+  fun aSideQuestionsAnswerReplacesItsWaitingCard() {
+    val asked = base.copy(items = base.items + TranscriptItem.SideResult("side-b9", SideKind.Btw, "b9", "Which branch?", "", pending = true))
+    val t = asked.apply(ev("btw.complete", """{"task_id":"b9","question":"Which branch?","text":"release/1.2"}"""))
+    val side = t.items.filterIsInstance<TranscriptItem.SideResult>().single()
+    assertEquals(false, side.pending)
+    assertEquals("release/1.2", side.text)
+    assertEquals(asked.items.size, t.items.size)
+  }
+
+  @Test
+  fun aReplyKeepsStreamingAboveASideAnswer() {
+    var t = base.apply(ev("message.delta", """{"text":"Still ","turn_id":"t1","segment":0}"""))
+    t = t.copy(items = t.items + TranscriptItem.SideResult("side-b1", SideKind.Btw, "b1", "Which branch?", "", pending = true))
+    t = t.apply(ev("message.delta", """{"text":"writing","turn_id":"t1","segment":0}"""))
+    assertEquals(listOf("Still writing"), t.items.filterIsInstance<TranscriptItem.Assistant>().map { it.text })
+    assertTrue(t.items.last() is TranscriptItem.SideResult)
+  }
+
+  @Test
   fun connectionsApplyOnlyNewerSequences() {
     var t = base.apply(
       ev(

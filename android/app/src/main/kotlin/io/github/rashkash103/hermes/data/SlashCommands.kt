@@ -42,6 +42,7 @@ object SlashCommands {
     SlashCommand("new", "Start a new thread", SlashCommand.Kind.App),
     SlashCommand("stop", "Stop the run", SlashCommand.Kind.App),
     SlashCommand("model", "Pick the model for this thread", SlashCommand.Kind.App),
+    SlashCommand("btw", "Ask a side question; the thread carries on", SlashCommand.Kind.App),
   )
 
   /** Hermes' lookup key for a typed name: no slash, lowercase, "_" spelled "-". */

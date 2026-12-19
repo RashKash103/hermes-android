@@ -236,7 +236,14 @@ object TranscriptReducer {
         val id = p.string("task_id") ?: return t
         val kind = if (e.type == "btw.complete") SideKind.Btw else SideKind.Background
         val item = TranscriptItem.SideResult("side-$id", kind, id, p.string("question"), p.string("text").orEmpty())
-        if (t.items.any { it.key == item.key }) t else t.copy(items = t.items + item)
+        val asked = t.items.indexOfFirst { it.key == item.key }
+        when {
+          asked < 0 -> t.copy(items = t.items + item)
+          // The question this phone asked (Repository.btw): its answer replaces the waiting card.
+          (t.items[asked] as? TranscriptItem.SideResult)?.pending == true ->
+            t.copy(items = t.items.toMutableList().also { it[asked] = item.copy(question = item.question ?: (t.items[asked] as TranscriptItem.SideResult).question) })
+          else -> t
+        }
       }
 
       // --- Cards and notes ---
@@ -786,7 +793,8 @@ object TranscriptReducer {
     val index = items.indexOfLast { it is TranscriptItem.Assistant && (it.key == key || it.key.startsWith("$key~")) }
     if (index < 0) return items + TranscriptItem.Assistant(key, delta, streaming = true)
     val current = items[index] as TranscriptItem.Assistant
-    if (index == items.lastIndex) {
+    // Side answers (/btw) aren't part of the run: the reply keeps growing above them.
+    if (index == items.lastIndex || items.subList(index + 1, items.size).all { it is TranscriptItem.SideResult }) {
       return items.replaceAt(index, current.copy(text = current.text + delta, streaming = true))
     }
     // Something (a tool call, a question) came between: start a new bubble so the reading order matches the run.

@@ -48,6 +48,7 @@ var allowed = map[string]check{
 	"session.steer":        nil, // steer text is the person's words, never a control (run_busy.py:154-160)
 	"session.mutate":       sessionMutate,
 	"prompt.submit":        promptSubmit,
+	"prompt.btw":           btwRule, // a side question with no tools (side.go)
 	"clarify.respond":      nil,
 	// One delegated child of a session the socket owns. Steer text is queued as the child's next
 	// user row (agent/interrupt_control.py steer), never read as an approval answer; interrupt stops

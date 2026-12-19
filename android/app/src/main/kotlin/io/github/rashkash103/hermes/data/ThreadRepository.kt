@@ -530,6 +530,19 @@ class ThreadRepository(
    * Runs a Hermes command or skill with slash.exec. Its printed output goes into the thread; a
    * command Hermes expands into a message (a skill, /plan) is sent with its short form shown.
    */
+  /**
+   * Asks a side question (prompt.btw): Hermes answers from the thread so far, with no tools, and
+   * the thread carries on. A waiting card shows until btw.complete brings the answer.
+   */
+  suspend fun btw(question: String): Result<Unit> = threadCall("prompt.btw", { put("text", question) }) { r ->
+    val task = r.string("task_id") ?: return@threadCall
+    val key = "side-$task"
+    _transcript.update { t ->
+      if (t == null || t.items.any { it.key == key }) t
+      else t.copy(items = t.items + TranscriptItem.SideResult(key, SideKind.Btw, task, question, "", pending = true))
+    }
+  }
+
   suspend fun runCommand(text: String, hops: Int = 0): CommandOutcome {
     val t = _transcript.value ?: return CommandOutcome.Failed("Not connected to Hermes.")
     val command = text.trim()

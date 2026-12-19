@@ -397,6 +397,15 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 			return s.controlRead(p.SessionID)
 		}
 		return s.controlAction(p.SessionID, p.Action)
+	case "prompt.btw":
+		var p struct {
+			SessionID string `json:"session_id"`
+			Text      string `json:"text"`
+		}
+		if e := decode(params, []string{"session_id", "text", "attachments"}, &p); e != nil {
+			return nil, e
+		}
+		return s.btw(p.SessionID, p.Text)
 	case "cron.manage":
 		return s.cronManage(params)
 	case "session.context_breakdown":

@@ -385,6 +385,14 @@ class ThreadViewModel @Inject constructor(
   private fun runCommand(text: String) {
     when (SlashCommands.parse(text)?.first?.let(SlashCommands::key)) {
       "stop" -> stop()
+      "btw" -> {
+        val question = SlashCommands.parse(text)?.second.orEmpty()
+        if (question.isBlank()) {
+          notice.value = "Write your question after /btw"
+        } else {
+          viewModelScope.launch { repository.btw(question).onFailure { notice.value = it.message ?: "Couldn't ask that" } }
+        }
+      }
       // /new and /model are the screen's: it opens a thread or the picker before calling here.
       "new", "model" -> Unit
       else -> viewModelScope.launch {
