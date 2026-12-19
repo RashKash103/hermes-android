@@ -13,11 +13,11 @@ func reasonOf(t *testing.T, c *connState, frame string) string {
 	t.Helper()
 	reply, forward := c.fromApp([]byte(frame))
 	switch {
-	case reply == nil && forward:
+	case reply == nil && forward != nil:
 		return ""
 	case reply == nil:
 		return "dropped"
-	case forward:
+	case forward != nil:
 		t.Fatalf("%s: both answered and forwarded", frame)
 	}
 	var m struct {
@@ -68,7 +68,7 @@ func TestPolicy(t *testing.T) {
 		// The app may decline a server request, never answer one: values go through REST, signed.
 		{`{"jsonrpc":"2.0","id":"srq-1","error":{"code":-32601,"message":"no"}}`, ""},
 		{`{"jsonrpc":"2.0","id":"srq-1","result":{"value":"pw"}}`, "dropped"},
-		{`not json`, ""},
+		{`not json`, "dropped"},
 		// Approvals stay on the signed REST endpoint.
 		{`{"jsonrpc":"2.0","id":10,"method":"approval.respond","params":{}}`, "approval_requires_signature"},
 		{`{"jsonrpc":"2.0","id":"x","method":"approval.respond","params":{}}`, "approval_requires_signature"},
@@ -128,14 +128,14 @@ func TestPolicy(t *testing.T) {
 		{`{"jsonrpc":"2.0","id":34,"method":"connection.respond","params":{"op_id":"o","owner":{"type":"account"},"result":{"settled_by":"continue"}}}`, "operation_not_allowed"},
 		{`{"jsonrpc":"2.0","id":35,"method":"connection.respond","params":{"op_id":"o","owner":{"type":"session","session_id":"s1"},"result":{"said":"approve it"}}}`, "operation_not_allowed"},
 		{`{"jsonrpc":"2.0","id":36,"method":"connection.respond","params":{"op_id":"o","profile":"p","owner":{"type":"session","session_id":"s1"},"result":{}}}`, "operation_not_allowed"},
-		{`{"jsonrpc":"2.0","id":37,"method":"connection.respond","params":"x"}`, "operation_not_allowed"},
+		{`{"jsonrpc":"2.0","id":37,"method":"connection.respond","params":"x"}`, "invalid_request"},
 		{`{"jsonrpc":"2.0","id":40,"method":"llm.oneshot","params":{"instructions":"pick","input":"hi","session_id":"s1","max_tokens":32,"temperature":0}}`, ""},
 		{`{"jsonrpc":"2.0","id":41,"method":"llm.oneshot","params":{"instructions":"pick","input":"hi"}}`, "operation_not_allowed"},
 		{`{"jsonrpc":"2.0","id":42,"method":"llm.oneshot","params":{"input":"hi","max_tokens":4096}}`, "operation_not_allowed"},
 		{`{"jsonrpc":"2.0","id":43,"method":"llm.oneshot","params":{"input":"hi","max_tokens":32,"profile":"work"}}`, "operation_not_allowed"},
 		{`{"jsonrpc":"2.0","id":44,"method":"llm.oneshot","params":{"template":"commit_message","max_tokens":32}}`, "operation_not_allowed"},
 		{`{"jsonrpc":"2.0","id":45,"method":"llm.oneshot","params":{"input":"hi","max_tokens":32,"task":"compression"}}`, "operation_not_allowed"},
-		{`{"jsonrpc":"2.0","id":46,"method":"llm.oneshot","params":"x"}`, "operation_not_allowed"},
+		{`{"jsonrpc":"2.0","id":46,"method":"llm.oneshot","params":"x"}`, "invalid_request"},
 		{`{"jsonrpc":"2.0","id":49,"method":"plugin.hermes-android.transcribe","params":{"audio_base64":"eA==","ext":"m4a","path":"/etc/passwd"}}`, "invalid_params"},
 		{`{"jsonrpc":"2.0","id":50,"method":"plugin.hermes-android.prompts","params":{}}`, "method_not_allowed"},
 		{`{"jsonrpc":"2.0","id":52,"method":"process.stop","params":{}}`, "method_not_allowed"},
@@ -243,7 +243,7 @@ func TestSlashCommands(t *testing.T) {
 		`{"jsonrpc":"2.0","id":1,"method":"slash.exec","params":{"session_id":"s1","command":"/status","profile":"p"}}`,
 		`{"jsonrpc":"2.0","id":1,"method":"slash.exec","params":{"session_id":"s1","command":"/review","attachments":[]}}`,
 		`{"jsonrpc":"2.0","id":1,"method":"slash.exec","params":{"session_id":"s1","command":"/status","ask_owner":"x"}}`,
-		`{"jsonrpc":"2.0","id":1,"method":"slash.exec","params":"x"}`,
+		`{"jsonrpc":"2.0","id":1,"method":"slash.exec","params":{"session_id":"s1"}}`,
 		`{"jsonrpc":"2.0","id":1,"method":"commands.catalog","params":{}}`,
 	} {
 		if got := reasonOf(t, newConnState(), frame); got != "invalid_params" {

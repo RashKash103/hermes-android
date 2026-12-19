@@ -217,60 +217,93 @@ func (c *connState) approvalOpen(sessionID string) bool {
 	return len(c.open[sessionID]) > 0
 }
 
-// fromApp decides an app frame: nil to forward it, else the reply to send back instead. ok is false
-// for a frame to drop without a reply (a notification the app may not send).
-func (c *connState) fromApp(raw []byte) (reply []byte, ok bool) {
-	var f gateway.Frame
-	if json.Unmarshal(raw, &f) != nil {
-		// Not JSON-RPC: the gateway judges it.
-		return nil, true
+// fromApp decides an app frame. It returns the bytes to forward to the gateway (nil: forward
+// nothing) and the reply to send the app instead (nil: none). What it forwards is always its own
+// encoding of the frame it checked (canon.go), so the gateway can't read the frame differently.
+func (c *connState) fromApp(raw []byte) (reply, forward []byte) {
+	f, err := parseAppFrame(raw)
+	if err != nil {
+		// Not one JSON-RPC object the bridge can read exactly: never forwarded.
+		var probe struct {
+			ID     json.RawMessage `json:"id"`
+			Method json.RawMessage `json:"method"`
+		}
+		// A request gets a refusal; anything else (an answer to a server request) is dropped.
+		if json.Unmarshal(raw, &probe) == nil && len(probe.Method) > 0 && len(probe.ID) > 0 && string(probe.ID) != "null" {
+			return refuse(probe.ID, &refusal{"invalid_request", "the frame isn't a JSON-RPC request the bridge can check"}), nil
+		}
+		return nil, nil
 	}
-	if f.Method == "" {
+	if f.method == "" {
 		// A response to a server request. The app may decline one, never answer it: a sudo
 		// password or secret goes through POST /v1/requests/{id}/value, signed with the approval key.
-		return nil, f.Result == nil
+		// parseAppFrame already refused one with a result.
+		return nil, encode(map[string]any{"jsonrpc": "2.0", "id": f.id, "error": declined(raw)})
 	}
-	rule, known := allowed[f.Method]
+	params := f.paramsJSON()
+	rule, known := allowed[f.method]
 	var r *refusal
 	switch {
-	case !known && f.Method == "approval.respond":
+	case !known && f.method == "approval.respond":
 		r = &refusal{"approval_requires_signature", "answer approvals with POST /v1/requests/{id}/respond signed by the approval key"}
 	case !known:
-		r = &refusal{"method_not_allowed", f.Method + " is not available through the bridge"}
+		r = &refusal{"method_not_allowed", f.method + " is not available through the bridge"}
 	case rule != nil:
-		r = rule(c, f.Params)
+		r = rule(c, params)
 	}
-	if !f.IsRequest() {
+	out := map[string]any{"jsonrpc": "2.0", "method": f.method, "params": f.params}
+	if !f.isRequest() {
 		// Notifications get no answer; drop a refused one rather than forward it.
-		return nil, r == nil
-	}
-	if r == nil {
-		switch f.Method {
-		case "session.create", "session.resume":
-			c.mu.Lock()
-			c.snapshots[string(f.ID)] = true
-			c.mu.Unlock()
-		case "commands.catalog":
-			var p struct {
-				SessionID string `json:"session_id"`
-			}
-			_ = json.Unmarshal(f.Params, &p)
-			c.mu.Lock()
-			c.asked[string(f.ID)] = p.SessionID
-			c.mu.Unlock()
+		if r != nil {
+			return nil, nil
 		}
-		return nil, true
+		if f.hasID {
+			out["id"] = nil
+		}
+		return nil, encode(out)
 	}
+	if r != nil {
+		return refuse(f.idJSON(), r), nil
+	}
+	id := string(f.idJSON())
+	switch f.method {
+	case "session.create", "session.resume":
+		c.mu.Lock()
+		c.snapshots[id] = true
+		c.mu.Unlock()
+	case "commands.catalog":
+		sessionID, _ := f.params["session_id"].(string)
+		c.mu.Lock()
+		c.asked[id] = sessionID
+		c.mu.Unlock()
+	}
+	out["id"] = f.id
+	return nil, encode(out)
+}
+
+// declined is the error object of a declined server request, rebuilt from its parts.
+func declined(raw []byte) map[string]any {
+	var e struct {
+		Error struct {
+			Code    json.Number `json:"code"`
+			Message string      `json:"message"`
+		} `json:"error"`
+	}
+	_ = json.Unmarshal(raw, &e)
+	return map[string]any{"code": e.Error.Code, "message": e.Error.Message}
+}
+
+func refuse(id json.RawMessage, r *refusal) []byte {
 	out, _ := json.Marshal(map[string]any{
 		"jsonrpc": "2.0",
-		"id":      f.ID,
+		"id":      id,
 		"error": map[string]any{
 			"code":    4003,
 			"message": r.Reason,
 			"data":    map[string]any{"reason": r.Reason, "detail": r.Detail},
 		},
 	})
-	return out, false
+	return out
 }
 
 // fromGateway watches what the gateway sends the app for approvals opening and closing.

@@ -120,10 +120,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 			}
-			if !forward {
+			if forward == nil {
 				continue
 			}
-			if !upOut.send(raw) {
+			if !upOut.send(forward) {
 				errc <- upstreamClosed{errors.New("gateway write failed")}
 				return
 			}
