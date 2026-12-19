@@ -139,15 +139,16 @@ func (s *Server) storedArtifact(id, ref string) map[string]any {
 
 // showArtifactCall streams a show_artifact tool call and stores it as Hermes would.
 func (s *Server) showArtifactCall(sess *session, title, kind, id, content string) {
-	s.storeArtifact(id, title, kind, content)
+	s.storeArtifact(id, title, kind, content, "")
 	args := map[string]any{"title": title, "kind": kind, "id": id, "content": content}
 	body, _ := json.Marshal(map[string]any{"artifact_id": id, "title": title, "kind": kind,
 		"shown": "The user can open it in the app. Pass this artifact_id to revise it."})
 	s.toolCall(sess, "show_artifact", title, args, string(body))
 }
 
-// storeArtifact keeps the newest version of an artifact, as the plugin does, and returns it.
-func (s *Server) storeArtifact(id, title, kind, content string) int {
+// storeArtifact keeps the newest version of an artifact, as the plugin does (or, with an owner, as
+// a skill's script that keeps one does), and returns it.
+func (s *Server) storeArtifact(id, title, kind, content, owner string) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.artifacts == nil {
@@ -159,6 +160,9 @@ func (s *Server) storeArtifact(id, title, kind, content string) int {
 	}
 	record := map[string]any{"id": id, "ref": artifactRef(id), "title": title, "kind": kind, "content": content,
 		"version": version, "updated_at": float64(time.Now().Unix())}
+	if owner != "" {
+		record["owner"] = owner
+	}
 	s.artifacts[id] = record
 	// Where the plugin keeps it, so a bridge sharing this HERMES_HOME serves it (GET /v1/artifacts).
 	dir := filepath.Join(s.opts.Dir, "hermes-android", "artifacts")
@@ -226,9 +230,10 @@ func (s *Server) addRelease(text string) (string, string) {
 	return title, fmt.Sprintf("Added %s to your releases.", title)
 }
 
-// showReleases is "/releases" and the tracker's form: the plugin's releases tool, which keeps
-// the list and draws the dashboard (covers, a calendar, a form) itself. args is the tool call.
-func (s *Server) showReleases(sess *session, args map[string]any, answer map[string]any) {
+// showReleases is "/releases" and the tracker's form. Like a skill's script that keeps a
+// dashboard (hermes-config's release tracker), it writes the Releases artifact itself, then
+// shows it with show_artifact by id alone: the model never writes its content.
+func (s *Server) showReleases(sess *session) {
 	day := func(n int) string { return time.Now().AddDate(0, 0, n).Format("2006-01-02") }
 	rels := []release{{"Dune: Part Three", "Film", 9}, {"The Winds of Winter", "Book", 1}, {"Hollow Knight: Silksong DLC", "Game", 23},
 		{"Severance S3", "Show", 0}, {"Blue Album II", "Album", -4}, {"Arcane: Origins", "Show", 47}}
@@ -259,12 +264,10 @@ func (s *Server) showReleases(sess *session, args map[string]any, answer map[str
 		},
 	}
 	content, _ := json.Marshal(d)
-	version := s.storeArtifact("releases", "Releases", "dashboard", string(content))
-	result := map[string]any{"artifact": map[string]any{"id": "releases", "title": "Releases", "kind": "dashboard", "version": version},
-		"tracked": len(rels)}
-	for k, v := range answer {
-		result[k] = v
-	}
-	body, _ := json.Marshal(result)
-	s.toolCall(sess, "releases", "Releases", args, string(body))
+	version := s.storeArtifact("releases", "Releases", "dashboard", string(content), "release-tracker")
+	body, _ := json.Marshal(map[string]any{
+		"artifact": map[string]any{"id": "releases", "title": "Releases", "kind": "dashboard", "version": version},
+		"shown":    "The user can open it in the app. It stays current as it's kept.",
+	})
+	s.toolCall(sess, "show_artifact", "Releases", map[string]any{"id": "releases"}, string(body))
 }

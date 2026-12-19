@@ -229,7 +229,7 @@ fun ArtifactViewer(given: Artifact, onDismiss: () -> Unit, onOpenThread: (() -> 
             }
           }
         } else if (artifact.source.isEmpty()) {
-          // A live tool's artifact, still being read from the plugin.
+          // A kept artifact, still being read from the plugin.
           Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { androidx.compose.material3.LoadingIndicator() }
         } else if (artifact.kind == ArtifactKind.Dashboard) {
           val dashboard = remember(artifact.source) { Dashboard.parse(artifact.source) }
@@ -362,7 +362,7 @@ private fun ArtifactWebView(artifact: Artifact, modifier: Modifier = Modifier) {
 
 private fun Color.css(): String = "#%06X".format(toArgb() and 0xFFFFFF)
 
-/** [given], with its content read from the plugin when a live tool named it without any. */
+/** [given], with its content read from the plugin when it's a kept one, named without any. */
 @Composable
 internal fun rememberLiveArtifact(given: Artifact): Artifact {
   val live = LocalLiveArtifacts.current

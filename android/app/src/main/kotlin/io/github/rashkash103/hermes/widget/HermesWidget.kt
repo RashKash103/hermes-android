@@ -1,5 +1,10 @@
 package io.github.rashkash103.hermes.widget
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
@@ -59,8 +64,11 @@ class HermesWidget : GlanceAppWidget() {
   override val previewSizeMode = SizeMode.Responsive(setOf(MEDIUM))
 
   override suspend fun provideGlance(context: Context, id: GlanceId) {
-    val snapshot = WidgetStore.of(context).read()
+    val store = WidgetStore.of(context)
+    val first = store.read()
     provideContent {
+      val changes by WidgetChanges.count.collectAsState()
+      val snapshot by produceState(first, changes) { value = withContext(Dispatchers.IO) { store.read() } }
       GlanceTheme { WidgetContent(context, snapshot) }
     }
   }
@@ -73,7 +81,7 @@ class HermesWidget : GlanceAppWidget() {
   }
 
   companion object {
-    private const val PREVIEW_KEY = "preview_version_hermes_releases"
+    private const val PREVIEW_KEY = "preview_version_hermes_dashboard"
     val COMPACT = DpSize(180.dp, 56.dp)
     val MEDIUM = DpSize(250.dp, 150.dp)
 
@@ -97,7 +105,7 @@ class HermesWidget : GlanceAppWidget() {
       // Keyed by the widgets offered too, so a new widget gets its preview without a version bump.
       if (prefs.getLong(PREVIEW_KEY, -1) == version) return
       val manager = androidx.glance.appwidget.GlanceAppWidgetManager(context)
-      val ok = listOf(HermesWidgetReceiver::class, ReleasesWidgetReceiver::class).all { receiver ->
+      val ok = listOf(HermesWidgetReceiver::class, DashboardWidgetReceiver::class).all { receiver ->
         runCatching { manager.setWidgetPreviews(receiver) }.getOrNull() == androidx.glance.appwidget.GlanceAppWidgetManager.SET_WIDGET_PREVIEWS_RESULT_SUCCESS
       }
       if (ok) prefs.edit().putLong(PREVIEW_KEY, version).apply()

@@ -141,29 +141,50 @@ object ToolArtifacts {
   const val TOOL = "show_artifact"
 
   /**
-   * Plugin tools that keep an artifact of their own (the release tracker): their result names it,
-   * {"artifact": {"id", "title", "kind"}}, and the app reads its content from the plugin's copy.
+   * The call as an artifact, or null when it isn't one or failed (it then shows as a tool).
+   *
+   * A kept artifact (one a script or plugin writes itself, shown by id) comes with no content:
+   * [Artifact.source] is empty, and the app reads it from the plugin's copy. It is a show_artifact
+   * call with an id and no content, or any tool whose result names one, {"artifact": {"id", "kind"}}.
    */
-  val LIVE_TOOLS = setOf("releases")
-
-  /** The call as an artifact, or null when it isn't one or failed (it then shows as a tool). */
   fun of(tool: TranscriptItem.Tool, version: Int = 1): Artifact? {
-    if (tool.name in LIVE_TOOLS && tool.status != ToolStatus.Failed) return named(tool, version)
-    if (tool.name != TOOL || tool.status == ToolStatus.Failed) return null
+    if (tool.status == ToolStatus.Failed) return null
+    if (tool.name != TOOL) return named(tool, version)
     val args = tool.args ?: return null
+    if (args.string("content").isNullOrBlank()) return kept(tool, args, version)
     val kind = ArtifactKind.ofTool(args.string("kind")) ?: return null
     val content = args.string("content")?.takeIf { it.isNotBlank() } ?: return null
     if (tool.output?.contains("\"error\"") == true) return null
     return Artifact(kind, content, args.string("title"), version, id(args))
   }
 
-  /** A live tool's artifact, its content not yet read: [Artifact.source] is empty until then. */
+  private val ID = Regex("[A-Za-z0-9_-]{1,64}")
+
+  private fun resultArtifact(tool: TranscriptItem.Tool): JsonObject? {
+    // Small JSON results only: this runs for every tool row drawn.
+    val out = tool.output?.takeIf { it.length <= 4096 && it.trimStart().startsWith("{") } ?: return null
+    return runCatching { GatewayJson.parseToJsonElement(out) as? JsonObject }.getOrNull()?.get("artifact") as? JsonObject
+  }
+
+  /** Another tool whose result names a kept artifact. */
   private fun named(tool: TranscriptItem.Tool, version: Int): Artifact? {
-    val out = tool.output ?: return null
-    val a = runCatching { GatewayJson.parseToJsonElement(out) as? JsonObject }.getOrNull()?.get("artifact") as? JsonObject ?: return null
-    val id = a.string("id")?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{1,64}")) } ?: return null
+    val a = resultArtifact(tool) ?: return null
+    val id = a.string("id")?.takeIf { it.matches(ID) } ?: return null
     val kind = ArtifactKind.ofTool(a.string("kind")) ?: return null
     return Artifact(kind, "", a.string("title") ?: id, version, id)
+  }
+
+  /**
+   * show_artifact by id alone. Hermes' stored transcript keeps a call's arguments, not its result,
+   * so the id comes from the arguments; the result (when there is one) gives the kind and title
+   * until the content is read.
+   */
+  private fun kept(tool: TranscriptItem.Tool, args: JsonObject, version: Int): Artifact? {
+    if (tool.output?.contains("\"error\"") == true) return null
+    val id = args.string("id")?.takeIf { it.matches(ID) } ?: return null
+    val a = resultArtifact(tool)
+    val kind = ArtifactKind.ofTool(args.string("kind")) ?: ArtifactKind.ofTool(a?.string("kind")) ?: ArtifactKind.Dashboard
+    return Artifact(kind, "", args.string("title") ?: a?.string("title") ?: id, version, id)
   }
 
   /** The id the plugin gives it: the one passed, cleaned, else a slug of the title. */
@@ -176,15 +197,15 @@ object ToolArtifacts {
   }
 
   /**
-   * The keys of live tool calls a later call in the thread made old: they all show the same live
-   * artifact, so only the newest shows as its card, the rest as tool rows.
+   * The keys of kept-artifact calls a later one in the thread made old: they all show the same
+   * live artifact, so only the newest shows as its card, the rest as tool rows.
    */
   fun superseded(items: List<TranscriptItem>): Set<String> {
     val newest = HashMap<String, String>()
     val out = HashSet<String>()
     for (item in items) {
-      if (item !is TranscriptItem.Tool || item.name !in LIVE_TOOLS) continue
-      val id = of(item)?.id ?: continue
+      if (item !is TranscriptItem.Tool) continue
+      val id = of(item)?.takeIf { it.source.isEmpty() }?.id ?: continue
       newest.put(id, item.key)?.let { out += it }
     }
     return out

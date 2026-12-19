@@ -28,7 +28,6 @@ from __future__ import annotations
 
 import base64
 import contextlib
-import datetime
 import binascii
 import hashlib
 import json
@@ -192,8 +191,9 @@ SHOW_ARTIFACT_SCHEMA = {
         "(at most 8 fields): the user fills it in and the app sends it to this thread as their message, "
         "'Form \"<title>\" on the dashboard \"<title>\":' then '- <label>: <answer>' lines. Act on it, then show the "
         "dashboard again under the same id so it reflects the change. "
-        "To keep a dashboard current (a release tracker, say), show it again under the same id: an open or "
-        "pinned copy updates. "
+        "To keep a dashboard current, show it again under the same id: an open or pinned copy updates. "
+        "Some artifacts are kept by a script or skill that writes them itself (its instructions say so): "
+        "show one with just its id, no content, and never write its content yourself. "
         "A tone is good, bad, warning or neutral. "
         "To revise an artifact, call again with the id the first call returned: the app shows it as a new version."
     ),
@@ -202,10 +202,10 @@ SHOW_ARTIFACT_SCHEMA = {
         "properties": {
             "title": {"type": "string", "description": "A short title for the card."},
             "kind": {"type": "string", "enum": list(ARTIFACT_KINDS)},
-            "content": {"type": "string", "description": "The artifact itself, complete."},
-            "id": {"type": "string", "description": "The id of an earlier artifact this revises."},
+            "content": {"type": "string", "description": "The artifact itself, complete. Leave it out to show a kept artifact by id."},
+            "id": {"type": "string", "description": "The id of an earlier artifact this revises, or of a kept one to show."},
         },
-        "required": ["title", "kind", "content"],
+        "required": [],
     },
 }
 
@@ -272,13 +272,28 @@ def _store_artifact(artifact_id: str, title: str, kind: str, content: str) -> in
             json.dump(record, f)
         os.replace(tmp, path)
         stored = sorted((os.path.join(folder, n) for n in os.listdir(folder) if n.endswith(".json")), key=os.path.getmtime)
-        for old in stored[:-MAX_STORED_ARTIFACTS]:
+        # A skill's own artifact stays however old it is: only the agent's are dropped.
+        over = len(stored) - MAX_STORED_ARTIFACTS
+        for old in stored:
+            if over <= 0:
+                break
+            if _owned(old):
+                continue
             with contextlib.suppress(OSError):
                 os.remove(old)
+                over -= 1
         return version
     except Exception:
         logger.warning("hermes-android: couldn't keep artifact %s", artifact_id, exc_info=True)
         return 0
+
+
+def _owned(path: str) -> bool:
+    try:
+        with open(path, encoding="utf-8") as f:
+            return bool(json.load(f).get("owner"))
+    except Exception:
+        return False
 
 
 def get_image(params=None, **_ignored) -> dict:
@@ -312,13 +327,36 @@ def get_artifact(params=None, **_ignored) -> dict:
             record = json.load(f)
     except (OSError, ValueError):
         return {"error": "not_found"}
-    return {k: record.get(k) for k in ("id", "ref", "title", "kind", "content", "version", "updated_at")}
+    out = {k: record.get(k) for k in ("id", "title", "kind", "content", "version", "updated_at")}
+    # A script that publishes an artifact needn't work out its ref.
+    out["ref"] = artifact_ref(str(record.get("id") or ""))
+    return out
+
+
+def _stored(artifact_id: str):
+    with contextlib.suppress(OSError, ValueError):
+        with open(os.path.join(_artifacts_dir(), artifact_id + ".json"), encoding="utf-8") as f:
+            record = json.load(f)
+        if isinstance(record, dict):
+            return record
+    return None
 
 
 def show_artifact(args=None, **_ignored) -> str:
     """The ``show_artifact`` tool: checks the artifact and answers with its id, or an error."""
     args = args if isinstance(args, dict) else {}
     title, kind, content = args.get("title"), args.get("kind"), args.get("content")
+    if content in (None, "") and isinstance(args.get("id"), str):
+        # Showing a kept artifact: whatever wrote it last is what the app shows.
+        artifact_id = _artifact_id(args["id"], "")
+        record = _stored(artifact_id)
+        if not record or record.get("kind") not in ARTIFACT_KINDS:
+            return json.dumps({"error": f"no artifact is kept with id {artifact_id!r}; pass content to make one"})
+        return json.dumps({
+            "artifact": {"id": artifact_id, "title": record.get("title") or artifact_id, "kind": record["kind"],
+                         **({"version": record["version"]} if isinstance(record.get("version"), int) else {})},
+            "shown": "The user can open it in the app. It stays current as it's kept.",
+        })
     if kind not in ARTIFACT_KINDS:
         return json.dumps({"error": "kind must be one of: " + ", ".join(ARTIFACT_KINDS)})
     if not isinstance(title, str) or not title.strip():
@@ -340,8 +378,10 @@ def show_artifact(args=None, **_ignored) -> str:
             return json.dumps({"error": error})
     title = title.strip()[:MAX_TITLE_CHARS]
     artifact_id = _artifact_id(args.get("id"), title)
-    if artifact_id == _releases().ARTIFACT_ID:
-        return json.dumps({"error": "the releases tool keeps the Releases dashboard; add to it with that tool"})
+    owner = (_stored(artifact_id) or {}).get("owner")
+    if owner:
+        return json.dumps({"error": f"{owner} keeps the artifact {artifact_id!r}: change it through {owner}, "
+                                    "and show it with just its id"})
     version = _store_artifact(artifact_id, title, kind, content)
     return json.dumps({
         "artifact_id": artifact_id,
@@ -349,42 +389,6 @@ def show_artifact(args=None, **_ignored) -> str:
         "kind": kind,
         **({"version": version} if version else {}),
         "shown": "The user can open it in the app. Pass this artifact_id to revise it.",
-    })
-
-
-def _releases():
-    try:
-        from . import releases
-    except ImportError:  # loaded as a lone module (tests)
-        import releases  # type: ignore[no-redef]
-    return releases
-
-
-_releases_lock = threading.Lock()
-
-
-def track_releases(args=None, **_ignored) -> str:
-    """The ``releases`` tool: changes the tracked list and draws the Releases dashboard again."""
-    rel = _releases()
-    args = args if isinstance(args, dict) else {}
-    path = os.path.join(os.path.dirname(_artifacts_dir()), "releases.json")
-    with _releases_lock:
-        entries = rel.load(path)
-        changed, answer = rel.apply(entries, args)
-        if "error" in answer or args.get("action") == "list":
-            return json.dumps(answer)
-        try:
-            rel.save(path, changed)
-        except OSError:
-            logger.warning("hermes-android: couldn't keep the release list", exc_info=True)
-            return json.dumps({"error": "couldn't save the list"})
-        content = json.dumps(rel.render(changed, datetime.date.today()))
-        version = _store_artifact(rel.ARTIFACT_ID, rel.TITLE, "dashboard", content)
-    # "artifact" first and small: the app reads it to show the dashboard's card.
-    return json.dumps({
-        "artifact": {"id": rel.ARTIFACT_ID, "title": rel.TITLE, "kind": "dashboard", **({"version": version} if version else {})},
-        **answer,
-        "tracked": len(changed),
     })
 
 
@@ -402,8 +406,4 @@ def register(ctx) -> None:
         description="Show the user a dashboard, document, page, diagram, chart, image or table in the Android app.",
         emoji="🖼️", default_platforms=("cli",),
     )
-    rel = _releases()
-    ctx.register_tool(
-        name="releases", toolset="hermes-android", schema=rel.SCHEMA, handler=track_releases,
-        description=rel.DESCRIPTION, emoji="🎬", default_platforms=("cli",),
-    )
+

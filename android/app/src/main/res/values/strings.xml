@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">Hermes</string>
     <string name="new_thread">New thread</string>
-    <string name="releases_widget_description">What\'s coming out that you follow, from the release tracker Hermes keeps</string>
+    <string name="dashboard_widget_description">A dashboard you pinned: its figures, covers with countdowns, and lists</string>
     <string name="widget_description">What needs you, your Main thread and recent threads, with buttons for a new thread</string>
 </resources>

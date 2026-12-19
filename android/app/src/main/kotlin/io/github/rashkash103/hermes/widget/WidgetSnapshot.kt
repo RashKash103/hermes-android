@@ -4,6 +4,7 @@ import io.github.rashkash103.hermes.core.bridge.RecentThread
 import io.github.rashkash103.hermes.core.bridge.ThreadSummary
 import io.github.rashkash103.hermes.core.rpc.GatewayJson
 import java.io.File
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.Serializable
 
 /** One thread as the widget shows it. */
@@ -46,6 +47,17 @@ data class WidgetSnapshot(
 }
 
 /** The saved snapshot, as one JSON file in the app's own storage. */
+/**
+ * Bumped whenever a widget's snapshot is written. A Glance session outlives one update, and its
+ * content reads the snapshot again on each bump: reading it once in provideGlance would draw the
+ * old one when update() recomposes a session that's still running.
+ */
+object WidgetChanges {
+  val count = kotlinx.coroutines.flow.MutableStateFlow(0L)
+
+  fun bump() = count.update { it + 1 }
+}
+
 class WidgetStore(private val file: File) {
   fun read(): WidgetSnapshot = try {
     if (file.exists()) GatewayJson.decodeFromString(file.readText()) else WidgetSnapshot()
@@ -60,6 +72,7 @@ class WidgetStore(private val file: File) {
       file.writeText(tmp.readText())
       tmp.delete()
     }
+    WidgetChanges.bump()
   }
 
   companion object {

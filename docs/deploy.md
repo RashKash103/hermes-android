@@ -126,19 +126,36 @@ bridge's message endpoint, so it is checked like anything they type (no slash co
 only what the form showed: its title, each label and the answer. The app follows the turn by the
 plugin's ID-only broadcasts and shows Hermes' reply in a status panel; the dashboard then refreshes.
 
-The plugin's `releases` tool is a release tracker built from these: the agent adds what the user
-follows (looking up the date and cover art with its own web tools), changes and removes it, and the
-plugin keeps the list in `$HERMES_HOME/hermes-android/releases.json` and draws the "Releases"
-dashboard from it (covers counting down, what's just out, a calendar, and a "Track a release" form).
-The agent never writes that dashboard itself; `show_artifact` refuses its id. The app's Releases
-home-screen widget reads it through the bridge (`GET /v1/artifacts/releases`, which reads the
-plugin's file under the shared HERMES_HOME and asks Hermes for nothing), with covers from the
-phone's own picture cache. Ask Hermes to "track
-the release of …" once, pin the card, and a scheduled job ("each Monday, check the dates of my
-tracked releases") keeps it current. The tool checks the input, names the artifact and keeps its newest
+The tool checks the input, names the artifact and keeps its newest
 version in `$HERMES_HOME/hermes-android/artifacts` (at most 200, oldest dropped first); it sends
 nothing anywhere. The app reads that copy with `plugin.hermes-android.artifact`, so a pinned or open
 artifact shows a revision made in any thread, a scheduled job's included, without a model call.
+
+### Artifacts a skill keeps
+
+A skill can keep a dashboard (or any artifact) up to date itself, with no model call: a release
+tracker whose script redraws a "Releases" dashboard each time its list changes, say. Its script
+writes the artifact where the plugin keeps them, replacing the file atomically (write a temporary
+file in the same directory, then rename it):
+
+```
+$HERMES_HOME/hermes-android/artifacts/<id>.json
+{"id": "<id>", "title": "Releases", "kind": "dashboard", "content": "<the dashboard's JSON, as a string>",
+ "version": 7, "updated_at": 1797700000, "owner": "<the skill's name>"}
+```
+
+`id` is 1 to 64 letters, digits, `-` or `_`, and matches the file name; `kind` is one of
+`show_artifact`'s kinds; `version` goes up by one each time (the app shows the newest); `owner`
+says it belongs to the skill. The skill's instructions tell the agent to show it with
+`show_artifact` and just its `id`, no content: the plugin then answers from the file, and refuses a
+`show_artifact` that would write content over an artifact with an `owner`. A form on it arrives in
+the thread as the user's message (`Form "<title>" on the dashboard "<title>": ...`), for the skill's
+instructions to handle like a request typed in.
+
+The app's Dashboard home-screen widget shows a pinned dashboard that has an id: its figures, a
+gallery's covers counting down to their dates, or its first list. It reads it through the bridge
+(`GET /v1/artifacts/<id>`, which reads the plugin's file under the shared HERMES_HOME and asks
+Hermes for nothing), with covers from the phone's own picture cache.
 
 A dashboard's pictures (cover art in a gallery) come through `plugin.hermes-android.image`, never
 straight to the phone, which would tell an image's server the user's address. The plugin fetches

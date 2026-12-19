@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
-    android:description="@string/releases_widget_description"
+    android:description="@string/dashboard_widget_description"
     android:initialLayout="@layout/glance_default_loading_layout"
     android:minWidth="180dp"
     android:minHeight="56dp"
@@ -13,4 +13,5 @@
     android:resizeMode="horizontal|vertical"
     android:updatePeriodMillis="0"
     android:widgetCategory="home_screen"
-    android:widgetFeatures="reconfigurable|configuration_optional" />
+    android:configure="io.github.rashkash103.hermes.widget.DashboardWidgetConfigure"
+    android:widgetFeatures="reconfigurable" />

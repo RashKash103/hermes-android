@@ -27,7 +27,7 @@ import kotlinx.coroutines.launch
 /**
  * Refreshes the widget from the bridge's REST endpoints, signed as the app's other calls are:
  * GET /v1/inbox, /v1/memory/pending, /v1/main with its summary, and /v1/sessions/recent for the
- * Hermes widget, and GET /v1/artifacts/releases for the Releases widget. It runs after a push, when
+ * Hermes widget, and GET /v1/artifacts/{id} for each Dashboard widget. It runs after a push, when
  * the app goes to the background, and every half hour while a widget is placed.
  */
 class WidgetRefresh(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
@@ -43,21 +43,21 @@ class WidgetRefresh(context: Context, params: WorkerParameters) : CoroutineWorke
     val deps = EntryPointAccessors.fromApplication(context, Deps::class.java)
     val creds = deps.settings().currentCredentials()
     val threads = placed(context, HermesWidget::class.java)
-    val releases = placed(context, ReleasesWidget::class.java)
-    if (!threads && !releases) {
+    val dashboards = placed(context, DashboardWidget::class.java)
+    if (!threads && !dashboards) {
       stopPeriodic(context)
       return Result.success()
     }
     val bridge = deps.bridge()
     if (creds == null) {
       WidgetStore.of(context).write(WidgetSnapshot())
-      ReleasesStore.of(context).write(ReleasesSnapshot())
+      dashboardWidgets(context).forEach { (widget, id) -> DashboardWidgetStore(context).write(widget, WidgetDashboard(artifactId = id)) }
     } else {
       if (threads) refreshThreads(bridge, creds)
-      if (releases) refreshReleases(bridge, creds)
+      if (dashboards) refreshDashboards(bridge, creds)
     }
     HermesWidget().updateAll(context)
-    ReleasesWidget().updateAll(context)
+    DashboardWidget().updateAll(context)
     return Result.success()
   }
 
@@ -79,17 +79,21 @@ class WidgetRefresh(context: Context, params: WorkerParameters) : CoroutineWorke
     store.write(snapshot)
   }
 
-  /** The release tracker's dashboard, as the plugin keeps it (GET /v1/artifacts/releases). */
-  private suspend fun refreshReleases(bridge: BridgeApi, creds: io.github.rashkash103.hermes.core.bridge.BridgeCredentials) {
-    val store = ReleasesStore.of(applicationContext)
-    val snapshot = try {
-      ReleasesSnapshot.of(bridge.artifact(creds, ReleasesSnapshot.ARTIFACT_ID)?.content, System.currentTimeMillis())
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: Exception) {
-      store.read().copy(paired = true, stale = true)
+  /** Each Dashboard widget's dashboard, as the plugin keeps it (GET /v1/artifacts/{id}). */
+  private suspend fun refreshDashboards(bridge: BridgeApi, creds: io.github.rashkash103.hermes.core.bridge.BridgeCredentials) {
+    val store = DashboardWidgetStore(applicationContext)
+    for ((widget, id) in dashboardWidgets(applicationContext)) {
+      val old = store.read(widget)
+      val snapshot = try {
+        val a = bridge.artifact(creds, id)
+        WidgetDashboard.of(id, a?.title ?: old?.title.orEmpty(), a?.content?.takeIf { a.kind == "dashboard" }, System.currentTimeMillis())
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        (old ?: WidgetDashboard(paired = true, artifactId = id)).copy(paired = true, stale = true)
+      }
+      store.write(widget, snapshot)
     }
-    store.write(snapshot)
   }
 
   companion object {
@@ -100,7 +104,7 @@ class WidgetRefresh(context: Context, params: WorkerParameters) : CoroutineWorke
 
     /** Refreshes soon, if a widget is placed. */
     suspend fun now(context: Context) {
-      if (placed(context, HermesWidget::class.java) || placed(context, ReleasesWidget::class.java)) enqueue(context)
+      if (placed(context, HermesWidget::class.java) || placed(context, DashboardWidget::class.java)) enqueue(context)
     }
 
     internal fun enqueue(context: Context) {
@@ -124,10 +128,20 @@ class WidgetRefresh(context: Context, params: WorkerParameters) : CoroutineWorke
       WorkManager.getInstance(context).cancelUniqueWork(PERIODIC)
     }
 
+    /** Each placed Dashboard widget's app widget id and the dashboard it shows (once one is picked). */
+    private suspend fun dashboardWidgets(context: Context): List<Pair<Int, String>> {
+      val manager = GlanceAppWidgetManager(context)
+      val store = DashboardWidgetStore(context)
+      return manager.getGlanceIds(DashboardWidget::class.java).mapNotNull { g ->
+        val widget = manager.getAppWidgetId(g)
+        store.artifactId(widget)?.let { widget to it }
+      }
+    }
+
     /** Stops the half-hourly refresh once neither widget is placed. */
     fun stopUnlessPlaced(context: Context) {
       kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
-        if (!placed(context, HermesWidget::class.java) && !placed(context, ReleasesWidget::class.java)) stopPeriodic(context)
+        if (!placed(context, HermesWidget::class.java) && !placed(context, DashboardWidget::class.java)) stopPeriodic(context)
       }
     }
 

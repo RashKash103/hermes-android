@@ -751,3 +751,20 @@ fun DashboardFormAndStatus() = HermesTheme(dynamicColor = false) {
     }
   }
 }
+
+/** Picking the dashboard a home-screen widget shows. */
+@PreviewTest
+@Preview(widthDp = 411, heightDp = 500)
+@Preview(widthDp = 411, heightDp = 500, uiMode = UI_MODE_NIGHT_YES)
+@Composable
+fun DashboardWidgetPicker() = HermesTheme(dynamicColor = false) {
+  io.github.rashkash103.hermes.widget.PickDashboard(
+    listOf(
+      io.github.rashkash103.hermes.widget.DashboardChoice("releases", "Releases", ""),
+      io.github.rashkash103.hermes.widget.DashboardChoice("pipeline", "Pipeline pulse", ""),
+    ),
+    chosen = "releases",
+    onPick = {},
+    onClose = {},
+  )
+}

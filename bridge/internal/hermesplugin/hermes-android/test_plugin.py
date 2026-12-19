@@ -38,7 +38,7 @@ class FakeCtx:
 
 class PluginTest(unittest.TestCase):
     def setUp(self):
-        # Never the real ~/.hermes: the tools store artifacts and the release list under HERMES_HOME.
+        # Never the real ~/.hermes: the tool stores artifacts under HERMES_HOME.
         home = tempfile.TemporaryDirectory()
         self.addCleanup(home.cleanup)
         old = os.environ.get("HERMES_HOME")
@@ -64,26 +64,40 @@ class PluginTest(unittest.TestCase):
         self.assertEqual(schema["name"], "show_artifact")
         # Only on the surface that can show it, never on messaging platforms.
         self.assertEqual(tuple(kw["default_platforms"]), ("cli",))
-        toolset, schema, _, kw = self.ctx.tools["releases"]
-        self.assertEqual((toolset, schema["name"], tuple(kw["default_platforms"])), ("hermes-android", "releases", ("cli",)))
+        self.assertEqual(set(self.ctx.tools), {"show_artifact"})
 
-    def test_the_releases_tool_keeps_its_dashboard_live(self):
-        _, _, handler, _ = self.ctx.tools["releases"]
-        out = json.loads(handler({"action": "add", "title": "Dune: Part Three", "kind": "Film", "date": "2026-12-29"}))
-        self.assertEqual(out["artifact"], {"id": "releases", "title": "Releases", "kind": "dashboard", "version": 1})
-        self.assertEqual(out["tracked"], 1)
-        # The app's live read gets the dashboard the plugin drew.
-        stored = self.mod.get_artifact({"id": "releases"})
-        board = json.loads(stored["content"])
-        self.assertEqual(board["sections"][0]["items"][0]["title"], "Dune: Part Three")
-        self.assertIsNone(self.mod._dashboard_error(stored["content"]))
-        out = json.loads(handler({"action": "add", "title": "Arcane", "kind": "Show"}))
-        self.assertEqual(out["artifact"]["version"], 2)
-        self.assertEqual(len(json.loads(handler({"action": "list"}))["tracked"]), 2)
-        self.assertIn("error", json.loads(handler({"action": "add", "title": "X", "date": "soon"})))
-        # Only the tool draws it: show_artifact can't overwrite it with the model's own JSON.
-        out = json.loads(self.mod.show_artifact({"title": "Releases", "kind": "markdown", "content": "# mine", "id": "releases"}))
-        self.assertIn("error", out)
+    def test_the_oldest_are_dropped_but_never_a_skills_own(self):
+        folder = os.path.join(os.environ["HERMES_HOME"], "hermes-android", "artifacts")
+        os.makedirs(folder)
+        with open(os.path.join(folder, "kept.json"), "w") as f:
+            json.dump({"id": "kept", "title": "Kept", "kind": "markdown", "content": "x", "owner": "a-skill"}, f)
+        os.utime(os.path.join(folder, "kept.json"), (1, 1))
+        self.mod.MAX_STORED_ARTIFACTS = 2
+        for n in range(3):
+            self.mod.show_artifact({"id": f"a{n}", "title": "A", "kind": "markdown", "content": "y"})
+            os.utime(os.path.join(folder, f"a{n}.json"), (10 + n, 10 + n))
+        # It counts toward the limit, but only the agent's oldest go.
+        self.assertEqual(sorted(os.listdir(folder)), ["a2.json", "kept.json"])
+
+    def test_a_script_kept_artifact_shows_by_id_and_stays_its_own(self):
+        # As a skill's script publishes it (docs/deploy.md): no ref, no version needed.
+        folder = os.path.join(os.environ["HERMES_HOME"], "hermes-android", "artifacts")
+        os.makedirs(folder)
+        board = {"title": "Releases", "sections": [{"type": "text", "markdown": "hi"}]}
+        with open(os.path.join(folder, "releases.json"), "w") as f:
+            json.dump({"id": "releases", "title": "Releases", "kind": "dashboard", "content": json.dumps(board),
+                       "owner": "release-tracker", "version": 5}, f)
+        out = json.loads(self.mod.show_artifact({"id": "releases"}))
+        self.assertEqual(out["artifact"], {"id": "releases", "title": "Releases", "kind": "dashboard", "version": 5})
+        # The app reads it by the pin's ref too.
+        stored = self.mod.get_artifact({"ref": self.mod.artifact_ref("releases")})
+        self.assertEqual((stored["id"], stored["ref"]), ("releases", self.mod.artifact_ref("releases")))
+        # The model can't overwrite what a script keeps.
+        out = json.loads(self.mod.show_artifact({"id": "releases", "title": "Releases", "kind": "markdown", "content": "# mine"}))
+        self.assertIn("release-tracker keeps", out["error"])
+        self.assertEqual(self.mod.get_artifact({"id": "releases"})["version"], 5)
+        # Nothing kept under that id: say so.
+        self.assertIn("error", json.loads(self.mod.show_artifact({"id": "nothing"})))
 
     def test_prompt_lifecycle_carries_ids_only(self):
         self.ctx.hooks["on_session_prompt"](session_id="s1", kind="approval", prompt_id="p1", execution_generation=4,
