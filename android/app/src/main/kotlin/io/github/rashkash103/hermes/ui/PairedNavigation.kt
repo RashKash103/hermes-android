@@ -69,7 +69,10 @@ data class SubagentKey(val sessionId: String, val subagentId: String, val goal: 
 
 /** Hands the paired app's artifact viewers their live source. */
 @dagger.hilt.android.lifecycle.HiltViewModel
-class LiveArtifactsViewModel @javax.inject.Inject constructor(val live: io.github.rashkash103.hermes.data.LiveArtifacts) : androidx.lifecycle.ViewModel()
+class LiveArtifactsViewModel @javax.inject.Inject constructor(
+  val live: io.github.rashkash103.hermes.data.LiveArtifacts,
+  val images: io.github.rashkash103.hermes.data.ArtifactImages,
+) : androidx.lifecycle.ViewModel()
 
 /**
  * Once paired: the thread list, and the threads opened from it. On a wide window (an unfolded
@@ -84,8 +87,11 @@ fun PairedNavigation(
   shared: io.github.rashkash103.hermes.data.Shared? = null,
   onShared: () -> Unit = {},
 ) {
-  val live = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel<LiveArtifactsViewModel>().live
-  androidx.compose.runtime.CompositionLocalProvider(io.github.rashkash103.hermes.ui.artifacts.LocalLiveArtifacts provides live) {
+  val artifacts = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel<LiveArtifactsViewModel>()
+  androidx.compose.runtime.CompositionLocalProvider(
+    io.github.rashkash103.hermes.ui.artifacts.LocalLiveArtifacts provides artifacts.live,
+    io.github.rashkash103.hermes.ui.artifacts.LocalArtifactImages provides artifacts.images,
+  ) {
     PairedNavigationContent(onUnpair, openSession, onOpened, shared, onShared)
   }
 }

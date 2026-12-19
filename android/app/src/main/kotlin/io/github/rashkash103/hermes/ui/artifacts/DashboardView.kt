@@ -127,7 +127,7 @@ private val tabular = TextStyle(fontFeatureSettings = "tnum")
  * and notes, each section on its own tonal surface. The title is in the viewer's top bar.
  */
 @Composable
-fun DashboardView(dashboard: Dashboard, modifier: Modifier = Modifier) {
+fun DashboardView(dashboard: Dashboard, modifier: Modifier = Modifier, today: java.time.LocalDate = java.time.LocalDate.now()) {
   LazyColumn(
     modifier.fillMaxSize().testTag("dashboard"),
     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
@@ -136,12 +136,12 @@ fun DashboardView(dashboard: Dashboard, modifier: Modifier = Modifier) {
     dashboard.subtitle?.let { s ->
       item { Text(s, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp)) }
     }
-    items(dashboard.sections) { section -> DashboardSection(section) }
+    items(dashboard.sections) { section -> DashboardSection(section, today) }
   }
 }
 
 @Composable
-private fun DashboardSection(section: Dashboard.Section) {
+private fun DashboardSection(section: Dashboard.Section, today: java.time.LocalDate) {
   when (section) {
     // Tiles and notes are surfaces of their own.
     is Dashboard.Stats -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -162,6 +162,8 @@ private fun DashboardSection(section: Dashboard.Section) {
           is Dashboard.ItemList -> ItemListView(section)
           is Dashboard.Progress -> ProgressView(section)
           is Dashboard.Timeline -> TimelineView(section)
+          is Dashboard.Gallery -> GalleryView(section, today)
+          is Dashboard.Calendar -> CalendarView(section, today)
           else -> Unit
         }
       }

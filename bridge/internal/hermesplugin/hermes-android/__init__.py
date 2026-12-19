@@ -161,7 +161,7 @@ def transcribe(params=None, **_ignored) -> dict:
 
 
 ARTIFACT_KINDS = ("dashboard", "markdown", "html", "mermaid", "vega-lite", "svg", "csv")
-DASHBOARD_SECTIONS = ("stats", "chart", "table", "text", "callout", "list", "progress", "timeline")
+DASHBOARD_SECTIONS = ("stats", "chart", "table", "text", "callout", "list", "progress", "timeline", "gallery", "calendar")
 MAX_ARTIFACT_CHARS = 200_000
 MAX_TITLE_CHARS = 120
 
@@ -184,7 +184,11 @@ SHOW_ARTIFACT_SCHEMA = {
         "chart {chart: bar|stacked|line|area, x: [labels], series: [{name, values: [numbers], tone?}], unit?, caption?}; "
         "table {columns: [{key, label, format?: text|number|percent|status|bar|delta|mono, max?}], rows: [{key: value}], caption?}; "
         "text {markdown}; callout {text, tone}; list {items: [{title, subtitle?, meta?, tone?}]}; "
-        "progress {items: [{label, value, max?, caption?, tone?}]}; timeline {items: [{time?, title, text?, tone?}]}. "
+        "progress {items: [{label, value, max?, caption?, tone?}]}; timeline {items: [{time?, title, text?, tone?}]}; "
+        "gallery {shape?: poster|square|wide, items: [{title, subtitle?, image?: https URL of cover art, date?: YYYY-MM-DD, badge?, tone?}]} "
+        "(a dated item counts down to its date); calendar {month?: YYYY-MM, events: [{date: YYYY-MM-DD, title, time?, tone?}]}. "
+        "To keep a dashboard current (a release tracker, say), show it again under the same id: an open or "
+        "pinned copy updates. "
         "A tone is good, bad, warning or neutral. "
         "To revise an artifact, call again with the id the first call returned: the app shows it as a new version."
     ),
@@ -272,6 +276,16 @@ def _store_artifact(artifact_id: str, title: str, kind: str, content: str) -> in
         return 0
 
 
+def get_image(params=None, **_ignored) -> dict:
+    """``plugin.hermes-android.image``: a dashboard's picture, fetched safely (images.py)."""
+    try:
+        from . import images
+    except ImportError:  # loaded as a lone module in tests
+        import images  # type: ignore[no-redef]
+    folder = os.path.join(os.path.dirname(_artifacts_dir()), "images")
+    return images.get_image(params, folder)
+
+
 def get_artifact(params=None, **_ignored) -> dict:
     """``plugin.hermes-android.artifact``: an artifact's newest version, by ``id`` or ``ref``."""
     params = params if isinstance(params, dict) else {}
@@ -338,6 +352,7 @@ def register(ctx) -> None:
     ctx.register_rpc("prompts", list_prompts)
     ctx.register_rpc("transcribe", transcribe)
     ctx.register_rpc("artifact", get_artifact)
+    ctx.register_rpc("image", get_image)
     # Only where the app can show it: gateway sessions run with the CLI's toolsets.
     ctx.register_tool(
         name="show_artifact", toolset="hermes-android", schema=SHOW_ARTIFACT_SCHEMA, handler=show_artifact,

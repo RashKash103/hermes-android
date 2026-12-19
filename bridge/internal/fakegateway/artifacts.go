@@ -167,3 +167,34 @@ func (s *Server) showArtifactCall(sess *session, title, kind, id, content string
 	sess.appendRow(message{Role: "tool", Content: string(body), ToolCallID: callID, ToolName: "show_artifact"})
 	s.mu.Unlock()
 }
+
+// showReleases is "/releases": a release tracker as a dashboard, with covers and a calendar.
+func (s *Server) showReleases(sess *session) {
+	day := func(n int) string { return time.Now().AddDate(0, 0, n).Format("2006-01-02") }
+	type rel struct {
+		title, kind string
+		in          int
+	}
+	rels := []rel{{"Dune: Part Three", "Film", 9}, {"The Winds of Winter", "Book", 1}, {"Hollow Knight: Silksong DLC", "Game", 23},
+		{"Severance S3", "Show", 0}, {"Blue Album II", "Album", -4}, {"Arcane: Origins", "Show", 47}}
+	var tiles, events []any
+	for i, r := range rels {
+		img := fmt.Sprintf("https://covers.example.com/%d.jpg", i)
+		tiles = append(tiles, map[string]any{"title": r.title, "subtitle": r.kind, "image": img, "date": day(r.in)})
+		tone := "neutral"
+		if r.in <= 0 {
+			tone = "good"
+		}
+		events = append(events, map[string]any{"date": day(r.in), "title": r.title, "time": r.kind, "tone": tone})
+	}
+	d := map[string]any{
+		"title":    "Releases",
+		"subtitle": "What's coming out that you follow",
+		"sections": []any{
+			map[string]any{"type": "gallery", "title": "Coming up", "items": tiles},
+			map[string]any{"type": "calendar", "title": "Calendar", "events": events},
+		},
+	}
+	content, _ := json.Marshal(d)
+	s.showArtifactCall(sess, "Releases", "dashboard", "releases", string(content))
+}

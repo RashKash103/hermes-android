@@ -81,6 +81,7 @@ var allowed = map[string]check{
 	transcribeMethod: transcribeRule,
 	// An artifact's newest version, from the files show_artifact keeps (artifact.go).
 	artifactMethod: artifactRule,
+	imageMethod:    imageRule,
 	// Settings the app may change, and reading them.
 	"config.get": nil,
 	"config.set": configSet,

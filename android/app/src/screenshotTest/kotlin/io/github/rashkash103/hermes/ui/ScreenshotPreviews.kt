@@ -690,3 +690,29 @@ fun PinnedArtifacts() = HermesTheme(dynamicColor = false) {
     )
   }
 }
+
+/** A release tracker: covers with countdowns (placeholders here: previews fetch no pictures) and a calendar. */
+@PreviewTest
+@Preview(widthDp = 411, heightDp = 900)
+@Preview(widthDp = 411, heightDp = 900, uiMode = UI_MODE_NIGHT_YES)
+@Composable
+fun DashboardReleases() = HermesTheme(dynamicColor = false) {
+  androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
+    val json = """
+      {"title": "Releases", "subtitle": "What's coming out that you follow", "sections": [
+        {"type": "gallery", "title": "Coming up", "items": [
+          {"title": "Dune: Part Three", "subtitle": "Film", "date": "2026-12-29"},
+          {"title": "The Winds of Winter", "subtitle": "Book", "date": "2026-12-21"},
+          {"title": "Severance S3", "subtitle": "Show", "date": "2026-12-20"}]},
+        {"type": "calendar", "title": "Calendar", "events": [
+          {"date": "2026-12-20", "title": "Severance S3", "time": "Show", "tone": "good"},
+          {"date": "2026-12-21", "title": "The Winds of Winter", "time": "Book"},
+          {"date": "2026-12-29", "title": "Dune: Part Three", "time": "Film"}]}
+      ]}
+    """.trimIndent()
+    io.github.rashkash103.hermes.ui.artifacts.DashboardView(
+      io.github.rashkash103.hermes.ui.artifacts.Dashboard.parse(json)!!,
+      today = java.time.LocalDate.of(2026, 12, 20),
+    )
+  }
+}

@@ -1,0 +1,79 @@
+package io.github.rashkash103.hermes.data
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Base64
+import android.util.LruCache
+import io.github.rashkash103.hermes.core.rpc.string
+import java.io.File
+import java.security.MessageDigest
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+/**
+ * Pictures a dashboard names (cover art), fetched by the hermes-android plugin, never by the phone:
+ * loading a model-written URL here would tell its server the user's address. Kept in memory and in
+ * the app's cache folder, so a cover is fetched once.
+ */
+class ArtifactImages(private val gateway: Gateway, private val dir: File) {
+  private val memory = object : LruCache<String, Bitmap>(MEMORY_BYTES) {
+    override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
+  }
+  private val locks = HashMap<String, Mutex>()
+
+  /** The picture at [url], or null when it can't be had (no plugin, refused, offline). */
+  suspend fun load(url: String): Bitmap? {
+    memory.get(url)?.let { return it }
+    val lock = synchronized(locks) { locks.getOrPut(url) { Mutex() } }
+    return lock.withLock {
+      memory.get(url) ?: (fromDisk(url) ?: fetch(url))?.also { memory.put(url, it) }
+    }
+  }
+
+  private suspend fun fromDisk(url: String): Bitmap? = withContext(Dispatchers.IO) {
+    file(url).takeIf { it.exists() }?.readBytes()?.let(::decode)
+  }
+
+  private suspend fun fetch(url: String): Bitmap? {
+    val r = try {
+      gateway.call(METHOD, buildJsonObject { put("url", url) }) as? JsonObject
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Exception) {
+      null
+    } ?: return null
+    val bytes = r.string("data_base64")?.let { runCatching { Base64.decode(it, Base64.DEFAULT) }.getOrNull() } ?: return null
+    val bitmap = decode(bytes) ?: return null
+    withContext(Dispatchers.IO) {
+      runCatching {
+        dir.mkdirs()
+        file(url).writeBytes(bytes)
+      }
+    }
+    return bitmap
+  }
+
+  private fun file(url: String) = File(dir, MessageDigest.getInstance("SHA-256").digest(url.toByteArray()).joinToString("") { "%02x".format(it) })
+
+  companion object {
+    const val METHOD = "plugin.hermes-android.image"
+    private const val MEMORY_BYTES = 24 * 1024 * 1024
+    private const val MAX_SIDE = 720
+
+    /** Decodes at most [MAX_SIDE] pixels on the long side: a cover is never shown larger. */
+    internal fun decode(bytes: ByteArray): Bitmap? {
+      val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+      BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+      if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+      var sample = 1
+      while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MAX_SIDE) sample *= 2
+      return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+    }
+  }
+}

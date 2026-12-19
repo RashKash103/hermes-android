@@ -248,6 +248,11 @@ object AppModule {
 
   @Provides
   @Singleton
+  fun artifactImages(gateway: Gateway, @ApplicationContext context: Context) =
+    io.github.rashkash103.hermes.data.ArtifactImages(gateway, java.io.File(context.cacheDir, "artifact-images"))
+
+  @Provides
+  @Singleton
   fun pins(settings: SettingsStore, bridge: BridgeApi, gateway: Gateway, live: io.github.rashkash103.hermes.data.LiveArtifacts, @ApplicationContext context: Context) =
     io.github.rashkash103.hermes.data.PinRepository(
       remote = {

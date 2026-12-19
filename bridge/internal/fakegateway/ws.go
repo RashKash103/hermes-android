@@ -557,6 +557,17 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 			return nil, unknownMethod(method)
 		}
 		return s.pluginPrompts(), nil
+	case "plugin.hermes-android.image":
+		if s.opts.NoPlugin {
+			return nil, unknownMethod(method)
+		}
+		var p struct {
+			URL string `json:"url"`
+		}
+		if e := decode(params, []string{"url"}, &p); e != nil {
+			return nil, e
+		}
+		return fakeCover(p.URL), nil
 	case "plugin.hermes-android.artifact":
 		if s.opts.NoPlugin {
 			return nil, unknownMethod(method)

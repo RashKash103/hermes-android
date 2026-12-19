@@ -46,6 +46,24 @@ data class Dashboard(val title: String?, val subtitle: String?, val sections: Li
   data class Event(val time: String?, val title: String, val text: String?, val tone: Tone)
   data class Timeline(override val title: String?, val items: List<Event>) : Section
 
+  /** Something with a picture: a release's cover, a place, a product. [date] counts down to it. */
+  data class Tile(
+    val title: String,
+    val subtitle: String?,
+    val image: String?,
+    val date: java.time.LocalDate?,
+    val badge: String?,
+    val tone: Tone?,
+  )
+
+  /** Pictures in a row: [shape] is poster (2:3), square or wide (16:9). */
+  data class Gallery(override val title: String?, val shape: String, val items: List<Tile>) : Section
+
+  data class Happening(val date: java.time.LocalDate, val title: String, val time: String?, val tone: Tone?)
+
+  /** A month at a time, days with something on them marked, and what's on the day picked. */
+  data class Calendar(override val title: String?, val month: java.time.YearMonth?, val events: List<Happening>) : Section
+
   companion object {
     const val MAX_SECTIONS = 60
     const val MAX_ROWS = 500
@@ -107,9 +125,21 @@ data class Dashboard(val title: String?, val subtitle: String?, val sections: Li
         "timeline", "activity", "feed" -> o.objs("items").mapNotNull { e ->
           e.str("title")?.let { Event(e.str("time"), it, e.str("text"), tone(e.str("tone")) ?: Tone.Neutral) }
         }.takeIf { it.isNotEmpty() }?.let { Timeline(title, it) }
+        "gallery", "covers", "media" -> o.objs("items").take(MAX_ROWS).mapNotNull { t ->
+          t.str("title")?.let { Tile(it, t.str("subtitle"), t.str("image")?.takeIf { u -> u.startsWith("https://") }, date(t.str("date")), t.str("badge"), tone(t.str("tone"))) }
+        }.takeIf { it.isNotEmpty() }?.let { Gallery(title, o.str("shape")?.lowercase()?.takeIf { it in setOf("poster", "square", "wide") } ?: "poster", it) }
+        "calendar" -> o.objs("events").take(MAX_ROWS).mapNotNull { e ->
+          val d = date(e.str("date")) ?: return@mapNotNull null
+          e.str("title")?.let { Happening(d, it, e.str("time"), tone(e.str("tone"))) }
+        }.takeIf { it.isNotEmpty() }?.let { evs ->
+          Calendar(title, o.str("month")?.let { runCatching { java.time.YearMonth.parse(it) }.getOrNull() }, evs.sortedBy { it.date })
+        }
         else -> null
       }
     }
+
+    /** A date as YYYY-MM-DD, or the date part of an ISO date-time. */
+    internal fun date(s: String?): java.time.LocalDate? = s?.trim()?.take(10)?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
 
     const val MAX_POINTS = 400
     private val chartStyles = setOf("bar", "stacked", "line", "area")

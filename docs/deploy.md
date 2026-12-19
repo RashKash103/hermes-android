@@ -120,7 +120,14 @@ a card that opens full screen. A dashboard is JSON sections (stat tiles, charts,
 progress, a timeline) that the app draws as native Material UI, with no WebView. The tool checks the input, names the artifact and keeps its newest
 version in `$HERMES_HOME/hermes-android/artifacts` (at most 200, oldest dropped first); it sends
 nothing anywhere. The app reads that copy with `plugin.hermes-android.artifact`, so a pinned or open
-artifact shows a revision made in any thread, a scheduled job's included, without a model call. Turn it off with `hermes tools` like any toolset.
+artifact shows a revision made in any thread, a scheduled job's included, without a model call.
+
+A dashboard's pictures (cover art in a gallery) come through `plugin.hermes-android.image`, never
+straight to the phone, which would tell an image's server the user's address. The plugin fetches
+https only, from public addresses only (it connects to the address it checked, and checks every
+redirect), takes at most 1.5 MB of PNG, JPEG, GIF or WebP, and keeps what it fetched in
+`$HERMES_HOME/hermes-android/images` (at most 300). Hermes' pod needs outbound https for covers to
+show; without it, tiles show their title's first letter. Turn it off with `hermes tools` like any toolset.
 
 `install-plugin` replaces only `plugins/hermes-android`. It is the one thing the bridge image
 writes to Hermes' files, and only from the init container. Once Hermes is up, the bridge logs

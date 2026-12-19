@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"encoding/json"
+	"net/url"
 	"regexp"
 )
 
@@ -33,6 +34,27 @@ func artifactRule(_ *connState, params json.RawMessage) *refusal {
 		}
 	default:
 		return &refusal{"invalid_params", artifactMethod + " takes one of id or ref"}
+	}
+	return nil
+}
+
+// imageMethod is the plugin's fetch of a picture a dashboard names (images.py): https only, public
+// addresses only, checked image bytes. It runs no turn and touches no prompt. The proxy checks the
+// shape here too, so the phone can't even ask for anything but one https URL.
+const imageMethod = "plugin.hermes-android.image"
+
+func imageRule(_ *connState, params json.RawMessage) *refusal {
+	var p map[string]json.RawMessage
+	if err := json.Unmarshal(params, &p); err != nil || len(p) != 1 || p["url"] == nil {
+		return &refusal{"invalid_params", imageMethod + " takes only url"}
+	}
+	var raw string
+	if json.Unmarshal(p["url"], &raw) != nil || len(raw) > 2048 {
+		return &refusal{"invalid_params", "url must be a string of at most 2048 bytes"}
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+		return &refusal{"invalid_params", "url must be an https URL"}
 	}
 	return nil
 }

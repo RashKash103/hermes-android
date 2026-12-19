@@ -106,4 +106,41 @@ class DashboardTest {
     assertEquals("Pulse", artifact.title)
     assertEquals(ArtifactKind.Dashboard, ArtifactKind.ofTool("dashboard"))
   }
+
+  @Test
+  fun galleriesAndCalendarsParse() {
+    val d = Dashboard.parse(
+      """
+      {"sections": [
+        {"type": "gallery", "shape": "square", "items": [
+          {"title": "Dune", "image": "https://covers.example.com/d.jpg", "date": "2026-12-28"},
+          {"title": "No picture", "image": "http://insecure.example.com/x.jpg"},
+          {"subtitle": "no title"}]},
+        {"type": "calendar", "events": [
+          {"date": "2026-12-28T20:00:00Z", "title": "Dune", "tone": "good"},
+          {"date": "someday", "title": "Bad date"},
+          {"date": "2026-12-01", "title": "First"}]}
+      ]}
+      """.trimIndent(),
+    )!!
+    val g = d.sections[0] as Dashboard.Gallery
+    assertEquals("square", g.shape)
+    assertEquals(2, g.items.size)
+    assertEquals(java.time.LocalDate.of(2026, 12, 28), g.items[0].date)
+    // Only https pictures: the plugin fetches nothing else.
+    assertNull(g.items[1].image)
+    val c = d.sections[1] as Dashboard.Calendar
+    assertEquals(listOf("First", "Dune"), c.events.map { it.title })
+  }
+
+  @Test
+  fun countdownsReadNaturally() {
+    val today = java.time.LocalDate.of(2026, 12, 20)
+    val cd = { days: Long -> io.github.rashkash103.hermes.ui.artifacts.countdown(today.plusDays(days), today) }
+    assertEquals("Today", cd(0))
+    assertEquals("Tomorrow", cd(1))
+    assertEquals("In 9 days", cd(9))
+    assertEquals("Just out", cd(-4))
+    assertEquals("Out", cd(-40))
+  }
 }
