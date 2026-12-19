@@ -74,7 +74,7 @@ func anyArg(string) bool { return true }
 // Listing, removing and clearing gates only take checks away from Hermes' own goal loop.
 func goalArg(arg string) bool {
 	f := strings.Fields(strings.ToLower(arg))
-	return !(len(f) >= 2 && f[0] == "gate" && f[1] == "add")
+	return len(f) < 2 || f[0] != "gate" || f[1] != "add"
 }
 
 var (
