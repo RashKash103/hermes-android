@@ -175,6 +175,7 @@ class ThreadRepository(
     }
     reconcileSubagents()
     refreshProcesses()
+    readControl()
   }
 
   /** Corrects the subagent cards from what Hermes says is live (subagent.list); best effort. */
@@ -220,6 +221,26 @@ class ThreadRepository(
       Result.failure(IllegalStateException(if (e.code == -32601 || e.reason == "method_not_allowed") "This Hermes can't do that." else e.describe()))
     } catch (e: Exception) {
       Result.failure(IllegalStateException("Couldn't reach Hermes."))
+    }
+  }
+
+  /**
+   * Runs one goal, loop or heartbeat action (session.control: goal.pause, loop.stop, ...) and
+   * shows the state Hermes answers with. Returns why it couldn't, or null.
+   */
+  suspend fun control(action: String): String? =
+    threadCall("session.control", { put("action", action) }) { r -> r.obj("control") }.fold(
+      onSuccess = { c ->
+        c?.let { _transcript.update { t -> t?.copy(control = Payloads.control(it)) } }
+        null
+      },
+      onFailure = { it.message ?: "Couldn't reach Hermes." },
+    )
+
+  /** Reads the goal, loop and heartbeat (session.control.read); best effort, for a thread just opened. */
+  private suspend fun readControl() {
+    threadCall("session.control.read") { r -> r.obj("control") }.getOrNull()?.let { c ->
+      _transcript.update { t -> t?.copy(control = Payloads.control(c)) }
     }
   }
 

@@ -438,6 +438,11 @@ class ThreadViewModel @Inject constructor(
     branchedTo.value = null
   }
 
+  /** A goal, loop or heartbeat action from its sheet. */
+  fun control(action: String) {
+    viewModelScope.launch { repository.control(action)?.let { notice.value = it } }
+  }
+
   fun openCheckpoints() {
     checkpoints.value = CheckpointsState()
     viewModelScope.launch {

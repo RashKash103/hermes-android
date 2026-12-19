@@ -174,6 +174,7 @@ fun ThreadRoute(
       onBranch = viewModel::branch,
       onCancelEdit = viewModel::cancelEdit,
       onOpenCheckpoints = viewModel::openCheckpoints,
+      onControl = viewModel::control,
       onCloseCheckpoints = viewModel::closeCheckpoints,
       onCheckpointDiff = viewModel::checkpointDiff,
       onRestoreCheckpoint = viewModel::restore,
@@ -211,6 +212,8 @@ data class ThreadEventActions(
   val onRegenerate: ((String) -> Unit)? = null,
   val onBranch: ((TranscriptItem.Assistant) -> Unit)? = null,
   val onCancelEdit: () -> Unit = {},
+  /** A goal, loop or heartbeat action (session.control). */
+  val onControl: (String) -> Unit = {},
   /** The checkpoints sheet: open, close, read a diff, restore one. */
   val onOpenCheckpoints: () -> Unit = {},
   val onCloseCheckpoints: () -> Unit = {},
@@ -294,6 +297,11 @@ fun ThreadScreen(
       "chat" -> if (listState.layoutInfo.totalItemsCount > 0) listState.animateScrollToItem(listState.layoutInfo.totalItemsCount - 1)
     }
     events.onRevealed()
+  }
+  var controlOpen by rememberSaveable { mutableStateOf<String?>(null) }
+  val control = transcript?.control
+  if (controlOpen != null && control != null) {
+    ControlSheet(control, controlOpen!!, onAction = events.onControl, onDismiss = { controlOpen = null })
   }
   state.checkpoints?.let { cp ->
     CheckpointsSheet(
@@ -385,7 +393,7 @@ fun ThreadScreen(
         transcribing = state.transcribing,
         onCancelEdit = events.onCancelEdit.takeIf { state.editing != null },
         suggestion = transcript?.liveSuggestion?.text,
-        status = transcript?.takeIf(::hasStatus)?.let { t -> { ThreadStatusStrip(t, onProcesses = { processesOpen = true }) } },
+        status = transcript?.takeIf(::hasStatus)?.let { t -> { ThreadStatusStrip(t, onProcesses = { processesOpen = true }, onControl = { controlOpen = it }) } },
         accessory = if ((state.canPickModel && route != null) || transcript?.usage?.contextPercent != null) {
           {
             if (state.canPickModel && route != null) ModelPill(route, state.models.busy, onClick = { sheetOpen = true })

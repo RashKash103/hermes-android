@@ -440,6 +440,9 @@ func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen in
 	if _, what, ok := strings.Cut(text, "/remember"); ok {
 		s.rememberTool(sess, strings.TrimSpace(what))
 	}
+	if strings.Contains(text, "/control") {
+		s.startControl(sess)
+	}
 	if strings.Contains(text, "/checkpoint") {
 		s.makeCheckpoint(sess, userRow)
 	}

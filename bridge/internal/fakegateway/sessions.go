@@ -151,6 +151,7 @@ type session struct {
 	// projectID is the row's project_id: nil infers from folders, "" is detached (Home).
 	projectID   *string
 	checkpoints []*checkpoint
+	control     *sessionControl
 }
 
 func (s *Server) newSession(source, title string) *session {

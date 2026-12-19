@@ -385,6 +385,18 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 			return nil, e
 		}
 		return s.listProcesses(p.SessionID)
+	case "session.control", "session.control.read":
+		var p struct {
+			SessionID string `json:"session_id"`
+			Action    string `json:"action"`
+		}
+		if e := decode(params, []string{"session_id", "action", "args", "profile"}, &p); e != nil {
+			return nil, e
+		}
+		if method == "session.control.read" {
+			return s.controlRead(p.SessionID)
+		}
+		return s.controlAction(p.SessionID, p.Action)
 	case "rollback.list", "rollback.diff", "rollback.restore":
 		var p struct {
 			SessionID string `json:"session_id"`

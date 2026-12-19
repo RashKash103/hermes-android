@@ -114,10 +114,10 @@ internal fun visibleTodos(t: Transcript): TodoList? =
  * Each part shows only when Hermes has something to say. The context meter sits by the model chip.
  */
 @Composable
-fun ThreadStatusStrip(t: Transcript, onProcesses: () -> Unit, modifier: Modifier = Modifier) {
+fun ThreadStatusStrip(t: Transcript, onProcesses: () -> Unit, modifier: Modifier = Modifier, onControl: (String) -> Unit = {}) {
   Column(modifier.fillMaxWidth().animateContentSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
     visibleTodos(t)?.let { TodoStrip(it) }
-    val chips = controlChips(t.control) + listOfNotNull(
+    val chips = controlChips(t.control, onControl) + listOfNotNull(
       t.processes.values.count { it.open }.takeIf { it > 0 }?.let { n -> Chip(R.drawable.ic_terminal, if (n == 1) "1 process" else "$n processes", onProcesses) },
       t.processes.takeIf { it.isNotEmpty() && it.values.none { p -> p.open } }?.let { Chip(R.drawable.ic_terminal, "Output", onProcesses) },
     )
@@ -139,16 +139,113 @@ fun ThreadStatusStrip(t: Transcript, onProcesses: () -> Unit, modifier: Modifier
 
 private data class Chip(val icon: Int, val text: String, val onClick: (() -> Unit)? = null)
 
-private fun controlChips(c: SessionControl?): List<Chip> {
+private fun controlChips(c: SessionControl?, onControl: (String) -> Unit): List<Chip> {
   c ?: return emptyList()
   return listOfNotNull(
     c.goal?.let { g ->
       val turns = if (g.turnsUsed != null && g.maxTurns != null) " · ${g.turnsUsed}/${g.maxTurns}" else ""
-      Chip(R.drawable.ic_flag, (if (g.status == "active") "" else "${g.status.replaceFirstChar { it.uppercase() }}: ") + g.title + turns)
+      Chip(R.drawable.ic_flag, (if (g.status == "active") "" else "${g.status.replaceFirstChar { it.uppercase() }}: ") + g.title + turns) { onControl("goal") }
     },
-    c.loop?.let { l -> Chip(R.drawable.ic_repeat, "Loop" + (l.intervalSeconds?.let { " every ${interval(it)}" } ?: "") + (if (l.status != "active") " · ${l.status}" else "")) },
-    c.heartbeat?.let { h -> Chip(R.drawable.ic_monitor_heart, "Heartbeat" + (h.intervalSeconds?.let { " every ${interval(it)}" } ?: "") + (if (h.status != "active") " · ${h.status}" else "")) },
+    c.loop?.let { l ->
+      Chip(R.drawable.ic_repeat, "Loop" + (l.intervalSeconds?.let { " every ${interval(it)}" } ?: "") + (if (l.status != "active") " · ${l.status}" else "")) { onControl("loop") }
+    },
+    c.heartbeat?.let { h ->
+      Chip(R.drawable.ic_monitor_heart, "Heartbeat" + (h.intervalSeconds?.let { " every ${interval(it)}" } ?: "") + (if (h.status != "active") " · ${h.status}" else "")) {
+        onControl("heartbeat")
+      }
+    },
   )
+}
+
+/**
+ * A goal, loop or heartbeat: what it is, how far along, and its controls (session.control). The
+ * goal's gates and wait aren't here: gates run shell commands with no approval.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ControlSheet(control: SessionControl, which: String, onAction: (String) -> Unit, onDismiss: () -> Unit) {
+  ModalBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.testTag("control-sheet")) {
+    Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+      @Composable
+      fun Header(icon: Int, kind: String, status: String) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+          Icon(painterResource(icon), null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
+          Text(kind, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+          Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.secondaryContainer) {
+            Text(status.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+          }
+        }
+      }
+
+      @Composable
+      fun Actions(vararg actions: Pair<String, String>, destructive: Pair<String, String>?) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          actions.forEach { (label, action) ->
+            androidx.compose.material3.FilledTonalButton(onClick = { onAction(action) }, modifier = Modifier.testTag("control-$action")) { Text(label) }
+          }
+          destructive?.let { (label, action) ->
+            androidx.compose.material3.OutlinedButton(
+              onClick = {
+                onAction(action)
+                onDismiss()
+              },
+              colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+              modifier = Modifier.testTag("control-$action"),
+            ) { Text(label) }
+          }
+        }
+      }
+      val dim = MaterialTheme.colorScheme.onSurfaceVariant
+      when (which) {
+        "goal" -> control.goal?.let { g ->
+          Header(R.drawable.ic_flag, "Goal", g.status)
+          Text(g.title, style = MaterialTheme.typography.bodyLarge)
+          if (g.turnsUsed != null && g.maxTurns != null && g.maxTurns > 0) {
+            androidx.compose.material3.LinearWavyProgressIndicator(
+              progress = { (g.turnsUsed.toFloat() / g.maxTurns).coerceIn(0f, 1f) },
+              modifier = Modifier.fillMaxWidth(),
+            )
+            Text("Turn ${g.turnsUsed} of ${g.maxTurns}", style = MaterialTheme.typography.labelMedium, color = dim)
+          }
+          g.lastVerdict?.let { Text("Last check: $it", style = MaterialTheme.typography.labelMedium, color = dim) }
+          if (g.subgoals.isNotEmpty()) {
+            Text("Subgoals", style = MaterialTheme.typography.titleSmall)
+            g.subgoals.forEachIndexed { i, s -> Text("${i + 1}. $s", style = MaterialTheme.typography.bodyMedium) }
+          }
+          when (g.status) {
+            "active" -> Actions("Pause" to "goal.pause", destructive = "Clear goal" to "goal.clear")
+            "paused" -> Actions("Resume" to "goal.resume", destructive = "Clear goal" to "goal.clear")
+            else -> Actions(destructive = "Clear goal" to "goal.clear")
+          }
+        }
+        "loop" -> control.loop?.let { l ->
+          Header(R.drawable.ic_repeat, "Loop", l.status)
+          Text(l.prompt, style = MaterialTheme.typography.bodyLarge)
+          val facts = listOfNotNull(
+            l.intervalSeconds?.let { "Every ${interval(it)}" },
+            l.ticksFired?.let { if (it == 1) "Ran once" else "Ran $it times" },
+            l.nextDueAtMillis?.takeIf { l.status == "active" }?.let { "Next ${android.text.format.DateUtils.getRelativeTimeSpanString(it)}" },
+          )
+          if (facts.isNotEmpty()) Text(facts.joinToString("  ·  "), style = MaterialTheme.typography.labelMedium, color = dim)
+          when (l.status) {
+            "active" -> Actions("Pause" to "loop.pause", destructive = "Stop loop" to "loop.stop")
+            "paused" -> Actions("Resume" to "loop.resume", destructive = "Stop loop" to "loop.stop")
+            else -> Actions(destructive = "Stop loop" to "loop.stop")
+          }
+        }
+        "heartbeat" -> control.heartbeat?.let { h ->
+          Header(R.drawable.ic_monitor_heart, "Heartbeat", h.status)
+          Text(h.prompt, style = MaterialTheme.typography.bodyLarge)
+          h.intervalSeconds?.let { Text("Every ${interval(it)}", style = MaterialTheme.typography.labelMedium, color = dim) }
+          when (h.status) {
+            "active" -> Actions("Pause" to "heartbeat.pause", destructive = "Clear" to "heartbeat.clear")
+            "paused" -> Actions("Resume" to "heartbeat.resume", destructive = "Clear" to "heartbeat.clear")
+            else -> Actions(destructive = "Clear" to "heartbeat.clear")
+          }
+        }
+      }
+    }
+  }
 }
 
 private fun interval(seconds: Long) = when {

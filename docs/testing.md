@@ -79,6 +79,7 @@ refuses messages that begin with `/`, because a messaging session would run them
 | `/remember <text>` | Stages a memory write under `<dir>/pending/memory`, as Hermes does with `memory.write_approval` on; the thread list then shows it under "Needs you" |
 | `/artifacts` | Replies with a Mermaid diagram, a Vega-Lite chart, an SVG and an HTML page; the HTML tries a fetch and says whether it got out (it must say offline) |
 | `/show` | Calls the plugin's `show_artifact` tool with a Markdown document; a second `/show` in the thread is version 2 |
+| `/control` | Starts a goal and a loop; `session.control` pauses, resumes, stops and clears them |
 | `/checkpoint` | Records a checkpoint as if the agent were about to patch a file; `rollback.list`/`diff` show it, and a whole-tree restore (REST, approval key) undoes that turn |
 | `/serve` | Starts a background process that prints a line a second for two minutes; `process.list` lists it and `process.kill` stops it |
 | `/delegate` | Runs one subagent of four tool steps before the reply; add `/slow` for five seconds a step, time to open it, steer it or stop it |
