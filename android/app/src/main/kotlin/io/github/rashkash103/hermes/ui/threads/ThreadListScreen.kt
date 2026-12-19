@@ -123,8 +123,12 @@ fun ThreadListRoute(
       onMove = viewModel::moveThread,
       onDismissNotice = viewModel::dismissNotice,
     ),
+    pinActions = PinActions(onRefresh = viewModel::refreshPin, onUnpin = viewModel::unpin),
   )
 }
+
+/** What the pinned row can do: fetch a pin's newest version, and unpin it. */
+data class PinActions(val onRefresh: (String) -> Unit = {}, val onUnpin: (String) -> Unit = {})
 
 @Composable
 fun ThreadListScreen(
@@ -143,6 +147,7 @@ fun ThreadListScreen(
   onDismissSetup: () -> Unit = {},
   onDismissChallenge: () -> Unit = {},
   folderActions: FolderActions = FolderActions(),
+  pinActions: PinActions = PinActions(),
 ) {
   // Folder dialogs: the thread being filed, the folder being made (and for which thread) or edited.
   var moving by remember { mutableStateOf<ThreadSummary?>(null) }
@@ -242,6 +247,20 @@ fun ThreadListScreen(
                 Modifier.padding(bottom = 16.dp).animateItem(),
                 memory = state.memoryPending,
                 onOpenMemory = onOpenMemory,
+              )
+            }
+          }
+          if (state.pins.isNotEmpty() && folder == null && !state.searching) {
+            item(key = "pins") {
+              PinnedSection(
+                state.pins,
+                onRefresh = pinActions.onRefresh,
+                onUnpin = pinActions.onUnpin,
+                onOpenThread = { id ->
+                  val known = (listOfNotNull(state.main) + state.threads).firstOrNull { it.id == id }
+                  onOpen(known ?: ThreadSummary(id, null, "", "", null, false, null), id == state.main?.id)
+                },
+                modifier = Modifier.padding(bottom = 16.dp).animateItem(),
               )
             }
           }

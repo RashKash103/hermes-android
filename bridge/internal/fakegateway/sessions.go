@@ -357,10 +357,11 @@ func (s *Server) transcript(id string, limit int, order string) (any, *rpcError)
 	} else if len(msgs) > limit {
 		msgs = msgs[:limit]
 	}
-	rows := []map[string]any{}
-	for _, m := range msgs {
-		// Hermes projects a row's display text as text (tui_gateway/contracts/common.py:171-178).
-		rows = append(rows, map[string]any{"role": m.Role, "text": m.Content, "content": m.Content, "row_id": m.RowID, "timestamp": m.Timestamp, "row_kind": "message"})
+	// The rows are session.resume's display rows (tui_gateway/contracts/canonical_stored_reads.py):
+	// text, reasoning, and tool rows with their arguments.
+	rows := displayMessages(msgs)
+	for _, r := range rows {
+		r["row_kind"] = "message"
 	}
 	return map[string]any{"session_id": id, "rows": rows, "next_cursor": nil, "reset": false}, nil
 }

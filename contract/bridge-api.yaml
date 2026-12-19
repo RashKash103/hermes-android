@@ -495,7 +495,8 @@ paths:
     get:
       summary: What the app keeps for the user across their phones
       description: >-
-        One JSON object the app defines (today `settings`); never message text. Keyed by the
+        One JSON object the app defines (today `settings`, and `pins`: each pinned artifact's
+        thread id, a hash of its id, its kind and when it was pinned); never message text. Keyed by the
         sign-in the phone paired as, so every phone of that user shares it.
       responses:
         "200":

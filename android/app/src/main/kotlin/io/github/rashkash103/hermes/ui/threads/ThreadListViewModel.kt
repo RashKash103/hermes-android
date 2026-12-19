@@ -50,6 +50,8 @@ data class ThreadListUiState(
   val inbox: InboxState = InboxState(),
   /** Memory writes Hermes staged for the user to review. */
   val memoryPending: Int = 0,
+  /** Artifacts the user pinned, newest pin first. */
+  val pins: List<io.github.rashkash103.hermes.data.PinnedArtifact> = emptyList(),
 ) {
   val searching: Boolean get() = query.isNotBlank()
   val folder: Folder? get() = folders.firstOrNull { it.id == folderId }
@@ -73,6 +75,7 @@ class ThreadListViewModel @Inject constructor(
   private val folders: FolderRepository? = null,
   private val inbox: Inbox? = null,
   private val memory: io.github.rashkash103.hermes.data.MemoryReview? = null,
+  private val pinRepository: io.github.rashkash103.hermes.data.PinRepository? = null,
 ) : ViewModel() {
   private val _state = MutableStateFlow(ThreadListUiState())
   val state: StateFlow<ThreadListUiState> = _state.asStateFlow()
@@ -84,6 +87,10 @@ class ThreadListViewModel @Inject constructor(
     global?.let { g -> viewModelScope.launch { g.state.collect { s -> _state.update { it.copy(global = s) } } } }
     inbox?.let { i -> viewModelScope.launch { i.state.collect { s -> _state.update { it.copy(inbox = s) } } } }
     memory?.let { m -> viewModelScope.launch { m.state.collect { s -> _state.update { it.copy(memoryPending = s.writes.size) } } } }
+    pinRepository?.let { p ->
+      viewModelScope.launch { p.pins.collect { list -> _state.update { it.copy(pins = list) } } }
+      viewModelScope.launch { gateway.connectedCount.collect { p.load() } }
+    }
     // Each new socket: the list may have changed while the app was away.
     viewModelScope.launch { gateway.connectedCount.collect { if (it > 0) load(showRefresh = false) } }
     // Hermes broadcasts sessions.changed and projects.changed when state.db or projects.db moves,
@@ -99,6 +106,7 @@ class ThreadListViewModel @Inject constructor(
   /** Reloads the first page; [showRefresh] shows the pull-to-refresh indicator. */
   fun refresh() {
     load(showRefresh = true)
+    pinRepository?.let { viewModelScope.launch { it.load() } }
     inbox?.let { viewModelScope.launch { it.refresh() } }
     memory?.let { viewModelScope.launch { it.refresh() } }
   }
@@ -136,6 +144,15 @@ class ThreadListViewModel @Inject constructor(
   fun dismissError() = _state.update { it.copy(error = null) }
 
   fun dismissNotice() = _state.update { it.copy(notice = null) }
+
+  /** Fetches a pin's newest version, for its viewer. */
+  fun refreshPin(key: String) {
+    pinRepository?.let { p -> viewModelScope.launch { p.refresh(key) } }
+  }
+
+  fun unpin(key: String) {
+    pinRepository?.let { p -> viewModelScope.launch { p.unpin(key)?.let { why -> _state.update { it.copy(notice = why) } } } }
+  }
 
   /** Shows folder [id]'s threads, or every thread with null. */
   fun selectFolder(id: String?) {

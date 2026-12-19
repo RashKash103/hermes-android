@@ -71,6 +71,18 @@ private fun ArtifactKind.icon(): Int = when (this) {
   ArtifactKind.Dashboard -> R.drawable.ic_dashboard
 }
 
+/**
+ * Pinning from the viewer: which artifacts are pinned (by [io.github.rashkash103.hermes.data.PinRepository.refOf]
+ * of their pin id) and how to pin or unpin one. Not provided where pinning makes no sense (previews).
+ */
+data class ArtifactPins(val pinned: Set<String>, val toggle: (Artifact) -> Unit) {
+  fun isPinned(a: Artifact) = io.github.rashkash103.hermes.data.PinRepository.refOf(a.pinId) in pinned
+}
+
+val LocalArtifactPins = androidx.compose.runtime.compositionLocalOf<ArtifactPins?> { null }
+
+internal fun ArtifactKind.iconRes(): Int = icon()
+
 /** A block of a reply the app can show rendered: its kind and title, Open, and its code on demand. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -134,7 +146,8 @@ private fun CodeBlock(source: String, modifier: Modifier = Modifier) {
 /** The artifact full screen, rendered; or its code. Share sends the code as text. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ArtifactViewer(artifact: Artifact, onDismiss: () -> Unit) {
+fun ArtifactViewer(artifact: Artifact, onDismiss: () -> Unit, onOpenThread: (() -> Unit)? = null) {
+  val pins = LocalArtifactPins.current
   var showCode by rememberSaveable { mutableStateOf(false) }
   val context = LocalContext.current
   Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -157,6 +170,15 @@ fun ArtifactViewer(artifact: Artifact, onDismiss: () -> Unit) {
             IconButton(onClick = onDismiss) { Icon(painterResource(R.drawable.ic_close), "Close") }
           },
           actions = {
+            onOpenThread?.let {
+              IconButton(onClick = it, modifier = Modifier.testTag("viewer-thread")) { Icon(painterResource(R.drawable.ic_forum), "Open its thread") }
+            }
+            pins?.let { p ->
+              val pinned = p.isPinned(artifact)
+              IconButton(onClick = { p.toggle(artifact) }, modifier = Modifier.testTag("viewer-pin")) {
+                Icon(painterResource(if (pinned) R.drawable.ic_keep_off else R.drawable.ic_keep), if (pinned) "Unpin" else "Pin to Threads")
+              }
+            }
             IconButton(onClick = { showCode = !showCode }, modifier = Modifier.testTag("viewer-code")) {
               Icon(painterResource(R.drawable.ic_code), if (showCode) "Show rendered" else "Show code")
             }

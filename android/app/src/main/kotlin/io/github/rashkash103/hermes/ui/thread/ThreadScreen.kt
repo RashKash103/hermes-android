@@ -134,59 +134,64 @@ fun ThreadRoute(
     onPauseOrDispose { viewModel.setOnScreen(false) }
   }
   val state by viewModel.state.collectAsStateWithLifecycle()
+  val pinned by viewModel.pinned.collectAsStateWithLifecycle()
   LaunchedEffect(state.branchedTo) {
     state.branchedTo?.let {
       viewModel.branchOpened()
       onOpenThread(it)
     }
   }
-  ThreadScreen(
-    state = state,
-    onSend = viewModel::send,
-    onStop = viewModel::stop,
-    onAnswer = viewModel::answer,
-    onNewThread = viewModel::newThread,
-    onDismissError = viewModel::dismissError,
-    onUnpair = onUnpair,
-    onBack = onBack,
-    initialText = initialText,
-    dictate = dictate,
-    models = ModelActions(
-      onPick = viewModel::pickModel,
-      onEffort = viewModel::setEffort,
-      onConfirm = viewModel::confirmModel,
-      onCancelConfirm = viewModel::cancelModelConfirm,
-      onDismissNotice = viewModel::dismissNotice,
-    ),
-    events = ThreadEventActions(
-      onConnection = viewModel::respondConnection,
-      onSwitchModel = viewModel::switchTo,
-      onDismissNotification = viewModel::dismissNotification,
-      onRevealed = viewModel::revealed,
-      onApprove = viewModel::approve,
-      onValue = viewModel::answerValue,
-      onPrefillUsed = viewModel::prefillUsed,
-      onOpenSubagent = onOpenSubagent,
-      onStopSubagent = viewModel::stopSubagent,
-      onRefreshProcesses = viewModel::refreshProcesses,
-      onEdit = viewModel::startEdit,
-      onRegenerate = viewModel::regenerate,
-      onBranch = viewModel::branch,
-      onCancelEdit = viewModel::cancelEdit,
-      onOpenCheckpoints = viewModel::openCheckpoints,
-      onControl = viewModel::control,
-      onCloseCheckpoints = viewModel::closeCheckpoints,
-      onCheckpointDiff = viewModel::checkpointDiff,
-      onRestoreCheckpoint = viewModel::restore,
-      onKillProcess = viewModel::killProcess,
-      onReviewMemory = onReviewMemory,
-      onQueued = viewModel::queued,
-      onVoiceNote = viewModel::voiceNote,
-      onAttach = viewModel::attach,
-      onRemoveAttachment = viewModel::removeAttachment,
-    ),
-    folders = ThreadFolderActions(viewModel::loadFolders, viewModel::moveToFolder, viewModel::createFolderAndMove, viewModel::undoFiling, viewModel::filedShown),
-  )
+  androidx.compose.runtime.CompositionLocalProvider(
+    io.github.rashkash103.hermes.ui.artifacts.LocalArtifactPins provides io.github.rashkash103.hermes.ui.artifacts.ArtifactPins(pinned, viewModel::togglePin),
+  ) {
+    ThreadScreen(
+      state = state,
+      onSend = viewModel::send,
+      onStop = viewModel::stop,
+      onAnswer = viewModel::answer,
+      onNewThread = viewModel::newThread,
+      onDismissError = viewModel::dismissError,
+      onUnpair = onUnpair,
+      onBack = onBack,
+      initialText = initialText,
+      dictate = dictate,
+      models = ModelActions(
+        onPick = viewModel::pickModel,
+        onEffort = viewModel::setEffort,
+        onConfirm = viewModel::confirmModel,
+        onCancelConfirm = viewModel::cancelModelConfirm,
+        onDismissNotice = viewModel::dismissNotice,
+      ),
+      events = ThreadEventActions(
+        onConnection = viewModel::respondConnection,
+        onSwitchModel = viewModel::switchTo,
+        onDismissNotification = viewModel::dismissNotification,
+        onRevealed = viewModel::revealed,
+        onApprove = viewModel::approve,
+        onValue = viewModel::answerValue,
+        onPrefillUsed = viewModel::prefillUsed,
+        onOpenSubagent = onOpenSubagent,
+        onStopSubagent = viewModel::stopSubagent,
+        onRefreshProcesses = viewModel::refreshProcesses,
+        onEdit = viewModel::startEdit,
+        onRegenerate = viewModel::regenerate,
+        onBranch = viewModel::branch,
+        onCancelEdit = viewModel::cancelEdit,
+        onOpenCheckpoints = viewModel::openCheckpoints,
+        onControl = viewModel::control,
+        onCloseCheckpoints = viewModel::closeCheckpoints,
+        onCheckpointDiff = viewModel::checkpointDiff,
+        onRestoreCheckpoint = viewModel::restore,
+        onKillProcess = viewModel::killProcess,
+        onReviewMemory = onReviewMemory,
+        onQueued = viewModel::queued,
+        onVoiceNote = viewModel::voiceNote,
+        onAttach = viewModel::attach,
+        onRemoveAttachment = viewModel::removeAttachment,
+      ),
+      folders = ThreadFolderActions(viewModel::loadFolders, viewModel::moveToFolder, viewModel::createFolderAndMove, viewModel::undoFiling, viewModel::filedShown),
+    )
+  }
 }
 
 /** Filing this thread in a folder. */

@@ -668,3 +668,25 @@ fun DashboardArtifact() = HermesTheme(dynamicColor = false) {
     io.github.rashkash103.hermes.ui.artifacts.DashboardView(io.github.rashkash103.hermes.ui.artifacts.Dashboard.parse(sampleDashboard)!!)
   }
 }
+
+/** The pinned row above the threads: a dashboard with its headline numbers, and a document. */
+@PreviewTest
+@Preview(widthDp = 411, heightDp = 260)
+@Preview(widthDp = 411, heightDp = 260, uiMode = UI_MODE_NIGHT_YES)
+@Composable
+fun PinnedArtifacts() = HermesTheme(dynamicColor = false) {
+  androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
+    val dashboard = io.github.rashkash103.hermes.ui.artifacts.Artifact(io.github.rashkash103.hermes.ui.artifacts.ArtifactKind.Dashboard, sampleDashboard, "Pipeline pulse", 3, "pipeline-pulse")
+    val doc = io.github.rashkash103.hermes.ui.artifacts.Artifact(io.github.rashkash103.hermes.ui.artifacts.ArtifactKind.Markdown, "# Garden plan", null, 1, "garden-plan")
+    io.github.rashkash103.hermes.ui.threads.PinnedSection(
+      listOf(
+        io.github.rashkash103.hermes.data.PinnedArtifact(io.github.rashkash103.hermes.data.Pin("t1", "a", "Dashboard", 2), dashboard),
+        io.github.rashkash103.hermes.data.PinnedArtifact(io.github.rashkash103.hermes.data.Pin("t2", "b", "Markdown", 1), doc),
+      ),
+      onRefresh = {},
+      onUnpin = {},
+      onOpenThread = {},
+      modifier = Modifier.padding(16.dp),
+    )
+  }
+}

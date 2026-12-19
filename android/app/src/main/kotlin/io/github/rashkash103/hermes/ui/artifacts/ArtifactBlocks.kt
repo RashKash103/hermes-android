@@ -43,7 +43,14 @@ data class Artifact(
   private val givenTitle: String? = null,
   /** Which revision of a show_artifact artifact this is; 1 for the first and for fenced blocks. */
   val version: Int = 1,
+  /** The show_artifact id, shared by its versions; null for a fenced block. */
+  val id: String? = null,
 ) {
+  /** What a pin follows: the tool's id, so a pin shows the newest version; else the block itself. */
+  val pinId: String
+    get() = id?.let { "tool:$it" } ?: ("block:" + java.security.MessageDigest.getInstance("SHA-256")
+      .digest((kind.name + "\n" + source).toByteArray()).take(12).joinToString("") { "%02x".format(it) })
+
   val title: String = givenTitle?.trim()?.takeIf { it.isNotEmpty() } ?: titleOf(kind, source) ?: kind.label
 
   /** The kind, unless the title already says it, and for a diagram which sort. */
@@ -139,7 +146,7 @@ object ToolArtifacts {
     val kind = ArtifactKind.ofTool(args.string("kind")) ?: return null
     val content = args.string("content")?.takeIf { it.isNotBlank() } ?: return null
     if (tool.output?.contains("\"error\"") == true) return null
-    return Artifact(kind, content, args.string("title"), version)
+    return Artifact(kind, content, args.string("title"), version, id(args))
   }
 
   /** The id the plugin gives it: the one passed, cleaned, else a slug of the title. */

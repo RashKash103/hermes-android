@@ -244,6 +244,23 @@ object AppModule {
 
   @Provides
   @Singleton
+  fun pins(settings: SettingsStore, bridge: BridgeApi, gateway: Gateway, @ApplicationContext context: Context) =
+    io.github.rashkash103.hermes.data.PinRepository(
+      remote = {
+        settings.currentCredentials()?.let { creds ->
+          object : StateRemote {
+            override suspend fun get() = bridge.state(creds)
+
+            override suspend fun put(revision: Long, state: JsonObject) = bridge.putState(creds, revision, state)
+          }
+        }
+      },
+      gateway = gateway,
+      cache = io.github.rashkash103.hermes.data.FilePinCache(java.io.File(context.filesDir, "pins")),
+    )
+
+  @Provides
+  @Singleton
   fun settingsSync(settings: SettingsStore, bridge: BridgeApi, @AppScope scope: CoroutineScope) =
     SettingsSync(settings, scope) {
       settings.currentCredentials()?.let { creds ->

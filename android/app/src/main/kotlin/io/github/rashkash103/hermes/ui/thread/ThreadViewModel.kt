@@ -1,5 +1,7 @@
 package io.github.rashkash103.hermes.ui.thread
 
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.filter
 import io.github.rashkash103.hermes.data.RestoreOutcome
 import io.github.rashkash103.hermes.data.Checkpoint
 import io.github.rashkash103.hermes.data.CheckpointsState
@@ -100,6 +102,7 @@ data class ThreadUiState(
   val canPickModel: Boolean get() = models.options?.hasChoice == true && transcript?.model != null
 }
 
+@OptIn(kotlinx.coroutines.FlowPreview::class)
 @HiltViewModel
 class ThreadViewModel @Inject constructor(
   private val repository: ThreadRepository,
@@ -112,7 +115,26 @@ class ThreadViewModel @Inject constructor(
   private val files: FileReader? = null,
   private val outbox: Outbox? = null,
   private val restorer: CheckpointRestorer? = null,
+  private val pins: io.github.rashkash103.hermes.data.PinRepository? = null,
 ) : ViewModel() {
+  /** The pin refs of this thread's pinned artifacts, for the viewer's pin button. */
+  val pinned: StateFlow<Set<String>> = (pins?.pins ?: MutableStateFlow(emptyList()))
+    .combine(repository.transcript.map { it?.sessionId }.distinctUntilChanged()) { list, id ->
+      list.filter { it.pin.thread == id }.map { it.pin.ref }.toSet()
+    }
+    .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), emptySet())
+
+  /** Pins or unpins an artifact of this thread. */
+  fun togglePin(artifact: io.github.rashkash103.hermes.ui.artifacts.Artifact) {
+    val p = pins ?: return
+    val thread = repository.transcript.value?.sessionId ?: return
+    viewModelScope.launch {
+      val key = thread + "/" + io.github.rashkash103.hermes.data.PinRepository.refOf(artifact.pinId)
+      val failure = if (p.isPinned(thread, artifact)) p.unpin(key) else p.pin(thread, artifact)
+      failure?.let { notice.value = it }
+    }
+  }
+
   private val onScreen = MutableStateFlow(false)
   private var reported: String? = null
   private var live: String? = null
@@ -158,6 +180,13 @@ class ThreadViewModel @Inject constructor(
   private var started = false
 
   init {
+    // Pinned artifacts follow their newest version as the thread changes.
+    pins?.let { p ->
+      viewModelScope.launch {
+        p.load()
+        repository.transcript.filterNotNull().filter { !it.running }.debounce(1_000).collect { t -> p.remember(t.sessionId, t.items) }
+      }
+    }
     // The bridge is back: send the outbox now rather than after the worker's backoff.
     outbox?.let { box -> viewModelScope.launch { repository.connection.collect { if (it == ConnectionState.Connected) box.kick() } } }
     // Reload the catalog when a thread opens, after a reconnect, and when Hermes says it changed.
