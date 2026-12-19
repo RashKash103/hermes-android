@@ -67,8 +67,11 @@ var allowed = map[string]check{
 	// Checkpoints, read-only (methods_tools.py "rollback.list", "rollback.diff"). rollback.restore
 	// rewrites files and can rewind history, so it goes only through the signed REST endpoint with
 	// the approval key (api/threads.go threadRestore).
-	"rollback.list": nil,
-	"rollback.diff": nil,
+	// Goal, loop and heartbeat state, and a closed set of actions on it (control.go).
+	"session.control.read": nil,
+	"session.control":      controlRule,
+	"rollback.list":        nil,
+	"rollback.diff":        nil,
 	// Files for the next turn, sent as bytes (attachments.go).
 	"image.attach_bytes": attachRule("image.attach_bytes"),
 	"media.attach_bytes": attachRule("media.attach_bytes"),

@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"encoding/json"
+	"regexp"
 	"strings"
 )
 
@@ -50,8 +51,8 @@ var commandRules = map[string]func(arg string) bool{
 	"fast":        anyArg,
 	"personality": anyArg,
 	"busy":        anyArg,
-	"goal":        anyArg,
-	"loop":        anyArg,
+	"goal":        goalArg,
+	"loop":        loopArg,
 	"review":      anyArg,
 	"refine":      anyArg,
 	// Prompt rewriters: Hermes answers with text the app submits as an ordinary message.
@@ -66,6 +67,76 @@ var commandRules = map[string]func(arg string) bool{
 var commandAliases = map[string]string{"ctx": "context", "v": "version", "suggest": "suggestions", "bp": "blueprint"}
 
 func anyArg(string) bool { return true }
+
+// goalArg refuses "/goal gate add": a gate is a shell command the goal loop runs with no approval
+// (hermes_cli/goals/manager.py run_gate, subprocess shell=True), and the TUI gateway authorizes
+// adding one for any local session (methods_tools.py _cmd_goal, authorize_gate=lambda: None).
+// Listing, removing and clearing gates only take checks away from Hermes' own goal loop.
+func goalArg(arg string) bool {
+	f := strings.Fields(strings.ToLower(arg))
+	return !(len(f) >= 2 && f[0] == "gate" && f[1] == "add")
+}
+
+var (
+	loopFlagRE  = regexp.MustCompile(`(?:^|\s)--(?:forever|later)(?:\s|$)`)
+	loopTimesRE = regexp.MustCompile(`\s--times\s+(\S+)`)
+	loopUntilRE = regexp.MustCompile(`(?s)\s--until\s+(.+)$`)
+	// hermes_cli/loops.py parse_interval_token: 30s, 5m, 2h, 1h30m, and /heartbeat's spellings
+	// (1.5h, 90sec, 10min, 2hours, 1d). Over-matching only makes the check stricter.
+	loopIntervalRE = regexp.MustCompile(`^(?i)(\d+h)?(\d+m)?(\d+s)?$|^(?i)\d+(\.\d+)?\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)$`)
+)
+
+// LoopPrompt is the prompt "/loop <arg>" would run on every tick, parsed as
+// hermes_cli/loops.py parse_loop_args does (v1.0.7), or "" for none.
+func LoopPrompt(arg string) string {
+	raw := strings.TrimSpace(arg)
+	for loopFlagRE.MatchString(raw) {
+		raw = strings.TrimSpace(loopFlagRE.ReplaceAllString(raw, " "))
+	}
+	if m := loopTimesRE.FindStringIndex(raw); m != nil {
+		raw = strings.TrimSpace(raw[:m[0]] + raw[m[1]:])
+	}
+	if m := loopUntilRE.FindStringIndex(raw); m != nil {
+		raw = strings.TrimSpace(raw[:m[0]])
+	}
+	tokens := strings.SplitN(raw, " ", 2)
+	if len(tokens) == 2 && strings.EqualFold(tokens[0], "every") {
+		raw = strings.TrimSpace(tokens[1])
+		tokens = strings.SplitN(raw, " ", 2)
+	}
+	if len(tokens) > 0 && tokens[0] != "" && loopIntervalRE.MatchString(tokens[0]) {
+		raw = ""
+		if len(tokens) == 2 {
+			raw = strings.TrimSpace(tokens[1])
+		}
+	}
+	return raw
+}
+
+// loopArg refuses a loop whose prompt is a slash command or an approval word. Hermes runs a
+// slash prompt through command.dispatch on every tick (tui_gateway/session_notifications.py
+// _notif_slash_loop_tick), out of this proxy's sight: "/loop 1m /yolo" would turn approvals off.
+// The bare-word check assumes an approval may be open when the tick fires.
+func loopArg(arg string) bool {
+	// The parsed prompt, and the text with one or two leading words dropped, in case Hermes reads
+	// a word as an interval (or "every") that this parse doesn't.
+	candidates := []string{LoopPrompt(arg), strings.TrimSpace(arg)}
+	rest := strings.TrimSpace(loopFlagRE.ReplaceAllString(" "+arg+" ", " "))
+	for i := 0; i < 2; i++ {
+		parts := strings.SplitN(rest, " ", 2)
+		if len(parts) < 2 {
+			break
+		}
+		rest = strings.TrimSpace(parts[1])
+		candidates = append(candidates, rest)
+	}
+	for _, p := range candidates {
+		if code, _ := MessageRefusal(p, true); code != "" {
+			return false
+		}
+	}
+	return true
+}
 
 func bare(arg string) bool { return strings.TrimSpace(arg) == "" }
 
