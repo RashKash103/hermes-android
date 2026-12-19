@@ -460,6 +460,19 @@ fun ModelSheet() = HermesTheme(dynamicColor = false) {
 @PreviewTest
 @PhonePreviews
 @Composable
+fun ModelSheetStarred() = HermesTheme(dynamicColor = false) {
+  Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+    val star = SampleThreads.models.providers.last().models.first()
+    ModelSheetContent(
+      SampleThreads.models, ModelRoute("claude-sonnet-5-5", "anthropic", "high"), onPick = {}, onEffort = {},
+      starred = setOf(io.github.rashkash103.hermes.data.StarredModels.key(star)),
+    )
+  }
+}
+
+@PreviewTest
+@PhonePreviews
+@Composable
 fun ModelConfirm() = HermesTheme(dynamicColor = false) {
   ModelConfirmDialog(
     ModelSwitch.NeedsConfirmation(

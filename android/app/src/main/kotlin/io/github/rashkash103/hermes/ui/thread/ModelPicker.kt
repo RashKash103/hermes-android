@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.rashkash103.hermes.R
 import io.github.rashkash103.hermes.data.ModelChoice
+import io.github.rashkash103.hermes.data.StarredModels
 import io.github.rashkash103.hermes.data.ModelOptions
 import io.github.rashkash103.hermes.data.ModelRoute
 import io.github.rashkash103.hermes.data.ModelSwitch
@@ -100,9 +101,11 @@ fun ModelSheet(
   onPick: (ModelChoice) -> Unit,
   onEffort: (String?) -> Unit,
   onDismiss: () -> Unit,
+  starred: Set<String> = emptySet(),
+  onStar: (ModelChoice) -> Unit = {},
 ) {
   ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-    ModelSheetContent(options, current, onPick, onEffort)
+    ModelSheetContent(options, current, onPick, onEffort, starred, onStar)
   }
 }
 
@@ -112,8 +115,13 @@ internal fun ModelSheetContent(
   current: ModelRoute,
   onPick: (ModelChoice) -> Unit,
   onEffort: (String?) -> Unit,
+  starred: Set<String> = emptySet(),
+  onStar: (ModelChoice) -> Unit = {},
 ) {
   val selected = options.find(current.model, current.provider)
+  fun isCurrent(model: ModelChoice) = model.id == current.model && (current.provider.isEmpty() || model.provider == current.provider)
+  // Starred models first, in the providers' order, as well as in their own group below.
+  val favourites = options.providers.flatMap { it.models }.filter { StarredModels.key(it) in starred }
   LazyColumn(
     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
     modifier = Modifier.navigationBarsPadding().testTag("model-sheet"),
@@ -134,6 +142,22 @@ internal fun ModelSheetContent(
     if (selected != null && selected.efforts.isNotEmpty()) {
       item { EffortRow(selected.efforts, current.reasoningEffort, onEffort) }
     }
+    if (favourites.isNotEmpty()) {
+      item(key = "starred") {
+        Text(
+          "Starred",
+          style = MaterialTheme.typography.labelLarge,
+          color = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.padding(start = 8.dp, top = 16.dp, bottom = 8.dp),
+        )
+      }
+      itemsIndexed(favourites, key = { _, m -> "s-${m.provider}-${m.id}" }) { index, model ->
+        val via = options.providers.firstOrNull { it.slug == model.provider }?.name
+        ModelRow(model, isCurrent(model), index, favourites.size, starred = true, onStar = { onStar(model) }, tag = "starred-", via = via) {
+          if (!isCurrent(model)) onPick(model)
+        }
+      }
+    }
     options.providers.forEach { provider ->
       item(key = "p-${provider.slug}") {
         Text(
@@ -152,8 +176,10 @@ internal fun ModelSheetContent(
         }
       }
       itemsIndexed(provider.models, key = { _, m -> "m-${provider.slug}-${m.id}" }) { index, model ->
-        val isCurrent = model.id == current.model && (current.provider.isEmpty() || model.provider == current.provider)
-        ModelRow(model, isCurrent, index, provider.models.size) { if (!isCurrent) onPick(model) }
+        val now = isCurrent(model)
+        ModelRow(model, now, index, provider.models.size, starred = StarredModels.key(model) in starred, onStar = { onStar(model) }) {
+          if (!now) onPick(model)
+        }
       }
     }
   }
@@ -161,7 +187,17 @@ internal fun ModelSheetContent(
 
 /** A segmented list row: the group's first and last rows get the large corners. */
 @Composable
-private fun ModelRow(model: ModelChoice, selected: Boolean, index: Int, count: Int, onClick: () -> Unit) {
+private fun ModelRow(
+  model: ModelChoice,
+  selected: Boolean,
+  index: Int,
+  count: Int,
+  starred: Boolean = false,
+  onStar: () -> Unit = {},
+  tag: String = "",
+  via: String? = null,
+  onClick: () -> Unit,
+) {
   val large = MaterialTheme.shapes.large
   val small = MaterialTheme.shapes.extraSmall
   val shape = when {
@@ -177,7 +213,7 @@ private fun ModelRow(model: ModelChoice, selected: Boolean, index: Int, count: I
       .fillMaxWidth()
       .padding(vertical = 1.dp)
       .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-      .testTag("model-${model.id}"),
+      .testTag("${tag}model-${model.id}"),
   ) {
     ListItem(
       headlineContent = {
@@ -189,13 +225,25 @@ private fun ModelRow(model: ModelChoice, selected: Boolean, index: Int, count: I
         )
       },
       supportingContent = listOfNotNull(
+        via,
         model.price,
         "Thinks".takeIf { model.reasoning },
       ).takeIf { it.isNotEmpty() }?.let { parts -> { Text(parts.joinToString(" · ")) } },
-      trailingContent = if (selected) {
-        { Icon(painterResource(R.drawable.ic_check), contentDescription = "Current model") }
-      } else {
-        null
+      trailingContent = {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          if (selected) Icon(painterResource(R.drawable.ic_check), contentDescription = "Current model")
+          androidx.compose.material3.IconToggleButton(
+            checked = starred,
+            onCheckedChange = { onStar() },
+            modifier = Modifier.testTag("${tag}star-${model.id}"),
+          ) {
+            Icon(
+              painterResource(if (starred) R.drawable.ic_star_filled else R.drawable.ic_star),
+              contentDescription = if (starred) "Unstar ${modelLabel(model.id)}" else "Star ${modelLabel(model.id)}",
+              tint = if (starred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
       },
       colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
     )

@@ -253,6 +253,22 @@ object AppModule {
 
   @Provides
   @Singleton
+  fun starredModels(settings: SettingsStore, bridge: BridgeApi, @ApplicationContext context: Context) =
+    io.github.rashkash103.hermes.data.StarredModels(
+      remote = {
+        settings.currentCredentials()?.let { creds ->
+          object : io.github.rashkash103.hermes.data.StateRemote {
+            override suspend fun get() = bridge.state(creds)
+
+            override suspend fun put(revision: Long, state: JsonObject) = bridge.putState(creds, revision, state)
+          }
+        }
+      },
+      cache = io.github.rashkash103.hermes.data.FilePinCache(java.io.File(context.filesDir, "starred")),
+    )
+
+  @Provides
+  @Singleton
   fun liveArtifacts(gateway: Gateway) = io.github.rashkash103.hermes.data.LiveArtifacts(gateway)
 
   @Provides

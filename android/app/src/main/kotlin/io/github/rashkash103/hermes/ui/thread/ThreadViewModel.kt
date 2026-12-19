@@ -118,7 +118,16 @@ class ThreadViewModel @Inject constructor(
   private val outbox: Outbox? = null,
   private val restorer: CheckpointRestorer? = null,
   private val pins: io.github.rashkash103.hermes.data.PinRepository? = null,
+  private val stars: io.github.rashkash103.hermes.data.StarredModels? = null,
 ) : ViewModel() {
+  /** The models starred on any of the user's phones ("provider/model"), first in the picker. */
+  val starred: StateFlow<Set<String>> = stars?.starred ?: MutableStateFlow(emptySet())
+
+  fun toggleStar(model: ModelChoice) {
+    val s = stars ?: return
+    viewModelScope.launch { s.toggle(io.github.rashkash103.hermes.data.StarredModels.key(model))?.let { notice.value = it } }
+  }
+
   /** The pin refs of this thread's pinned artifacts, for the viewer's pin button. */
   val pinned: StateFlow<Set<String>> = (pins?.pins ?: MutableStateFlow(emptyList()))
     .combine(repository.transcript.map { it?.sessionId }.distinctUntilChanged()) { list, id ->
@@ -253,6 +262,7 @@ class ThreadViewModel @Inject constructor(
     if (repository.transcript.value == null) return
     val options = repository.modelOptions() ?: return
     models.value = models.value.copy(options = options)
+    stars?.load()
   }
 
   /** Opens [sessionId], or a new thread when null. Only the first call counts, so a rotation doesn't reopen it. */

@@ -139,6 +139,7 @@ fun ThreadRoute(
   }
   val state by viewModel.state.collectAsStateWithLifecycle()
   val pinned by viewModel.pinned.collectAsStateWithLifecycle()
+  val starred by viewModel.starred.collectAsStateWithLifecycle()
   LaunchedEffect(state.branchedTo) {
     state.branchedTo?.let {
       viewModel.branchOpened()
@@ -167,7 +168,9 @@ fun ThreadRoute(
         onConfirm = viewModel::confirmModel,
         onCancelConfirm = viewModel::cancelModelConfirm,
         onDismissNotice = viewModel::dismissNotice,
+        onStar = viewModel::toggleStar,
       ),
+      starred = starred,
       events = ThreadEventActions(
         onConnection = viewModel::respondConnection,
         onSwitchModel = viewModel::switchTo,
@@ -260,6 +263,7 @@ data class ModelActions(
   val onConfirm: () -> Unit = {},
   val onCancelConfirm: () -> Unit = {},
   val onDismissNotice: () -> Unit = {},
+  val onStar: (ModelChoice) -> Unit = {},
 )
 
 @Composable
@@ -273,6 +277,7 @@ fun ThreadScreen(
   onUnpair: () -> Unit,
   onBack: (() -> Unit)? = null,
   models: ModelActions = ModelActions(),
+  starred: Set<String> = emptySet(),
   events: ThreadEventActions = ThreadEventActions(),
   folders: ThreadFolderActions = ThreadFolderActions(),
   initialSheetOpen: Boolean = false,
@@ -393,6 +398,8 @@ fun ThreadScreen(
       },
       onEffort = models.onEffort,
       onDismiss = { sheetOpen = false },
+      starred = starred,
+      onStar = models.onStar,
     )
   }
   state.models.confirm?.let { ModelConfirmDialog(it, models.onConfirm, models.onCancelConfirm) }
