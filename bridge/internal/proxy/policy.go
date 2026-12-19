@@ -37,8 +37,8 @@ var allowed = map[string]check{
 	"client.capabilities": nil,
 	"runtime.describe":    nil,
 	// Sessions.
-	"session.create":       sessionCreate,
-	"session.resume":       noCredentials,
+	"session.create":       nil, // its shape has no yolo, api_key or base_url (params.go)
+	"session.resume":       nil,
 	"session.detach":       nil,
 	"session.list":         nil,
 	"session.active_list":  nil,
@@ -114,45 +114,29 @@ var allowed = map[string]check{
 	"llm.oneshot": llmOneshot,
 }
 
-// Operations that rename, file, branch or reshape a session. edit_policy, editor_mcp, workspace and
+// session.mutate operations: only the ones the app sends (file, switch model or reasoning,
+// branch), each with its payload's shape in params.go. edit_policy, editor_mcp, workspace and
 // import change what the agent may do and stay off the app socket.
-var mutateOperations = map[string]bool{
-	"rename": true, "archive": true, "sidebar": true, "delete": true,
-	"model": true, "reasoning": true, "compress": true, "branch": true, "rewind": true, "reset": true,
-}
+var mutateOperations = map[string]bool{"sidebar": true, "model": true, "reasoning": true, "branch": true}
 
 // configKeys are the settings the app may write.
 var configKeys = map[string]bool{"show_reasoning": true}
 
-func sessionCreate(_ *connState, params json.RawMessage) *refusal {
-	var p struct {
-		Yolo json.RawMessage `json:"yolo"`
-	}
-	_ = json.Unmarshal(params, &p)
-	if v := strings.TrimSpace(string(p.Yolo)); v != "" && v != "false" && v != "null" && v != "0" {
-		return &refusal{"approval_requires_signature", "sessions can't be created with approvals off"}
-	}
-	return noCredentials(nil, params)
-}
-
-func noCredentials(_ *connState, params json.RawMessage) *refusal {
-	var p map[string]json.RawMessage
-	_ = json.Unmarshal(params, &p)
-	for _, k := range []string{"api_key", "base_url"} {
-		if _, ok := p[k]; ok {
-			return &refusal{"credentials_not_allowed", "the bridge does not carry provider credentials"}
-		}
-	}
-	return nil
-}
-
+// sessionMutate allows the operations in mutateOperations, each with the payload the app sends.
 func sessionMutate(_ *connState, params json.RawMessage) *refusal {
-	var p struct {
-		Operation string `json:"operation"`
+	p, _ := strictValue(params) // already parsed strictly: numbers stay json.Number for the shapes
+	obj, _ := p.(map[string]any)
+	payload := obj["payload"]
+	delete(obj, "payload")
+	if !mutateFields.fits(obj) {
+		return &refusal{"invalid_params", "session.mutate takes only the parameters the app sends"}
 	}
-	_ = json.Unmarshal(params, &p)
-	if !mutateOperations[p.Operation] {
-		return &refusal{"operation_not_allowed", "session.mutate " + p.Operation + " is not available from the app"}
+	op, _ := obj["operation"].(string)
+	if !mutateOperations[op] {
+		return &refusal{"operation_not_allowed", "session.mutate " + op + " is not available from the app"}
+	}
+	if !mutatePayloadFits(op, payload) {
+		return &refusal{"invalid_params", "session.mutate " + op + " takes only the payload the app sends"}
 	}
 	return nil
 }
@@ -248,8 +232,10 @@ func (c *connState) fromApp(raw []byte) (reply, forward []byte) {
 		r = &refusal{"approval_requires_signature", "answer approvals with POST /v1/requests/{id}/respond signed by the approval key"}
 	case !known:
 		r = &refusal{"method_not_allowed", f.method + " is not available through the bridge"}
-	case rule != nil:
-		r = rule(c, params)
+	default:
+		if r = paramsRefusal(f.method, f.params); r == nil && rule != nil {
+			r = rule(c, params)
+		}
 	}
 	out := map[string]any{"jsonrpc": "2.0", "method": f.method, "params": f.params}
 	if !f.isRequest() {

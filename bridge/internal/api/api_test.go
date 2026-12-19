@@ -435,7 +435,7 @@ func TestProxiedTurnStreamsWithTools(t *testing.T) {
 	if hello["error"] != nil {
 		t.Fatalf("hello: %v", hello)
 	}
-	created := c.call(ctx, "session.create", map[string]any{"source": "gui", "title": "test"})
+	created := c.call(ctx, "session.create", map[string]any{"source": "gui"})
 	sid := created["result"].(map[string]any)["session_id"].(string)
 	submit := c.call(ctx, "prompt.submit", map[string]any{"session_id": sid, "text": "list files /tool", "submission_id": "app-1"})
 	if submit["result"].(map[string]any)["status"] != "queued" {
