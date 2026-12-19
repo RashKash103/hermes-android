@@ -47,7 +47,7 @@ class PluginTest(unittest.TestCase):
 
     def test_registers_hooks_and_rpc(self):
         self.assertEqual(set(self.ctx.hooks), {"on_session_prompt", "on_session_prompt_settled", "on_session_end"})
-        self.assertEqual(set(self.ctx.rpcs), {"prompts"})
+        self.assertEqual(set(self.ctx.rpcs), {"prompts", "transcribe"})
 
     def test_prompt_lifecycle_carries_ids_only(self):
         self.ctx.hooks["on_session_prompt"](session_id="s1", kind="approval", prompt_id="p1", execution_generation=4,
@@ -89,3 +89,50 @@ class PluginTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TranscribeTest(unittest.TestCase):
+    def setUp(self):
+        self.calls = []
+        transcriber = types.ModuleType("speech.transcription.transcriber")
+
+        def transcribe_audio(path, model=None, source=None, **_):
+            with open(path, "rb") as f:
+                self.calls.append((path, f.read(), source))
+            return {"success": True, "transcript": "  book the 9:40 to Lisbon  "}
+
+        transcriber.transcribe_audio = transcribe_audio
+        for name in ("speech", "speech.transcription"):
+            sys.modules[name] = types.ModuleType(name)
+        sys.modules["speech.transcription.transcriber"] = transcriber
+        self.mod = load()
+
+    def tearDown(self):
+        for name in ("speech.transcription.transcriber", "speech.transcription", "speech"):
+            sys.modules.pop(name, None)
+
+    def test_bytes_in_text_out_and_the_file_is_gone(self):
+        import base64
+        import os
+        out = self.mod.transcribe({"audio_base64": base64.b64encode(b"AAC!").decode(), "ext": "m4a"})
+        self.assertEqual(out, {"text": "book the 9:40 to Lisbon"})
+        path, data, source = self.calls[0]
+        self.assertEqual((data, source), (b"AAC!", "hermes-android"))
+        self.assertTrue(path.endswith(".m4a"))
+        self.assertFalse(os.path.exists(path))
+
+    def test_refuses_what_is_not_audio(self):
+        import base64
+        good = base64.b64encode(b"x").decode()
+        for params in ({"audio_base64": good, "ext": "sh"}, {"audio_base64": good, "ext": "../m4a"},
+                       {"audio_base64": "not base64!", "ext": "m4a"}, {"audio_base64": "", "ext": "m4a"},
+                       {"path": "/etc/passwd", "ext": "m4a"}, None):
+            self.assertIn("error", self.mod.transcribe(params), params)
+        self.assertEqual(self.calls, [])
+
+    def test_a_failed_transcription_says_why(self):
+        import base64
+        sys.modules["speech.transcription.transcriber"].transcribe_audio = lambda *a, **k: {"success": False, "error": "no STT provider"}
+        out = self.mod.transcribe({"audio_base64": base64.b64encode(b"x").decode(), "ext": "ogg"})
+        self.assertEqual(out, {"error": "no STT provider"})
+

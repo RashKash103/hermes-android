@@ -77,6 +77,8 @@ data class ThreadUiState(
   val attachments: List<Attachment> = emptyList(),
   /** This thread's messages in the outbox, oldest first. */
   val outbox: List<OutboxItem> = emptyList(),
+  /** A voice note is being turned into text. */
+  val transcribing: Boolean = false,
 ) {
   val canSend: Boolean get() = transcript != null && connection == ConnectionState.Connected
 
@@ -115,6 +117,7 @@ class ThreadViewModel @Inject constructor(
   private val commands = MutableStateFlow(SlashCommands.APP)
   private val prefill = MutableStateFlow<String?>(null)
   private val attachments = MutableStateFlow<List<Attachment>>(emptyList())
+  private val transcribing = MutableStateFlow(false)
 
   val state: StateFlow<ThreadUiState> =
     combine(
@@ -132,6 +135,7 @@ class ThreadViewModel @Inject constructor(
       .combine(outbox?.items ?: kotlinx.coroutines.flow.flowOf(emptyList())) { s, queued ->
         s.copy(outbox = queued.filter { it.sessionId == s.transcript?.sessionId })
       }
+      .combine(transcribing) { s, t -> s.copy(transcribing = t) }
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ThreadUiState())
 
   private var started = false
@@ -347,6 +351,26 @@ class ThreadViewModel @Inject constructor(
       else -> {
         viewModelScope.launch { box.add(sessionId, message) }
         return
+      }
+    }
+  }
+
+  /** A voice note recorded on the phone: Hermes turns it into text, which goes as a message. */
+  fun voiceNote(audio: ByteArray, ext: String) {
+    if (transcribing.value) return
+    transcribing.value = true
+    viewModelScope.launch {
+      try {
+        val text = repository.transcribe(audio, ext).trim()
+        if (text.isEmpty()) notice.value = "Hermes didn't hear any words." else send(text)
+      } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+      } catch (e: RpcException) {
+        notice.value = e.describe()
+      } catch (e: Exception) {
+        notice.value = e.message ?: "Couldn't send the voice note."
+      } finally {
+        transcribing.value = false
       }
     }
   }

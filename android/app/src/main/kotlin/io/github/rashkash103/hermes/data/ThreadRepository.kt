@@ -252,6 +252,27 @@ class ThreadRepository(
     }
   }
 
+  /**
+   * A voice note to text, with Hermes' own speech-to-text (the hermes-android plugin). Throws
+   * [VoiceUnavailable] when the plugin isn't there, [RpcException] for other refusals.
+   */
+  suspend fun transcribe(audio: ByteArray, ext: String): String {
+    val reply = try {
+      gateway.call(
+        "plugin.hermes-android.transcribe",
+        buildJsonObject {
+          put("audio_base64", java.util.Base64.getEncoder().encodeToString(audio))
+          put("ext", ext)
+        },
+      ) as? JsonObject
+    } catch (e: RpcException) {
+      if (e.code == METHOD_NOT_FOUND || e.reason == "method_not_allowed") throw VoiceUnavailable()
+      throw e
+    }
+    reply?.string("error")?.let { throw VoiceFailed(it) }
+    return reply?.string("text").orEmpty()
+  }
+
   /** Queues [file] for this thread's next turn; the reply names where Hermes put it. */
   suspend fun attach(file: PickedFile): JsonObject {
     val t = _transcript.value ?: error("This thread isn't open yet.")
@@ -638,3 +659,13 @@ internal fun resumeParams(sessionId: String) = buildJsonObject {
 private val RUN_GONE = setOf("steer_unavailable", "stale_generation", "unknown_execution", "execution_not_ready")
 
 private const val MAX_ALIAS_HOPS = 3
+
+/** Hermes has no hermes-android plugin to transcribe voice notes. */
+class VoiceUnavailable : Exception("Voice notes need the hermes-android plugin on Hermes.")
+
+/** Hermes couldn't turn the note into text. */
+class VoiceFailed(why: String) : Exception("Couldn't transcribe it: $why")
+
+/** JSON-RPC's code for an unknown method. */
+private const val METHOD_NOT_FOUND = -32601
+

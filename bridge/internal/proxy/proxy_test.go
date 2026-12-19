@@ -53,6 +53,7 @@ func TestPolicy(t *testing.T) {
 		{`{"jsonrpc":"2.0","id":6,"method":"config.set","params":{"session_id":"s1","key":"show_reasoning","value":"on"}}`, ""},
 		{`{"jsonrpc":"2.0","id":7,"method":"session.mutate","params":{"operation":"sidebar","payload":{}}}`, ""},
 		{`{"jsonrpc":"2.0","id":8,"method":"subagent.steer","params":{"session_id":"s1","subagent_id":"sa","text":"yes"}}`, ""},
+		{`{"jsonrpc":"2.0","id":51,"method":"plugin.hermes-android.transcribe","params":{"audio_base64":"eA==","ext":"m4a"}}`, ""},
 		{`{"jsonrpc":"2.0","id":9,"method":"subagent.interrupt","params":{"session_id":"s1","subagent_id":"sa"}}`, ""},
 		// Attachments carry their bytes; naming a file on the gateway's side is refused.
 		{`{"jsonrpc":"2.0","id":40,"method":"image.attach_bytes","params":{"session_id":"s1","content_base64":"iVBO","filename":"a.png"}}`, ""},
@@ -97,6 +98,8 @@ func TestPolicy(t *testing.T) {
 		{`{"jsonrpc":"2.0","id":44,"method":"llm.oneshot","params":{"template":"commit_message","max_tokens":32}}`, "operation_not_allowed"},
 		{`{"jsonrpc":"2.0","id":45,"method":"llm.oneshot","params":{"input":"hi","max_tokens":32,"task":"compression"}}`, "operation_not_allowed"},
 		{`{"jsonrpc":"2.0","id":46,"method":"llm.oneshot","params":"x"}`, "operation_not_allowed"},
+		{`{"jsonrpc":"2.0","id":49,"method":"plugin.hermes-android.transcribe","params":{"audio_base64":"eA==","ext":"m4a","path":"/etc/passwd"}}`, "invalid_params"},
+		{`{"jsonrpc":"2.0","id":50,"method":"plugin.hermes-android.prompts","params":{}}`, "method_not_allowed"},
 		// No provider credentials through the bridge.
 		{`{"jsonrpc":"2.0","id":20,"method":"model.save_key","params":{"provider":"x","api_key":"k"}}`, "method_not_allowed"},
 		{`{"jsonrpc":"2.0","id":21,"method":"session.create","params":{"api_key":"k"}}`, "credentials_not_allowed"},

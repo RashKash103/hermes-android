@@ -8,10 +8,19 @@ authenticated connection, and push payloads carry IDs only.
 
 ``plugin.hermes-android.prompts`` lists the prompts open now, so a bridge that (re)connects starts
 from the right state. Nothing here can answer or change a prompt.
+
+``plugin.hermes-android.transcribe`` turns a voice note recorded on the phone into text with
+Hermes' own speech-to-text (``stt.provider``), as Matrix voice messages are. It takes the audio's
+bytes, never a path, writes them to a private temporary file, deletes it after, and returns only
+the text: the phone then sends that as a message the usual way.
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import logging
+import os
+import tempfile
 import threading
 import time
 
@@ -94,8 +103,53 @@ def list_prompts(params=None, **_ignored) -> dict:
     return {"prompts": [dict(v) for v in items]}
 
 
+#: About ten minutes of speech at the phone's 32 kb/s AAC; Hermes' providers cap uploads near 25 MB.
+MAX_AUDIO_BYTES = 8 << 20
+AUDIO_EXTS = {"m4a", "mp4", "aac", "ogg", "oga", "opus", "webm", "mp3", "wav", "flac"}
+
+
+def transcribe(params=None, **_ignored) -> dict:
+    """``plugin.hermes-android.transcribe`` ``{audio_base64, ext}`` -> ``{text}`` or ``{error}``."""
+    params = params if isinstance(params, dict) else {}
+    ext = params.get("ext")
+    raw = params.get("audio_base64")
+    if not isinstance(ext, str) or ext.lower().lstrip(".") not in AUDIO_EXTS:
+        return {"error": "unsupported audio type"}
+    if not isinstance(raw, str) or not raw or len(raw) > (MAX_AUDIO_BYTES * 4) // 3 + 4:
+        return {"error": "audio is missing or too long"}
+    try:
+        audio = base64.b64decode(raw, validate=True)
+    except (binascii.Error, ValueError):
+        return {"error": "audio is not base64"}
+    if not audio or len(audio) > MAX_AUDIO_BYTES:
+        return {"error": "audio is missing or too long"}
+    try:
+        from speech.transcription.transcriber import transcribe_audio
+    except Exception:
+        return {"error": "this Hermes has no speech-to-text"}
+    fd, path = tempfile.mkstemp(prefix="hermes-android-voice-", suffix="." + ext.lower().lstrip("."))
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(audio)
+        result = transcribe_audio(path, source="hermes-android")
+    except Exception:
+        logger.warning("hermes-android: transcription failed", exc_info=True)
+        return {"error": "transcription failed"}
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+    if not isinstance(result, dict) or not result.get("success"):
+        why = result.get("error") if isinstance(result, dict) else None
+        return {"error": why if isinstance(why, str) and why else "transcription failed"}
+    text = result.get("transcript")
+    return {"text": text.strip() if isinstance(text, str) else ""}
+
+
 def register(ctx) -> None:
     ctx.register_hook("on_session_prompt", on_prompt)
     ctx.register_hook("on_session_prompt_settled", on_prompt_settled)
     ctx.register_hook("on_session_end", on_turn_end)
     ctx.register_rpc("prompts", list_prompts)
+    ctx.register_rpc("transcribe", transcribe)

@@ -493,6 +493,23 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 			return nil, unknownMethod(method)
 		}
 		return s.pluginPrompts(), nil
+	case "plugin.hermes-android.transcribe":
+		if s.opts.NoPlugin {
+			return nil, unknownMethod(method)
+		}
+		var p struct {
+			Audio string `json:"audio_base64"`
+			Ext   string `json:"ext"`
+		}
+		if e := decode(params, []string{"audio_base64", "ext"}, &p); e != nil {
+			return nil, e
+		}
+		// The fake hears the same words every time; it says how much audio it got.
+		n := len(p.Audio) * 3 / 4
+		if n == 0 {
+			return map[string]any{"error": "audio is missing or too long"}, nil
+		}
+		return map[string]any{"text": fmt.Sprintf("Voice note of %d bytes: remind me to call Sam", n)}, nil
 	case "commands.catalog":
 		if e := decode(params, []string{"session_id", "profile"}, nil); e != nil {
 			return nil, e

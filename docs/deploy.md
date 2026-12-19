@@ -70,7 +70,7 @@ exposure.
 to five minutes for a compatible gateway and exits if the gateway's protocol is one it does not
 understand.
 
-## The Hermes plugin (inbox and notifications)
+## The Hermes plugin (inbox, notifications and voice notes)
 
 The inbox and push notifications need the `hermes-android` Hermes plugin, which ships inside the
 bridge image. It uses Hermes' `on_session_prompt`, `on_session_prompt_settled` and
@@ -105,6 +105,13 @@ plugins:
   enabled:
     - hermes-android
 ```
+
+The plugin also turns voice notes into text: holding the mic in the app records one, and
+`plugin.hermes-android.transcribe` runs it through Hermes' own speech-to-text, the same `stt`
+settings Matrix voice messages use. It takes the audio's bytes (never a path), writes them to a
+temporary file it deletes after, and returns only the text, which the app then sends as a message.
+Without the plugin, or with no `stt` provider, the app says so and dictation (tap the mic) still
+works, since it runs on the phone.
 
 `install-plugin` replaces only `plugins/hermes-android`. It is the one thing the bridge image
 writes to Hermes' files, and only from the init container. Once Hermes is up, the bridge logs

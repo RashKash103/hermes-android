@@ -60,6 +60,8 @@ var allowed = map[string]check{
 	"media.attach_bytes": attachRule("media.attach_bytes"),
 	"file.attach":        attachRule("file.attach"),
 	"image.detach":       attachRule("image.detach"),
+	// A voice note to text, through the hermes-android plugin (voice.go).
+	transcribeMethod: transcribeRule,
 	// Settings the app may change, and reading them.
 	"config.get": nil,
 	"config.set": configSet,

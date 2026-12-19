@@ -1,5 +1,16 @@
 package io.github.rashkash103.hermes.ui.thread
 
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import io.github.rashkash103.hermes.data.Attachment
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.InputChipDefaults
@@ -147,6 +158,7 @@ fun ThreadRoute(
       onOpenSubagent = onOpenSubagent,
       onReviewMemory = onReviewMemory,
       onQueued = viewModel::queued,
+      onVoiceNote = viewModel::voiceNote,
       onAttach = viewModel::attach,
       onRemoveAttachment = viewModel::removeAttachment,
     ),
@@ -173,6 +185,8 @@ data class ThreadEventActions(
   /** Open the memory writes waiting for review. */
   val onReviewMemory: (() -> Unit)? = null,
   val onQueued: (key: String, retry: Boolean) -> Unit = { _, _ -> },
+  /** Send a recorded voice note; null offers dictation only. */
+  val onVoiceNote: ((ByteArray, String) -> Unit)? = null,
   val onConnection: (opId: String, skip: List<String>, finish: Boolean) -> Unit = { _, _, _ -> },
   val onSwitchModel: (model: String, provider: String?) -> Unit = { _, _ -> },
   val onDismissNotification: (String) -> Unit = {},
@@ -315,6 +329,8 @@ fun ThreadScreen(
         attachments = state.attachments,
         onAttach = events.onAttach,
         onRemoveAttachment = events.onRemoveAttachment,
+        onVoiceNote = events.onVoiceNote,
+        transcribing = state.transcribing,
         suggestion = transcript?.liveSuggestion?.text,
         status = transcript?.takeIf(::hasStatus)?.let { t -> { ThreadStatusStrip(t, onProcesses = { processesOpen = true }) } },
         accessory = if ((state.canPickModel && route != null) || transcript?.usage?.contextPercent != null) {
@@ -537,8 +553,12 @@ fun Composer(
   /** Pick files for the next message (content:// URIs); null offers no attach button. */
   onAttach: ((List<String>) -> Unit)? = null,
   onRemoveAttachment: (String) -> Unit = {},
+  /** Send a recorded voice note (bytes, extension); null offers dictation only. */
+  onVoiceNote: ((ByteArray, String) -> Unit)? = null,
+  transcribing: Boolean = false,
 ) {
   var text by rememberSaveable { mutableStateOf(initialText) }
+  var recordingSince by remember { mutableStateOf<Long?>(null) }
   val canDictate = rememberCanDictate()
   val uploading = attachments.any { it.state == Attachment.State.Uploading }
   val withFiles = attachments.any { it.state == Attachment.State.Ready }
@@ -570,6 +590,9 @@ fun Composer(
       }
       if (status != null) {
         Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) { status() }
+      }
+      AnimatedVisibility(recordingSince != null || transcribing, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+        VoiceStatus(recordingSince, transcribing)
       }
       AnimatedVisibility(action == ComposerAction.Steer, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
         Text(
@@ -614,8 +637,16 @@ fun Composer(
             unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
           ),
           keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-          trailingIcon = if (enabled && canDictate) {
-            { DictateButton(onText = { heard -> text = if (text.isBlank()) heard else text.trimEnd() + " " + heard }) }
+          trailingIcon = if (enabled && (canDictate || onVoiceNote != null)) {
+            {
+              VoiceButton(
+                canDictate = canDictate,
+                onText = { heard -> text = if (text.isBlank()) heard else text.trimEnd() + " " + heard },
+                onVoiceNote = onVoiceNote,
+                busy = transcribing,
+                onRecording = { recordingSince = if (it) System.currentTimeMillis() else null },
+              )
+            }
           } else {
             null
           },
@@ -792,26 +823,123 @@ private fun rememberCanDictate(): Boolean {
 }
 
 /**
- * Dictation: the system's speech recognizer, offline when it can be, puts what it heard in the
- * composer to check before sending. No audio reaches Hermes.
+ * The mic. A tap dictates: the system's speech recognizer, offline when it can be, puts what it
+ * heard in the composer to check before sending, and no audio reaches Hermes. Holding it records a
+ * voice note instead; letting go sends it to Hermes, whose own speech-to-text turns it into the
+ * message (the hermes-android plugin).
  */
 @Composable
-private fun DictateButton(onText: (String) -> Unit) {
-  val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+private fun VoiceButton(
+  canDictate: Boolean,
+  onText: (String) -> Unit,
+  onVoiceNote: ((ByteArray, String) -> Unit)?,
+  busy: Boolean,
+  onRecording: (Boolean) -> Unit,
+) {
+  val context = androidx.compose.ui.platform.LocalContext.current
+  val recorder = remember { io.github.rashkash103.hermes.capture.VoiceRecorder(context) }
+  var recording by remember { mutableStateOf(false) }
+  DisposableEffect(Unit) { onDispose { recorder.stop() } }
+  val dictate = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
     result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.takeIf { it.isNotBlank() }?.let(onText)
   }
-  IconButton(
-    onClick = {
-      launcher.launch(
+  val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+  val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+  val tap = {
+    if (canDictate) {
+      dictate.launch(
         android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
           .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
           .putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
           .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Speak to Hermes"),
       )
-    },
-    modifier = Modifier.testTag("composer-dictate"),
+    }
+  }
+  val holdable = onVoiceNote != null && !busy
+  Box(
+    contentAlignment = Alignment.Center,
+    modifier = Modifier
+      .size(48.dp)
+      .clip(androidx.compose.foundation.shape.CircleShape)
+      .background(if (recording) MaterialTheme.colorScheme.errorContainer else Color.Transparent)
+      .semantics(mergeDescendants = true) {
+        role = Role.Button
+        contentDescription = if (holdable) "Dictate, or hold to record a voice note" else "Dictate"
+        onClick(label = "Dictate") { tap(); true }
+      }
+      .pointerInput(holdable, canDictate) {
+        // The Initial pass, consumed: the text field around the mic must not take the press for its
+        // own long press (text selection), which would cancel the recording.
+        awaitEachGesture {
+          awaitFirstDown(pass = PointerEventPass.Initial).consume()
+          val up = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) { awaitRelease() }
+          if (up != null || !holdable) {
+            if (up != null) tap() else awaitRelease()
+            return@awaitEachGesture
+          }
+          if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+          ) {
+            askMic.launch(android.Manifest.permission.RECORD_AUDIO)
+            return@awaitEachGesture
+          }
+          if (!recorder.start()) return@awaitEachGesture
+          haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+          recording = true
+          onRecording(true)
+          val released = awaitRelease()
+          recording = false
+          onRecording(false)
+          val note = recorder.stop()
+          if (released && note != null) onVoiceNote?.invoke(note, io.github.rashkash103.hermes.capture.VoiceRecorder.EXT)
+        }
+      }
+      .testTag("composer-voice"),
   ) {
-    Icon(painterResource(R.drawable.ic_mic), contentDescription = "Dictate")
+    if (busy) {
+      LoadingIndicator(Modifier.size(28.dp))
+    } else {
+      Icon(
+        painterResource(R.drawable.ic_mic),
+        contentDescription = null,
+        tint = if (recording) MaterialTheme.colorScheme.onErrorContainer else LocalContentColor.current,
+      )
+    }
+  }
+}
+
+/** Above the composer while a voice note records or turns into text. */
+@Composable
+private fun VoiceStatus(since: Long?, transcribing: Boolean) {
+  var now by remember { mutableStateOf(System.currentTimeMillis()) }
+  LaunchedEffect(since) {
+    while (since != null) {
+      now = System.currentTimeMillis()
+      kotlinx.coroutines.delay(250)
+    }
+  }
+  val text = if (since != null) {
+    val s = ((now - since) / 1000).coerceAtLeast(0)
+    "Recording %d:%02d · let go to send".format(s / 60, s % 60)
+  } else if (transcribing) {
+    "Hermes is turning your voice note into text…"
+  } else {
+    ""
+  }
+  Text(
+    text,
+    style = MaterialTheme.typography.labelMedium,
+    color = if (since != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+    modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp).testTag("voice-status"),
+  )
+}
+
+/** Waits for every finger to lift, taking each event before the views under it see it. */
+private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.awaitRelease(): Boolean {
+  while (true) {
+    val event = awaitPointerEvent(PointerEventPass.Initial)
+    event.changes.forEach { it.consume() }
+    if (event.changes.none { it.pressed }) return true
   }
 }
 
