@@ -61,6 +61,15 @@ data class Dashboard(val title: String?, val subtitle: String?, val sections: Li
 
   data class Happening(val date: java.time.LocalDate, val title: String, val time: String?, val tone: Tone?)
 
+  /** One input of a [Form]: text, longtext, date, number or select (one of [options]). */
+  data class Field(val key: String, val label: String, val type: String, val options: List<String>, val required: Boolean, val placeholder: String?)
+
+  /**
+   * Input for Hermes: the user fills it in and the app sends it to the dashboard's thread as an
+   * ordinary message, built only from what the form shows (its title, the labels, the answers).
+   */
+  data class Form(override val title: String?, val submit: String, val fields: List<Field>) : Section
+
   /** A month at a time, days with something on them marked, and what's on the day picked. */
   data class Calendar(override val title: String?, val month: java.time.YearMonth?, val events: List<Happening>) : Section
 
@@ -128,6 +137,13 @@ data class Dashboard(val title: String?, val subtitle: String?, val sections: Li
         "gallery", "covers", "media" -> o.objs("items").take(MAX_ROWS).mapNotNull { t ->
           t.str("title")?.let { Tile(it, t.str("subtitle"), t.str("image")?.takeIf { u -> u.startsWith("https://") }, date(t.str("date")), t.str("badge"), tone(t.str("tone"))) }
         }.takeIf { it.isNotEmpty() }?.let { Gallery(title, o.str("shape")?.lowercase()?.takeIf { it in setOf("poster", "square", "wide") } ?: "poster", it) }
+        "form" -> o.objs("fields").take(MAX_FIELDS).mapIndexedNotNull { i, f ->
+          val label = f.str("label") ?: return@mapIndexedNotNull null
+          val options = (f["options"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank) }.take(12)
+          val type = f.str("type")?.lowercase()?.takeIf { it in fieldTypes } ?: if (options.isNotEmpty()) "select" else "text"
+          if (type == "select" && options.isEmpty()) return@mapIndexedNotNull null
+          Field(f.str("key") ?: "f$i", label.take(80), type, options, (f["required"] as? JsonPrimitive)?.booleanOrNull == true, f.str("placeholder"))
+        }.takeIf { it.isNotEmpty() }?.let { Form(title, o.str("submit")?.take(40) ?: "Send", it) }
         "calendar" -> o.objs("events").take(MAX_ROWS).mapNotNull { e ->
           val d = date(e.str("date")) ?: return@mapNotNull null
           e.str("title")?.let { Happening(d, it, e.str("time"), tone(e.str("tone"))) }
@@ -136,6 +152,26 @@ data class Dashboard(val title: String?, val subtitle: String?, val sections: Li
         }
         else -> null
       }
+    }
+
+    const val MAX_FIELDS = 8
+    private val fieldTypes = setOf("text", "longtext", "date", "number", "select")
+
+    /**
+     * The message a filled-in form sends to Hermes. Only what the user saw goes in: the form's and
+     * the dashboard's titles, each label and its answer, and the app's own closing line. A model
+     * that wrote the dashboard can't hide words in it for the user's tap to send.
+     */
+    fun formMessage(form: Form, dashboardTitle: String, artifactId: String?, values: Map<String, String>): String = buildString {
+      append("Form \"").append(form.title ?: form.submit).append("\" on the dashboard \"").append(dashboardTitle).append("\":\n")
+      for (f in form.fields) {
+        val v = values[f.key]?.trim().orEmpty()
+        if (v.isEmpty()) continue
+        append("- ").append(f.label).append(": ").append(v.replace("\n", "\n  ")).append('\n')
+      }
+      append("Please do what this asks")
+      if (artifactId != null) append(", then show the dashboard again with show_artifact id \"").append(artifactId).append("\" so it's current")
+      append('.')
     }
 
     /** A date as YYYY-MM-DD, or the date part of an ISO date-time. */

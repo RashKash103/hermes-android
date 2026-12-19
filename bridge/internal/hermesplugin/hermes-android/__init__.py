@@ -161,7 +161,7 @@ def transcribe(params=None, **_ignored) -> dict:
 
 
 ARTIFACT_KINDS = ("dashboard", "markdown", "html", "mermaid", "vega-lite", "svg", "csv")
-DASHBOARD_SECTIONS = ("stats", "chart", "table", "text", "callout", "list", "progress", "timeline", "gallery", "calendar")
+DASHBOARD_SECTIONS = ("stats", "chart", "table", "text", "callout", "list", "progress", "timeline", "gallery", "calendar", "form")
 MAX_ARTIFACT_CHARS = 200_000
 MAX_TITLE_CHARS = 120
 
@@ -186,7 +186,11 @@ SHOW_ARTIFACT_SCHEMA = {
         "text {markdown}; callout {text, tone}; list {items: [{title, subtitle?, meta?, tone?}]}; "
         "progress {items: [{label, value, max?, caption?, tone?}]}; timeline {items: [{time?, title, text?, tone?}]}; "
         "gallery {shape?: poster|square|wide, items: [{title, subtitle?, image?: https URL of cover art, date?: YYYY-MM-DD, badge?, tone?}]} "
-        "(a dated item counts down to its date); calendar {month?: YYYY-MM, events: [{date: YYYY-MM-DD, title, time?, tone?}]}. "
+        "(a dated item counts down to its date); calendar {month?: YYYY-MM, events: [{date: YYYY-MM-DD, title, time?, tone?}]}; "
+        "form {submit?: button label, fields: [{key, label, type?: text|longtext|date|number|select, options?: [..], required?, placeholder?}]} "
+        "(at most 8 fields): the user fills it in and the app sends it to this thread as their message, "
+        "'Form \"<title>\" on the dashboard \"<title>\":' then '- <label>: <answer>' lines. Act on it, then show the "
+        "dashboard again under the same id so it reflects the change. "
         "To keep a dashboard current (a release tracker, say), show it again under the same id: an open or "
         "pinned copy updates. "
         "A tone is good, bad, warning or neutral. "

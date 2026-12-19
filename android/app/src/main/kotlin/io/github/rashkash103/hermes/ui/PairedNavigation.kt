@@ -72,6 +72,7 @@ data class SubagentKey(val sessionId: String, val subagentId: String, val goal: 
 class LiveArtifactsViewModel @javax.inject.Inject constructor(
   val live: io.github.rashkash103.hermes.data.LiveArtifacts,
   val images: io.github.rashkash103.hermes.data.ArtifactImages,
+  val forms: io.github.rashkash103.hermes.data.DashboardForms,
 ) : androidx.lifecycle.ViewModel()
 
 /**
@@ -91,6 +92,7 @@ fun PairedNavigation(
   androidx.compose.runtime.CompositionLocalProvider(
     io.github.rashkash103.hermes.ui.artifacts.LocalLiveArtifacts provides artifacts.live,
     io.github.rashkash103.hermes.ui.artifacts.LocalArtifactImages provides artifacts.images,
+    io.github.rashkash103.hermes.ui.artifacts.LocalDashboardForms provides artifacts.forms,
   ) {
     PairedNavigationContent(onUnpair, openSession, onOpened, shared, onShared)
   }

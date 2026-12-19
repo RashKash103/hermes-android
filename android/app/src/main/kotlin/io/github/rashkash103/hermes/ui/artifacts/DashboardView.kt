@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -127,21 +128,27 @@ private val tabular = TextStyle(fontFeatureSettings = "tnum")
  * and notes, each section on its own tonal surface. The title is in the viewer's top bar.
  */
 @Composable
-fun DashboardView(dashboard: Dashboard, modifier: Modifier = Modifier, today: java.time.LocalDate = java.time.LocalDate.now()) {
+fun DashboardView(
+  dashboard: Dashboard,
+  modifier: Modifier = Modifier,
+  today: java.time.LocalDate = java.time.LocalDate.now(),
+  origin: FormOrigin? = null,
+) {
   LazyColumn(
-    modifier.fillMaxSize().testTag("dashboard"),
+    // The viewer draws edge to edge, so a form's keyboard needs room made for it here.
+    modifier.fillMaxSize().imePadding().testTag("dashboard"),
     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     dashboard.subtitle?.let { s ->
       item { Text(s, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp)) }
     }
-    items(dashboard.sections) { section -> DashboardSection(section, today) }
+    items(dashboard.sections) { section -> DashboardSection(section, today, origin) }
   }
 }
 
 @Composable
-private fun DashboardSection(section: Dashboard.Section, today: java.time.LocalDate) {
+private fun DashboardSection(section: Dashboard.Section, today: java.time.LocalDate, origin: FormOrigin?) {
   when (section) {
     // Tiles and notes are surfaces of their own.
     is Dashboard.Stats -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -164,6 +171,7 @@ private fun DashboardSection(section: Dashboard.Section, today: java.time.LocalD
           is Dashboard.Timeline -> TimelineView(section)
           is Dashboard.Gallery -> GalleryView(section, today)
           is Dashboard.Calendar -> CalendarView(section, today)
+          is Dashboard.Form -> FormView(section, origin)
           else -> Unit
         }
       }

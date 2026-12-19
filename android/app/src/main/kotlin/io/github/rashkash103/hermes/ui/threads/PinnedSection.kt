@@ -83,7 +83,12 @@ fun PinnedSection(
     } else {
       val pins = remember(pins) { ArtifactPins(pins.map { it.pin.ref }.toSet()) { onUnpin(p.pin.key); open = null } }
       CompositionLocalProvider(LocalArtifactPins provides pins) {
-        ArtifactViewer(artifact, onDismiss = { open = null }, onOpenThread = { open = null; onOpenThread(p.pin.thread) })
+        val toThread = { open = null; onOpenThread(p.pin.thread) }
+        androidx.compose.runtime.CompositionLocalProvider(
+          io.github.rashkash103.hermes.ui.artifacts.LocalArtifactThread provides io.github.rashkash103.hermes.ui.artifacts.ArtifactThread(p.pin.thread, toThread),
+        ) {
+          ArtifactViewer(artifact, onDismiss = { open = null }, onOpenThread = toThread)
+        }
       }
     }
   }

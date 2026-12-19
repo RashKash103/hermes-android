@@ -143,6 +143,8 @@ fun ThreadRoute(
   }
   androidx.compose.runtime.CompositionLocalProvider(
     io.github.rashkash103.hermes.ui.artifacts.LocalArtifactPins provides io.github.rashkash103.hermes.ui.artifacts.ArtifactPins(pinned, viewModel::togglePin),
+    // Already in the thread: a form's "Open thread" is closing the viewer.
+    io.github.rashkash103.hermes.ui.artifacts.LocalArtifactThread provides (state.transcript?.sessionId ?: sessionId)?.let { io.github.rashkash103.hermes.ui.artifacts.ArtifactThread(it) },
   ) {
     ThreadScreen(
       state = state,

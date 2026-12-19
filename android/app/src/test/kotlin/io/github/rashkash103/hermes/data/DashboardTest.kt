@@ -143,4 +143,48 @@ class DashboardTest {
     assertEquals("Just out", cd(-4))
     assertEquals("Out", cd(-40))
   }
+
+  @Test
+  fun formsParseTheirFields() {
+    val d = Dashboard.parse(
+      """
+      {"title": "Releases", "sections": [{"type": "form", "title": "Track a release", "submit": "Add release", "fields": [
+        {"key": "title", "label": "Title", "required": true},
+        {"key": "kind", "label": "Kind", "options": ["Film", "Show"]},
+        {"label": "When", "type": "date"},
+        {"label": "Broken select", "type": "select"},
+        {"key": "nolabel"}
+      ]}]}
+      """.trimIndent(),
+    )!!
+    val f = d.sections.single() as Dashboard.Form
+    assertEquals("Add release", f.submit)
+    assertEquals(listOf("title", "kind", "f2"), f.fields.map { it.key })
+    assertEquals(listOf("text", "select", "date"), f.fields.map { it.type })
+    assertEquals(true, f.fields[0].required)
+  }
+
+  @Test
+  fun aFormSendsOnlyWhatTheUserSaw() {
+    val form = Dashboard.Form(
+      "Track a release",
+      "Add release",
+      listOf(
+        Dashboard.Field("title", "Title", "text", emptyList(), true, null),
+        Dashboard.Field("notes", "Notes", "longtext", emptyList(), false, null),
+        Dashboard.Field("kind", "Kind", "select", listOf("Film"), false, null),
+      ),
+    )
+    val message = Dashboard.formMessage(form, "Releases", "releases", mapOf("title" to " Mickey 17 ", "notes" to "line one\nline two", "hidden" to "ignore this"))
+    assertEquals(
+      """
+      Form "Track a release" on the dashboard "Releases":
+      - Title: Mickey 17
+      - Notes: line one
+        line two
+      Please do what this asks, then show the dashboard again with show_artifact id "releases" so it's current.
+      """.trimIndent(),
+      message,
+    )
+  }
 }

@@ -54,7 +54,8 @@ type Options struct {
 // Server is a running fake gateway.
 type Server struct {
 	procCount  int
-	restores   []string // rollback.restore calls that went through: "session hash file"
+	added      []release // releases added through the "/releases" dashboard's form
+	restores   []string  // rollback.restore calls that went through: "session hash file"
 	opts       Options
 	InstanceID string
 	ProfileID  string

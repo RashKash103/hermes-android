@@ -716,3 +716,38 @@ fun DashboardReleases() = HermesTheme(dynamicColor = false) {
     )
   }
 }
+
+/** A dashboard form, open, and the panel that follows what it sent through each state. */
+@PreviewTest
+@Preview(widthDp = 411, heightDp = 1000)
+@Preview(widthDp = 411, heightDp = 1000, uiMode = UI_MODE_NIGHT_YES)
+@Composable
+fun DashboardFormAndStatus() = HermesTheme(dynamicColor = false) {
+  androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
+    val form = io.github.rashkash103.hermes.ui.artifacts.Dashboard.parse(
+      """
+      {"sections": [{"type": "form", "title": "Track a release", "submit": "Add release", "fields": [
+        {"key": "title", "label": "Title", "required": true, "placeholder": "Dune: Part Three"},
+        {"key": "kind", "label": "Kind", "options": ["Film", "Show", "Book", "Game", "Album"]},
+        {"key": "date", "label": "Release date", "type": "date"},
+        {"key": "notes", "label": "Notes", "type": "longtext"}]}]}
+      """.trimIndent(),
+    )!!.sections.single() as io.github.rashkash103.hermes.ui.artifacts.Dashboard.Form
+    androidx.compose.runtime.CompositionLocalProvider(
+      io.github.rashkash103.hermes.ui.artifacts.LocalArtifactThread provides io.github.rashkash103.hermes.ui.artifacts.ArtifactThread("s1") {},
+    ) {
+      androidx.compose.foundation.layout.Column(
+        Modifier.padding(16.dp),
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+      ) {
+        io.github.rashkash103.hermes.ui.artifacts.FormView(form, io.github.rashkash103.hermes.ui.artifacts.FormOrigin("releases", "Releases") {}, startOpen = true)
+        listOf(
+          io.github.rashkash103.hermes.data.FormStatus.Working(),
+          io.github.rashkash103.hermes.data.FormStatus.Working(needsYou = true),
+          io.github.rashkash103.hermes.data.FormStatus.Done("Added Mickey 17 to your releases, out March 7."),
+          io.github.rashkash103.hermes.data.FormStatus.Failed("slash commands can't be sent from the app."),
+        ).forEach { io.github.rashkash103.hermes.ui.artifacts.StatusPanel(it, onOpenThread = {}, onRetry = {}, onDismiss = {}) }
+      }
+    }
+  }
+}

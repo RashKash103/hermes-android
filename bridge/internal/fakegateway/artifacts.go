@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -168,15 +169,50 @@ func (s *Server) showArtifactCall(sess *session, title, kind, id, content string
 	s.mu.Unlock()
 }
 
+// release is one entry on the "/releases" dashboard.
+type release struct {
+	title, kind string
+	in          int // days from now
+}
+
+// formField reads "- Label: value" from a dashboard form's message, as the app writes it.
+func formField(text, label string) string {
+	for _, line := range strings.Split(text, "\n") {
+		if v, ok := strings.CutPrefix(line, "- "+label+": "); ok {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}
+
+// addRelease takes the "/releases" form's message: a title, a kind and a date.
+func (s *Server) addRelease(text string) string {
+	title := formField(text, "Title")
+	if title == "" {
+		return "That needs a title."
+	}
+	in := 30
+	if d, err := time.Parse("2006-01-02", formField(text, "Release date")); err == nil {
+		in = int(time.Until(d).Hours()/24) + 1
+	}
+	kind := formField(text, "Kind")
+	if kind == "" {
+		kind = "Film"
+	}
+	s.mu.Lock()
+	s.added = append(s.added, release{title, kind, in})
+	s.mu.Unlock()
+	return fmt.Sprintf("Added %s to your releases.", title)
+}
+
 // showReleases is "/releases": a release tracker as a dashboard, with covers and a calendar.
 func (s *Server) showReleases(sess *session) {
 	day := func(n int) string { return time.Now().AddDate(0, 0, n).Format("2006-01-02") }
-	type rel struct {
-		title, kind string
-		in          int
-	}
-	rels := []rel{{"Dune: Part Three", "Film", 9}, {"The Winds of Winter", "Book", 1}, {"Hollow Knight: Silksong DLC", "Game", 23},
+	rels := []release{{"Dune: Part Three", "Film", 9}, {"The Winds of Winter", "Book", 1}, {"Hollow Knight: Silksong DLC", "Game", 23},
 		{"Severance S3", "Show", 0}, {"Blue Album II", "Album", -4}, {"Arcane: Origins", "Show", 47}}
+	s.mu.Lock()
+	rels = append(s.added, rels...)
+	s.mu.Unlock()
 	var tiles, events []any
 	for i, r := range rels {
 		img := fmt.Sprintf("https://covers.example.com/%d.jpg", i)
@@ -193,6 +229,11 @@ func (s *Server) showReleases(sess *session) {
 		"sections": []any{
 			map[string]any{"type": "gallery", "title": "Coming up", "items": tiles},
 			map[string]any{"type": "calendar", "title": "Calendar", "events": events},
+			map[string]any{"type": "form", "title": "Track a release", "submit": "Add release", "fields": []any{
+				map[string]any{"key": "title", "label": "Title", "required": true, "placeholder": "Dune: Part Three"},
+				map[string]any{"key": "kind", "label": "Kind", "options": []string{"Film", "Show", "Book", "Game", "Album"}},
+				map[string]any{"key": "date", "label": "Release date", "type": "date"},
+			}},
 		},
 	}
 	content, _ := json.Marshal(d)

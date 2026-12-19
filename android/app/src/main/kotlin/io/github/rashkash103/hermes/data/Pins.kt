@@ -251,6 +251,8 @@ class PinRepository(
 
     private fun decodePins(e: kotlinx.serialization.json.JsonElement): List<Pin> =
       (e as? JsonArray).orEmpty().mapNotNull { runCatching { GatewayJson.decodeFromJsonElement<Pin>(it) }.getOrNull() }
+        // One artifact, one pin: state written before pins were matched by ref can hold two.
+        .distinctBy { it.ref }
 
     /** Each artifact in [items] by its pin ref: the newest version of a tool artifact, and every fenced block. */
     internal fun latest(items: List<TranscriptItem>): Map<String, Artifact> {

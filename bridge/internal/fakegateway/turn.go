@@ -440,6 +440,12 @@ func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen in
 	if _, what, ok := strings.Cut(text, "/remember"); ok {
 		s.rememberTool(sess, strings.TrimSpace(what))
 	}
+	// A form on the "/releases" dashboard: Hermes takes it in and shows the dashboard again.
+	formReply := ""
+	if strings.HasPrefix(text, "Form ") && strings.Contains(text, `dashboard "Releases"`) {
+		formReply = s.addRelease(text)
+		s.showReleases(sess)
+	}
 	if strings.Contains(text, "/releases") {
 		s.showReleases(sess)
 	}
@@ -472,6 +478,9 @@ func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen in
 		return
 	}
 	body := "You said: " + strings.TrimSpace(text)
+	if formReply != "" {
+		body = formReply
+	}
 	if files := s.takeAttached(sess); len(files) > 0 {
 		names := make([]string, len(files))
 		for i, f := range files {

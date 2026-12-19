@@ -157,9 +157,11 @@ fun ArtifactViewer(given: Artifact, onDismiss: () -> Unit, onOpenThread: (() -> 
   // A tool artifact stays live while open: a revision from any thread or scheduled job replaces it.
   val live = LocalLiveArtifacts.current
   var artifact by remember(given) { mutableStateOf(given) }
+  // Bumped when a form's message is done, to fetch the revision it asked for at once.
+  var refresh by remember { androidx.compose.runtime.mutableIntStateOf(0) }
   given.id?.let { id ->
     if (live != null) {
-      androidx.compose.runtime.LaunchedEffect(id) {
+      androidx.compose.runtime.LaunchedEffect(id, refresh) {
         while (true) {
           live.byId(id)?.let { newer -> if (newer.source != artifact.source) artifact = newer }
           kotlinx.coroutines.delay(LIVE_POLL_MILLIS)
@@ -228,7 +230,7 @@ fun ArtifactViewer(given: Artifact, onDismiss: () -> Unit, onOpenThread: (() -> 
         } else if (artifact.kind == ArtifactKind.Dashboard) {
           val dashboard = remember(artifact.source) { Dashboard.parse(artifact.source) }
           if (dashboard != null) {
-            DashboardView(dashboard)
+            DashboardView(dashboard, origin = FormOrigin(artifact.id, dashboard.title ?: artifact.title, refresh = { refresh++ }))
           } else {
             Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) { CodeBlock(artifact.source) }
           }

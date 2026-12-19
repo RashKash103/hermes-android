@@ -172,4 +172,11 @@ class PinsTest {
     assertTrue(a.pinId != Artifact(ArtifactKind.Mermaid, "graph TD\n A-->C").pinId)
     assertEquals("tool:pulse", pulse.pinId)
   }
+
+  @Test
+  fun oldStateWithOneArtifactPinnedTwiceReadsAsOnePin() {
+    val pin = { thread: String, at: Long -> buildJsonObject { put("thread", thread); put("ref", "65882c28754f9bd7"); put("kind", "Dashboard"); put("at", at) } }
+    val state = buildJsonObject { put(PinRepository.KEY, JsonArray(listOf(pin("t2", 2), pin("t1", 1)))) }
+    assertEquals(listOf("t2"), PinRepository.pinsOf(state).map { it.thread })
+  }
 }

@@ -117,7 +117,14 @@ It also gives the agent a `show_artifact` tool (toolset `hermes-android`, on by 
 the CLI's toolsets, which gateway sessions use; messaging platforms don't get it). The agent hands
 over a dashboard, document, web page, diagram, chart, image or table, and the app draws the call as
 a card that opens full screen. A dashboard is JSON sections (stat tiles, charts, tables, notes, lists,
-progress, a timeline) that the app draws as native Material UI, with no WebView. The tool checks the input, names the artifact and keeps its newest
+progress, a timeline, cover-art galleries, a calendar, forms) that the app draws as native Material
+UI, with no WebView.
+
+A form sends what the user fills in to the dashboard's thread as their own message, through the
+bridge's message endpoint, so it is checked like anything they type (no slash commands, no bare
+"yes" to an open approval) and Hermes' approvals apply to whatever it does next. The message holds
+only what the form showed: its title, each label and the answer. The app follows the turn by the
+plugin's ID-only broadcasts and shows Hermes' reply in a status panel; the dashboard then refreshes. The tool checks the input, names the artifact and keeps its newest
 version in `$HERMES_HOME/hermes-android/artifacts` (at most 200, oldest dropped first); it sends
 nothing anywhere. The app reads that copy with `plugin.hermes-android.artifact`, so a pinned or open
 artifact shows a revision made in any thread, a scheduled job's included, without a model call.
