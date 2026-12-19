@@ -1,5 +1,7 @@
 package io.github.rashkash103.hermes.ui.artifacts
 
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.ui.draw.alpha
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
@@ -129,7 +131,18 @@ private fun CodeBlock(source: String, modifier: Modifier = Modifier) {
 fun ArtifactViewer(artifact: Artifact, onDismiss: () -> Unit) {
   var showCode by rememberSaveable { mutableStateOf(false) }
   val context = LocalContext.current
-  Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+  Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    // Edge to edge, so the bars take the viewer's colours: dark icons on a light theme.
+    val view = androidx.compose.ui.platform.LocalView.current
+    val light = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    androidx.compose.runtime.SideEffect {
+      (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { window ->
+        androidx.core.view.WindowCompat.getInsetsController(window, view).apply {
+          isAppearanceLightStatusBars = light
+          isAppearanceLightNavigationBars = light
+        }
+      }
+    }
     Scaffold(
       topBar = {
         TopAppBar(
@@ -180,10 +193,12 @@ private const val ASSETS = "https://appassets.androidplatform.net/assets/artifac
  * every other request refused, no file or content access, no JavaScript bridge, and navigation
  * only to a web link the user tapped, which opens in their browser.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun ArtifactWebView(artifact: Artifact, modifier: Modifier = Modifier) {
   var crashed by remember { mutableStateOf(false) }
+  var ready by remember { mutableStateOf(false) }
   if (crashed) {
     Box(modifier.padding(24.dp), contentAlignment = Alignment.Center) {
       Text("Couldn't show this. Its code is still there.", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -191,19 +206,37 @@ private fun ArtifactWebView(artifact: Artifact, modifier: Modifier = Modifier) {
     return
   }
   val onCrash = { crashed = true }
+  val onReady = { ready = true }
   val colors = MaterialTheme.colorScheme
   val theme = remember(colors) {
     buildJsonObject {
       put("dark", colors.surface.luminance() < 0.5f)
-      put("bg", colors.surface.css())
-      put("fg", colors.onSurface.css())
-      put("error", colors.error.css())
-      put("line", colors.outlineVariant.css())
+      put(
+        "colors",
+        buildJsonObject {
+          listOf(
+            "primary" to colors.primary, "on-primary" to colors.onPrimary,
+            "primary-container" to colors.primaryContainer, "on-primary-container" to colors.onPrimaryContainer,
+            "secondary" to colors.secondary, "on-secondary" to colors.onSecondary,
+            "secondary-container" to colors.secondaryContainer, "on-secondary-container" to colors.onSecondaryContainer,
+            "tertiary" to colors.tertiary, "on-tertiary" to colors.onTertiary,
+            "tertiary-container" to colors.tertiaryContainer, "on-tertiary-container" to colors.onTertiaryContainer,
+            "error" to colors.error, "on-error" to colors.onError,
+            "error-container" to colors.errorContainer, "on-error-container" to colors.onErrorContainer,
+            "surface" to colors.surface, "on-surface" to colors.onSurface, "on-surface-variant" to colors.onSurfaceVariant,
+            "surface-container-lowest" to colors.surfaceContainerLowest, "surface-container-low" to colors.surfaceContainerLow,
+            "surface-container" to colors.surfaceContainer, "surface-container-high" to colors.surfaceContainerHigh,
+            "surface-container-highest" to colors.surfaceContainerHighest,
+            "outline" to colors.outline, "outline-variant" to colors.outlineVariant,
+          ).forEach { (name, color) -> put(name, color.css()) }
+        },
+      )
     }.toString()
   }
   val call = "renderArtifact(${JsonPrimitive(artifact.kind.name)}, ${JsonPrimitive(artifact.source)}, $theme)"
+  Box(modifier) {
   AndroidView(
-    modifier = modifier.testTag("artifact-webview"),
+    modifier = Modifier.fillMaxSize().alpha(if (ready) 1f else 0f).testTag("artifact-webview"),
     factory = { context ->
       val assets = WebViewAssetLoader.Builder()
         .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
@@ -246,7 +279,16 @@ private fun ArtifactWebView(artifact: Artifact, modifier: Modifier = Modifier) {
           }
 
           override fun onPageFinished(view: WebView, url: String) {
-            if (url.startsWith(ASSETS)) view.evaluateJavascript(call, null)
+            if (!url.startsWith(ASSETS)) return
+            view.evaluateJavascript(call, null)
+            // Shown once drawn, so it never flashes half-styled. The app reads the page; the
+            // page has no way to reach the app.
+            fun poll(tries: Int) {
+              view.evaluateJavascript("document.body.dataset.ready === '1'") { done ->
+                if (done == "true" || tries <= 0) onReady() else view.postDelayed({ poll(tries - 1) }, 50)
+              }
+            }
+            poll(100)
           }
         }
         loadUrl(ASSETS + "view.html")
@@ -254,6 +296,8 @@ private fun ArtifactWebView(artifact: Artifact, modifier: Modifier = Modifier) {
     },
     onRelease = { it.destroy() },
   )
+  if (!ready) LoadingIndicator(Modifier.align(Alignment.Center))
+  }
 }
 
 private fun Color.css(): String = "#%06X".format(toArgb() and 0xFFFFFF)

@@ -28,8 +28,10 @@ const artifactDemo = "\n\nHere is the plan as a diagram:\n\n" +
 	"```\n\n" +
 	"And a planting timer:\n\n" +
 	"```html\n" +
-	`<!DOCTYPE html><html><head><title>Planting timer</title></head><body style="font-family:sans-serif">` +
-	`<h2>Days to planting</h2><p id="d">…</p>` +
+	`<!DOCTYPE html><html><head><title>Planting timer</title></head><body>` +
+	`<h1>Planting timer</h1><section><h3>Days to planting</h3><p id="d">…</p>` +
+	`<label>Last frost <input type="date" value="2027-04-20"></label></section>` +
+	`<p><button onclick="document.getElementById('d').textContent='Reminder set'">Remind me</button></p>` +
 	`<script>document.getElementById("d").textContent = 42 + " days";` +
 	`fetch("https://example.com/leak").then(() => document.body.append(" (network reached!)"), () => document.body.append(" (offline, as it should be)"));</script>` +
 	`</body></html>` + "\n" +

@@ -164,7 +164,11 @@ SHOW_ARTIFACT_SCHEMA = {
         "screen: a document (markdown), a self-contained web page (html), a diagram (mermaid), a chart "
         "(vega-lite JSON spec with inline data), an image (svg) or a table (csv). Use it for a finished "
         "piece of work the user will read, view or share, not for short answers. Web pages run with no "
-        "network access, so inline every script, style and piece of data. To revise an artifact, call "
+        "network access, so inline every script, style and piece of data. The app styles plain HTML, "
+        "charts and diagrams in its Material 3 theme: prefer plain semantic HTML (h1-h3, p, section, "
+        "table, button, input) and, for any colour you set, the CSS variables --md-sys-color-primary, "
+        "-on-primary, -primary-container, -surface, -surface-container, -on-surface, -on-surface-variant, "
+        "-outline and -error, so it matches light and dark. To revise an artifact, call "
         "again with the id the first call returned: the app shows it as a new version."
     ),
     "parameters": {

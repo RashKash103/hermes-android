@@ -7,18 +7,35 @@
      are bundled; an HTML artifact runs in a sandboxed frame that inherits this policy. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https://appassets.androidplatform.net/assets/artifacts/ 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <style>
-  html, body { margin: 0; height: 100%; background: var(--bg, #fff); color: var(--fg, #1b1b1f); font: 15px/1.4 sans-serif; }
-  #out { box-sizing: border-box; min-height: 100%; padding: 16px; display: flex; align-items: center; justify-content: center; }
-  #out.page { padding: 0; display: block; }
-  #out.chart { display: block; }
-  #out.table { display: block; overflow-x: auto; }
-  table { border-collapse: collapse; font-size: 14px; }
-  th, td { border: 1px solid var(--line, #c4c6d0); padding: 6px 10px; text-align: left; white-space: nowrap; }
-  th { font-weight: 600; }
-  #out.chart > .vega-embed { width: 100%; }
-  #out svg, #out img { max-width: 100%; height: auto; }
-  iframe { border: 0; width: 100%; height: 100%; background: #fff; }
-  .error { color: var(--err, #ba1a1a); white-space: pre-wrap; font-family: monospace; }
+  /* The app's Material 3 tokens arrive as --md-* from renderArtifact. */
+  html, body { margin: 0; background: var(--md-surface); color: var(--md-on-surface);
+    font: 400 16px/24px Roboto, system-ui, sans-serif; letter-spacing: 0.5px; -webkit-tap-highlight-color: transparent; }
+  #out { box-sizing: border-box; padding: 16px; }
+  /* Diagrams, charts and images sit on a tonal surface with the app's large corners. */
+  .panel { background: var(--md-surface-container); border-radius: 28px; padding: 20px 16px;
+    display: flex; justify-content: center; overflow: auto; }
+  .panel svg, .panel img { max-width: 100%; height: auto; }
+  #out.page { padding: 0; }
+  iframe { display: block; border: 0; width: 100%; background: var(--md-surface); }
+  .error { background: var(--md-error-container); color: var(--md-on-error-container); border-radius: 16px;
+    padding: 16px; white-space: pre-wrap; font: 400 14px/20px Roboto, sans-serif; }
+  /* Mermaid: no outlines, rounded nodes, the theme's lines. */
+  .panel .node rect, .panel .node polygon, .panel .node circle { stroke-width: 0 !important; }
+  .panel .node rect { rx: 16px; ry: 16px; }
+  .panel .edgePath path, .panel .flowchart-link { stroke-width: 2px !important; stroke-linecap: round; }
+  .panel .edgeLabel, .panel .edgeLabel rect, .panel .labelBkg { background: var(--md-surface-container-high) !important;
+    fill: var(--md-surface-container-high) !important; border-radius: 8px; }
+  .panel .cluster rect { rx: 20px; ry: 20px; }
+  /* Tables: Material data table. */
+  .table-wrap { background: var(--md-surface-container); border-radius: 28px; overflow: auto; }
+  table { border-collapse: collapse; width: 100%; font: 400 14px/20px Roboto, sans-serif; letter-spacing: 0.25px; }
+  th { font-weight: 500; text-align: left; color: var(--md-on-surface-variant); background: var(--md-surface-container-high);
+    position: sticky; top: 0; }
+  th, td { padding: 14px 16px; white-space: nowrap; border-bottom: 1px solid var(--md-outline-variant); }
+  tr:last-child td { border-bottom: 0; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .vega-embed { width: 100%; }
+  .vega-embed summary { display: none; }
 </style>
 <script src="vega.min.js"></script>
 <script src="vega-lite.min.js"></script>

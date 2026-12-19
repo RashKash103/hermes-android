@@ -1,5 +1,13 @@
-// Renders one artifact. The app calls renderArtifact once the page loads; nothing calls back.
+// Renders one artifact in the app's Material 3 look. The app calls renderArtifact once the page
+// loads, then reads document.body.dataset.ready to know when to show it; nothing calls back.
 "use strict";
+
+// The app's colour scheme as CSS custom properties: --md-primary, --md-on-surface, ...
+function applyTheme(theme) {
+  const root = document.documentElement;
+  root.style.colorScheme = theme.dark ? "dark" : "light";
+  for (const [name, value] of Object.entries(theme.colors)) root.style.setProperty("--md-" + name, value);
+}
 
 function showError(out, e) {
   out.className = "";
@@ -31,41 +39,174 @@ function parseCsv(text) {
   return rows;
 }
 
+function mermaidTheme(c, dark) {
+  return {
+    darkMode: dark,
+    background: "transparent",
+    fontFamily: "Roboto, system-ui, sans-serif",
+    fontSize: "15px",
+    primaryColor: c["primary-container"],
+    primaryTextColor: c["on-primary-container"],
+    primaryBorderColor: c["primary-container"],
+    secondaryColor: c["secondary-container"],
+    secondaryTextColor: c["on-secondary-container"],
+    secondaryBorderColor: c["secondary-container"],
+    tertiaryColor: c["tertiary-container"],
+    tertiaryTextColor: c["on-tertiary-container"],
+    tertiaryBorderColor: c["tertiary-container"],
+    mainBkg: c["primary-container"],
+    nodeBorder: c["primary-container"],
+    nodeTextColor: c["on-primary-container"],
+    lineColor: c["outline"],
+    textColor: c["on-surface"],
+    titleColor: c["on-surface"],
+    clusterBkg: c["surface-container-high"],
+    clusterBorder: c["outline-variant"],
+    edgeLabelBackground: c["surface-container-high"],
+    actorBkg: c["primary-container"],
+    actorBorder: c["primary-container"],
+    actorTextColor: c["on-primary-container"],
+    actorLineColor: c["outline"],
+    signalColor: c["on-surface"],
+    signalTextColor: c["on-surface"],
+    labelBoxBkgColor: c["secondary-container"],
+    labelBoxBorderColor: c["secondary-container"],
+    labelTextColor: c["on-secondary-container"],
+    noteBkgColor: c["tertiary-container"],
+    noteBorderColor: c["tertiary-container"],
+    noteTextColor: c["on-tertiary-container"],
+    pie1: c["primary"], pie2: c["tertiary"], pie3: c["secondary"], pie4: c["primary-container"],
+    pie5: c["tertiary-container"], pie6: c["secondary-container"],
+    pieStrokeColor: c["surface-container"],
+    pieOuterStrokeColor: c["surface-container"],
+    pieTitleTextColor: c["on-surface"],
+    pieSectionTextColor: c["on-primary"],
+    pieLegendTextColor: c["on-surface-variant"],
+    git0: c["primary"], git1: c["tertiary"], git2: c["secondary"],
+  };
+}
+
+function vegaConfig(c) {
+  const ink = c["on-surface-variant"];
+  return {
+    background: "transparent",
+    font: "Roboto, system-ui, sans-serif",
+    padding: 4,
+    view: { stroke: null },
+    title: { color: c["on-surface"], fontSize: 20, fontWeight: 400, anchor: "start", offset: 16, subtitleColor: ink },
+    axis: {
+      labelColor: ink, titleColor: ink, labelFontSize: 12, titleFontSize: 12, titleFontWeight: 500,
+      domain: false, ticks: false, labelPadding: 8, titlePadding: 12,
+      gridColor: c["outline-variant"], gridDash: [4, 4],
+    },
+    axisX: { grid: false, domain: true, domainColor: c["outline-variant"], labelAngle: 0, labelLimit: 96 },
+    axisBand: { grid: false },
+    legend: { labelColor: ink, titleColor: ink, labelFontSize: 12, titleFontWeight: 500, symbolType: "circle", orient: "bottom" },
+    range: { category: [c["primary"], c["tertiary"], c["secondary"], c["error"], c["on-primary-container"], c["on-tertiary-container"]] },
+    mark: { color: c["primary"] },
+    bar: { fill: c["primary"], cornerRadiusEnd: 8 },
+    line: { stroke: c["primary"], strokeWidth: 3, strokeCap: "round", strokeJoin: "round" },
+    point: { filled: true, size: 60 },
+    area: { fill: c["primary"], fillOpacity: 0.24, line: { stroke: c["primary"], strokeWidth: 3 } },
+    arc: { stroke: c["surface-container"], strokeWidth: 2, cornerRadius: 6 },
+    rect: { cornerRadius: 4 },
+    text: { color: c["on-surface"] },
+  };
+}
+
+// A Material base for plain HTML: the page's own styles come after it and win. Authors can use
+// the same tokens as --md-sys-color-*.
+function materialBase(c, dark) {
+  const vars = Object.entries(c).map(([k, v]) => `--md-sys-color-${k}:${v};`).join("");
+  return `<style data-material-base>
+:root{color-scheme:${dark ? "dark" : "light"};${vars}accent-color:${c.primary}}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;padding:16px 20px 32px;background:${c.surface};color:${c["on-surface"]};font:400 16px/24px Roboto,system-ui,sans-serif;letter-spacing:.5px}
+h1{font-size:32px;line-height:40px;font-weight:400;letter-spacing:0;margin:8px 0 16px}
+h2{font-size:24px;line-height:32px;font-weight:400;letter-spacing:0;margin:24px 0 12px}
+h3{font-size:22px;line-height:28px;font-weight:400;letter-spacing:0;margin:20px 0 8px}
+h4,h5,h6{font-size:16px;line-height:24px;font-weight:500;letter-spacing:.15px;margin:16px 0 8px}
+p{margin:0 0 12px}
+a{color:${c.primary}}
+small,figcaption,.caption{color:${c["on-surface-variant"]};font-size:12px;line-height:16px;letter-spacing:.4px}
+button,input[type=button],input[type=submit],input[type=reset]{font:500 14px/20px Roboto,sans-serif;letter-spacing:.1px;border:0;border-radius:20px;min-height:40px;padding:10px 24px;background:${c.primary};color:${c["on-primary"]};cursor:pointer}
+button:active{filter:brightness(.92)}
+button:disabled{background:${c["on-surface"]}1f;color:${c["on-surface"]}61}
+input:not([type=button]):not([type=submit]):not([type=reset]):not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea{font:400 16px/24px Roboto,sans-serif;color:${c["on-surface"]};background:transparent;border:1px solid ${c.outline};border-radius:4px;padding:12px 16px;box-sizing:border-box;max-width:100%}
+input:focus,select:focus,textarea:focus{outline:2px solid ${c.primary};outline-offset:-2px;border-color:transparent}
+label{color:${c["on-surface-variant"]};font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:14px;line-height:20px;background:${c["surface-container"]};border-radius:16px;overflow:hidden}
+th{text-align:left;font-weight:500;color:${c["on-surface-variant"]};background:${c["surface-container-high"]}}
+th,td{padding:12px 16px;border-bottom:1px solid ${c["outline-variant"]}}
+tr:last-child td{border-bottom:0}
+code,kbd,samp{font-family:monospace;font-size:14px;background:${c["surface-container-high"]};border-radius:6px;padding:2px 6px}
+pre{background:${c["surface-container-high"]};border-radius:16px;padding:16px;overflow:auto}
+pre code{background:none;padding:0}
+hr{border:0;border-top:1px solid ${c["outline-variant"]};margin:24px 0}
+blockquote{margin:12px 0;padding:4px 16px;border-left:4px solid ${c.primary};color:${c["on-surface-variant"]}}
+section,article,.card{background:${c["surface-container"]};border-radius:24px;padding:16px 20px;margin:0 0 16px}
+progress,meter{accent-color:${c.primary}}
+img,svg,video,canvas{max-width:100%;height:auto}
+</style>`;
+}
+
+function withBase(source, base) {
+  const viewport = /<meta[^>]+name=["']?viewport/i.test(source) ? "" :
+    '<meta name="viewport" content="width=device-width, initial-scale=1">';
+  if (/<head[^>]*>/i.test(source)) return source.replace(/<head[^>]*>/i, (m) => m + viewport + base);
+  if (/<html[^>]*>/i.test(source)) return source.replace(/<html[^>]*>/i, (m) => m + "<head>" + viewport + base + "</head>");
+  return "<!DOCTYPE html><html><head><meta charset=\"utf-8\">" + viewport + base + "</head><body>" + source + "</body></html>";
+}
+
+function panel(out) {
+  const p = document.createElement("div");
+  p.className = "panel";
+  out.appendChild(p);
+  return p;
+}
+
 window.renderArtifact = async function (kind, source, theme) {
   const out = document.getElementById("out");
-  const root = document.documentElement.style;
-  root.setProperty("--bg", theme.bg);
-  root.setProperty("--fg", theme.fg);
-  root.setProperty("--err", theme.error);
-  root.setProperty("--line", theme.line);
+  const c = theme.colors;
+  applyTheme(theme);
   try {
     switch (kind) {
       case "Mermaid": {
-        mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: theme.dark ? "dark" : "default" });
+        mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: "base",
+          themeVariables: mermaidTheme(c, theme.dark), flowchart: { curve: "basis", padding: 16 } });
         const { svg } = await mermaid.render("artifact", source);
-        out.innerHTML = svg;
-        // Fit the screen's width; pinch to zoom for detail.
-        const el = out.querySelector("svg");
+        const p = panel(out);
+        p.innerHTML = svg;
+        const el = p.querySelector("svg");
         if (el) {
-          el.style.maxWidth = "100%";
-          el.setAttribute("width", "100%");
-          el.removeAttribute("height");
+          // Readable first: its own size, scrolling sideways when wider than the screen.
+          const box = el.viewBox && el.viewBox.baseVal;
+          el.style.maxWidth = "none";
+          el.style.flexShrink = "0";
+          if (box && box.width) {
+            const scale = Math.max(1, Math.min(1.4, (p.clientWidth - 32) / box.width));
+            el.setAttribute("width", Math.round(box.width * scale));
+            el.setAttribute("height", Math.round(box.height * scale));
+          }
+          if (el.getBoundingClientRect().width > p.clientWidth) p.style.justifyContent = "flex-start";
         }
         break;
       }
       case "VegaLite":
       case "Vega": {
         const spec = JSON.parse(source);
-        if (kind === "VegaLite" && spec.width === undefined) {
-          spec.width = "container";
-          out.className = "chart";
+        // A single view fills the width; layered, faceted and concatenated ones keep their sizes.
+        if (kind === "VegaLite" && spec.mark !== undefined) {
+          if (spec.width === undefined) spec.width = "container";
+          if (spec.height === undefined) spec.height = 280;
         }
-        await vegaEmbed(out, spec, {
+        const p = panel(out);
+        p.style.display = "block";
+        await vegaEmbed(p, spec, {
           mode: kind === "Vega" ? "vega" : "vega-lite",
           actions: false,
           renderer: "svg",
-          theme: theme.dark ? "dark" : undefined,
-          config: { background: "transparent" },
+          config: vegaConfig(c),
           // Data only from the spec itself: no loader may fetch.
           loader: {
             load: () => Promise.reject(new Error("Charts can't load data from elsewhere.")),
@@ -79,21 +220,25 @@ window.renderArtifact = async function (kind, source, theme) {
         const img = document.createElement("img");
         img.alt = "";
         img.src = URL.createObjectURL(new Blob([source], { type: "image/svg+xml" }));
-        out.appendChild(img);
+        panel(out).appendChild(img);
         break;
       }
       case "Csv": {
-        out.className = "table";
+        const wrap = document.createElement("div");
+        wrap.className = "table-wrap";
         const table = document.createElement("table");
-        parseCsv(source).forEach((row, i) => {
+        const rows = parseCsv(source);
+        rows.forEach((row, i) => {
           const tr = table.insertRow();
           row.forEach((cell) => {
             const td = document.createElement(i === 0 ? "th" : "td");
             td.textContent = cell;
+            if (i > 0 && cell.trim() !== "" && !isNaN(Number(cell.replace(/[,%$€£]/g, "")))) td.className = "num";
             tr.appendChild(td);
           });
         });
-        out.appendChild(table);
+        wrap.appendChild(table);
+        out.appendChild(wrap);
         break;
       }
       case "Html": {
@@ -101,12 +246,13 @@ window.renderArtifact = async function (kind, source, theme) {
         out.className = "page";
         const frame = document.createElement("iframe");
         frame.setAttribute("sandbox", "allow-scripts");
-        frame.srcdoc = source;
+        frame.srcdoc = withBase(source, materialBase(c, theme.dark));
         out.appendChild(frame);
         // Percent and vh heights come out as zero in this WebView; follow the viewport instead.
         const fit = () => { frame.style.height = window.innerHeight + "px"; };
         fit();
         window.addEventListener("resize", fit);
+        await new Promise((done) => { frame.onload = done; setTimeout(done, 1500); });
         break;
       }
       default:
@@ -114,5 +260,7 @@ window.renderArtifact = async function (kind, source, theme) {
     }
   } catch (e) {
     showError(out, e);
+  } finally {
+    document.body.dataset.ready = "1";
   }
 };
