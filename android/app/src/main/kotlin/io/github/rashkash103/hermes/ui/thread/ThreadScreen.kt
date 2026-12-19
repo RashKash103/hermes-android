@@ -96,6 +96,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.rashkash103.hermes.R
 import io.github.rashkash103.hermes.core.rpc.ConnectionState
 import io.github.rashkash103.hermes.data.ModelChoice
+import io.github.rashkash103.hermes.data.ThreadExport
 import io.github.rashkash103.hermes.data.ThreadFind
 import io.github.rashkash103.hermes.data.Transcript
 import io.github.rashkash103.hermes.data.TranscriptItem
@@ -354,6 +355,14 @@ fun ThreadScreen(
     findQuery = ""
   }
   androidx.activity.compose.BackHandler(enabled = finding) { closeFind() }
+  var exporting by rememberSaveable { mutableStateOf(false) }
+  if (exporting && transcript != null) {
+    ExportSheet(
+      transcript,
+      title = if (state.isMain) "Main" else transcript.title.orEmpty(),
+      onDismiss = { exporting = false },
+    )
+  }
   val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
   val snackbar = remember { SnackbarHostState() }
   LaunchedEffect(state.error) {
@@ -414,6 +423,7 @@ fun ThreadScreen(
         },
         onCheckpoints = events.onOpenCheckpoints,
           onFind = { finding = true },
+          onExport = { exporting = true },
         )
       }
     },
@@ -514,6 +524,7 @@ private fun ThreadTopBar(
   onMove: () -> Unit,
   onCheckpoints: () -> Unit = {},
   onFind: () -> Unit = {},
+  onExport: () -> Unit = {},
 ) {
   var menu by remember { mutableStateOf(false) }
   TopAppBar(
@@ -567,6 +578,15 @@ private fun ThreadTopBar(
                 onFind()
               },
               modifier = Modifier.testTag("thread-find"),
+            )
+            DropdownMenuItem(
+              text = { Text("Export thread") },
+              leadingIcon = { Icon(painterResource(R.drawable.ic_share), contentDescription = null) },
+              onClick = {
+                menu = false
+                onExport()
+              },
+              modifier = Modifier.testTag("thread-export"),
             )
             DropdownMenuItem(
               text = { Text("Checkpoints") },
@@ -1194,4 +1214,78 @@ internal fun FindBar(
       }
     },
   )
+}
+
+/** A thread's text is shared as text up to this many characters; longer, it's saved as a file. */
+private const val MAX_SHARED_TEXT = 200_000
+
+/** Export a thread as Markdown: share it as text, or save it as a file through the system picker. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+internal fun ExportSheet(transcript: Transcript, title: String, onDismiss: () -> Unit) {
+  val context = androidx.compose.ui.platform.LocalContext.current
+  var tools by rememberSaveable { mutableStateOf(false) }
+  var note by remember { mutableStateOf<String?>(null) }
+  val markdown = remember(transcript.items, tools) { ThreadExport.markdown(transcript, title, tools) }
+  val save = androidx.activity.compose.rememberLauncherForActivityResult(
+    androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/markdown"),
+  ) { uri ->
+    if (uri == null) return@rememberLauncherForActivityResult
+    note = runCatching {
+      context.contentResolver.openOutputStream(uri)?.use { it.write(markdown.toByteArray()) } ?: error("no stream")
+    }.fold(onSuccess = { onDismiss(); null }, onFailure = { "Couldn't save it there" })
+  }
+  androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.testTag("export-sheet")) {
+    ExportOptions(
+      tools = tools,
+      onTools = { tools = it },
+      note = note,
+      onSave = { save.launch(ThreadExport.fileName(title)) },
+      onShare = {
+        if (markdown.length > MAX_SHARED_TEXT) {
+          note = "Too long to share as text. Save it to Files instead."
+        } else {
+          val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(android.content.Intent.EXTRA_SUBJECT, title.ifBlank { "Hermes thread" })
+            .putExtra(android.content.Intent.EXTRA_TEXT, markdown)
+          context.startActivity(android.content.Intent.createChooser(send, "Share thread"))
+          onDismiss()
+        }
+      },
+    )
+  }
+}
+
+/** The export sheet's content: whether to include tool calls, then save or share. */
+@Composable
+fun ExportOptions(tools: Boolean, onTools: (Boolean) -> Unit, note: String?, onSave: () -> Unit, onShare: () -> Unit) {
+  Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Text("Export thread", style = MaterialTheme.typography.titleLarge)
+    Text(
+      "As Markdown: your messages and Hermes' replies, without its reasoning.",
+      style = MaterialTheme.typography.bodyMedium,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+      Text("Include tool calls", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+      androidx.compose.material3.Switch(checked = tools, onCheckedChange = onTools, modifier = Modifier.testTag("export-tools"))
+    }
+    note?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+      androidx.compose.material3.OutlinedButton(
+        onClick = onSave,
+        shapes = androidx.compose.material3.ButtonDefaults.shapes(),
+        modifier = Modifier.testTag("export-save"),
+      ) { Text("Save to Files") }
+      androidx.compose.material3.Button(
+        onClick = onShare,
+        shapes = androidx.compose.material3.ButtonDefaults.shapes(),
+        modifier = Modifier.testTag("export-share"),
+      ) {
+        Icon(painterResource(R.drawable.ic_share), null, Modifier.size(androidx.compose.material3.ButtonDefaults.IconSize))
+        androidx.compose.foundation.layout.Spacer(Modifier.size(androidx.compose.material3.ButtonDefaults.IconSpacing))
+        Text("Share")
+      }
+    }
+  }
 }

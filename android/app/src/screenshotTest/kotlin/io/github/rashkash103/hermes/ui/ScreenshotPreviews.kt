@@ -832,3 +832,12 @@ fun ScheduledJobsList() = HermesTheme(dynamicColor = false) {
     now = now, zone = java.time.ZoneId.of("America/New_York"),
   )
 }
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ThreadExportOptions() = HermesTheme {
+  androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow) {
+    io.github.rashkash103.hermes.ui.thread.ExportOptions(tools = true, onTools = {}, note = null, onSave = {}, onShare = {})
+  }
+}
