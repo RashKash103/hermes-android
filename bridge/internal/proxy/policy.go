@@ -59,6 +59,11 @@ var allowed = map[string]check{
 	// sessions have children or processes running (methods_subagents.py "subagent.list", "subagent.roster").
 	"subagent.list":   nil,
 	"subagent.roster": nil,
+	// Background processes of a session the socket owns: list them, and kill one
+	// (methods_tools.py "process.kill" checks the process is the session's). process.stop, which
+	// kills every process on the host, stays off.
+	"process.list": nil,
+	"process.kill": nil,
 	// Files for the next turn, sent as bytes (attachments.go).
 	"image.attach_bytes": attachRule("image.attach_bytes"),
 	"media.attach_bytes": attachRule("media.attach_bytes"),

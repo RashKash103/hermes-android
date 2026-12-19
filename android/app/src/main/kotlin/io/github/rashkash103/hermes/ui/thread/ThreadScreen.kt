@@ -160,6 +160,8 @@ fun ThreadRoute(
       onPrefillUsed = viewModel::prefillUsed,
       onOpenSubagent = onOpenSubagent,
       onStopSubagent = viewModel::stopSubagent,
+      onRefreshProcesses = viewModel::refreshProcesses,
+      onKillProcess = viewModel::killProcess,
       onReviewMemory = onReviewMemory,
       onQueued = viewModel::queued,
       onVoiceNote = viewModel::voiceNote,
@@ -188,6 +190,9 @@ data class ThreadEventActions(
   val onOpenSubagent: (sessionId: String, Subagent) -> Unit = { _, _ -> },
   /** Stop a running subagent from its row. */
   val onStopSubagent: ((Subagent) -> Unit)? = null,
+  /** Read the thread's background processes again, and stop one. */
+  val onRefreshProcesses: () -> Unit = {},
+  val onKillProcess: ((String) -> Unit)? = null,
   /** Open the memory writes waiting for review. */
   val onReviewMemory: (() -> Unit)? = null,
   val onQueued: (key: String, retry: Boolean) -> Unit = { _, _ -> },
@@ -264,7 +269,10 @@ fun ThreadScreen(
     }
     events.onRevealed()
   }
-  if (processesOpen && transcript != null) ProcessesSheet(transcript.processes.values, onDismiss = { processesOpen = false })
+  if (processesOpen && transcript != null) {
+    LaunchedEffect(Unit) { events.onRefreshProcesses() }
+    ProcessesSheet(transcript.processes.values, onDismiss = { processesOpen = false }, onStop = events.onKillProcess)
+  }
   val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
   val snackbar = remember { SnackbarHostState() }
   LaunchedEffect(state.error) {

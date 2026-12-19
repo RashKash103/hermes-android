@@ -305,7 +305,14 @@ data class HermesNotification(
 )
 
 /** Output of a background process a turn started (agent.terminal.output), capped at [MAX_OUTPUT] chars. */
-data class ProcessOutput(val id: String, val output: String, val open: Boolean = true) {
+data class ProcessOutput(
+  val id: String,
+  val output: String,
+  val open: Boolean = true,
+  /** What was run, once process.list has said. */
+  val command: String? = null,
+  val exitCode: Int? = null,
+) {
   companion object {
     const val MAX_OUTPUT = 64 * 1024
   }

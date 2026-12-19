@@ -174,6 +174,7 @@ class ThreadRepository(
       _transcript.update { t -> t?.let { pending.fold(it) { acc, e -> TranscriptReducer.apply(acc, e) } } }
     }
     reconcileSubagents()
+    refreshProcesses()
   }
 
   /** Corrects the subagent cards from what Hermes says is live (subagent.list); best effort. */
@@ -187,6 +188,32 @@ class ThreadRepository(
       return // an older Hermes, or offline: the events stay as they were
     }
     _transcript.update { t -> t?.takeIf { it.sessionId == id }?.let { TranscriptReducer.subagentRoster(it, roster) } ?: t }
+  }
+
+  /** Reads this thread's background processes (process.list); best effort. */
+  suspend fun refreshProcesses() {
+    val id = _transcript.value?.sessionId ?: return
+    val list = try {
+      gateway.call("process.list", buildJsonObject { put("session_id", id) }) as? JsonObject ?: return
+    } catch (e: kotlinx.coroutines.CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      return
+    }
+    _transcript.update { t -> t?.takeIf { it.sessionId == id }?.let { TranscriptReducer.processRoster(it, list) } ?: t }
+  }
+
+  /** Kills one background process this thread started (process.kill). */
+  suspend fun killProcess(processId: String) {
+    val id = _transcript.value?.sessionId ?: return
+    gateway.call(
+      "process.kill",
+      buildJsonObject {
+        put("session_id", id)
+        put("process_id", processId)
+      },
+    )
+    refreshProcesses()
   }
 
   /** Stops one delegated child (subagent.interrupt), from its row in the thread. */

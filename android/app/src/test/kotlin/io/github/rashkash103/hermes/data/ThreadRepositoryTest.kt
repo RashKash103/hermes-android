@@ -68,8 +68,8 @@ class ThreadRepositoryTest {
     val r = repo(gw, opened)
     r.open(null)
     runCurrent()
-    assertEquals("session.create", gw.calls.single { it.first != "subagent.list" }.first)
-    assertEquals("gui", gw.calls.single { it.first != "subagent.list" }.second.string("source"))
+    assertEquals("session.create", gw.calls.single { it.first !in setOf("subagent.list", "process.list") }.first)
+    assertEquals("gui", gw.calls.single { it.first !in setOf("subagent.list", "process.list") }.second.string("source"))
     assertEquals("s1", r.transcript.value?.sessionId)
     assertEquals(listOf("s1"), opened)
   }
@@ -254,7 +254,7 @@ class ThreadRepositoryTest {
     val r = repo(gw)
     r.open("gone")
     runCurrent()
-    assertEquals(listOf("session.resume", "session.create"), gw.calls.map { it.first }.filter { it != "subagent.list" })
+    assertEquals(listOf("session.resume", "session.create"), gw.calls.map { it.first }.filter { it != "subagent.list" && it != "process.list" })
     assertEquals("s1", r.transcript.value?.sessionId)
     assertEquals(null, r.error.value)
   }
@@ -320,7 +320,7 @@ class ThreadRepositoryTest {
     runCurrent()
     r.steer("use tabs")
     runCurrent()
-    assertEquals(listOf("session.resume", "session.steer", "prompt.submit"), gw.calls.map { it.first }.filter { it != "config.set" && it != "subagent.list" })
+    assertEquals(listOf("session.resume", "session.steer", "prompt.submit"), gw.calls.map { it.first }.filter { it != "config.set" && it != "subagent.list" && it != "process.list" })
     val row = r.transcript.value!!.items.single() as TranscriptItem.User
     assertFalse(row.steer)
     assertEquals("use tabs", row.text)

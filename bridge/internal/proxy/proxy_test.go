@@ -100,6 +100,8 @@ func TestPolicy(t *testing.T) {
 		{`{"jsonrpc":"2.0","id":46,"method":"llm.oneshot","params":"x"}`, "operation_not_allowed"},
 		{`{"jsonrpc":"2.0","id":49,"method":"plugin.hermes-android.transcribe","params":{"audio_base64":"eA==","ext":"m4a","path":"/etc/passwd"}}`, "invalid_params"},
 		{`{"jsonrpc":"2.0","id":50,"method":"plugin.hermes-android.prompts","params":{}}`, "method_not_allowed"},
+		{`{"jsonrpc":"2.0","id":52,"method":"process.stop","params":{}}`, "method_not_allowed"},
+		{`{"jsonrpc":"2.0","id":53,"method":"process.kill","params":{"session_id":"s1","process_id":"p1"}}`, ""},
 		// No provider credentials through the bridge.
 		{`{"jsonrpc":"2.0","id":20,"method":"model.save_key","params":{"provider":"x","api_key":"k"}}`, "method_not_allowed"},
 		{`{"jsonrpc":"2.0","id":21,"method":"session.create","params":{"api_key":"k"}}`, "credentials_not_allowed"},

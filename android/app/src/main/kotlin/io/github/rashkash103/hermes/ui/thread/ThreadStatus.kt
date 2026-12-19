@@ -293,7 +293,7 @@ fun NotificationBanners(notifications: List<HermesNotification>, onDismiss: (Str
 
 /** Output of the background processes Hermes started, newest last. */
 @Composable
-fun ProcessesSheet(processes: Collection<ProcessOutput>, onDismiss: () -> Unit) {
+fun ProcessesSheet(processes: Collection<ProcessOutput>, onDismiss: () -> Unit, onStop: ((String) -> Unit)? = null) {
   ModalBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.testTag("processes-sheet")) {
     Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
       Text("Processes", style = MaterialTheme.typography.titleLarge)
@@ -302,7 +302,33 @@ fun ProcessesSheet(processes: Collection<ProcessOutput>, onDismiss: () -> Unit) 
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
           Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (p.open) LoadingIndicator(Modifier.size(20.dp)) else Icon(painterResource(R.drawable.ic_check_circle), "Finished", Modifier.size(20.dp))
-            Text(p.id, style = MaterialTheme.typography.labelLarge.merge(CodeStyle))
+            Column(Modifier.weight(1f)) {
+              Text(
+                p.command ?: p.id,
+                style = MaterialTheme.typography.labelLarge.merge(CodeStyle),
+                maxLines = 2,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+              )
+              val state = when {
+                p.open -> "Running"
+                p.exitCode == null -> "Finished"
+                p.exitCode == 0 -> "Finished"
+                p.exitCode < 0 -> "Stopped"
+                else -> "Exited with ${p.exitCode}"
+              }
+              Text(state, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (p.open && onStop != null) {
+              var stopping by remember(p.id) { mutableStateOf(false) }
+              androidx.compose.material3.OutlinedButton(
+                onClick = {
+                  stopping = true
+                  onStop(p.id)
+                },
+                enabled = !stopping,
+                modifier = Modifier.testTag("process-stop-${p.id}"),
+              ) { Text("Stop") }
+            }
           }
           Surface(color = MaterialTheme.colorScheme.surfaceContainerHighest, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
             SelectionContainer {

@@ -833,3 +833,39 @@ func TestAttachmentsThroughTheProxy(t *testing.T) {
 		t.Fatalf("reply: %v", done["text"])
 	}
 }
+
+// A background process the thread started: listed, then stopped; process.stop (every process on
+// the host) stays refused.
+func TestBackgroundProcessesThroughTheProxy(t *testing.T) {
+	e := newEnv(t)
+	d := e.pair("phone")
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	ws, _, err := d.dialWS(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	c := &rpc{t: t, ws: ws}
+	c.read(ctx)
+	sid := c.call(ctx, "session.create", map[string]any{"source": "gui"})["result"].(map[string]any)["session_id"].(string)
+	c.call(ctx, "prompt.submit", map[string]any{"session_id": sid, "text": "start a server /serve", "submission_id": "sub_1"})
+	c.waitEvent(ctx, "agent.terminal.output")
+
+	list := c.call(ctx, "process.list", map[string]any{"session_id": sid})
+	procs, _ := list["result"].(map[string]any)["processes"].([]any)
+	if len(procs) != 1 {
+		t.Fatalf("process.list: %v", list)
+	}
+	p := procs[0].(map[string]any)
+	if p["status"] != "running" || p["command"] == "" {
+		t.Fatalf("process: %v", p)
+	}
+	kill := c.call(ctx, "process.kill", map[string]any{"session_id": sid, "process_id": p["session_id"]})
+	if r, _ := kill["result"].(map[string]any); r["status"] != "killed" {
+		t.Fatalf("process.kill: %v", kill)
+	}
+	if r := c.call(ctx, "process.stop", map[string]any{}); r["error"] == nil {
+		t.Fatalf("process.stop passed: %v", r)
+	}
+}

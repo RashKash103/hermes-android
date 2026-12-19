@@ -285,7 +285,7 @@ object TranscriptReducer {
         val chunk = p.string("chunk").orEmpty()
         val old = t.processes[id]
         val output = ((old?.output ?: "") + chunk).takeLast(ProcessOutput.MAX_OUTPUT)
-        t.copy(processes = t.processes + (id to ProcessOutput(id, output, open = true)))
+        t.copy(processes = t.processes + (id to (old?.copy(output = output, open = true) ?: ProcessOutput(id, output))))
       }
       "terminal.close" -> {
         val id = p.string("process_id") ?: return t
@@ -668,6 +668,28 @@ object TranscriptReducer {
       tools = if (tool != null && merged.tools.lastOrNull()?.startsWith(tool) != true) (merged.tools + tool).takeLast(Payloads.MAX_LINES) else merged.tools,
       background = background,
     )
+  }
+
+  /**
+   * process.list's answer (methods_tools_processes.py): the session's background processes, each
+   * with its command, status and the end of its output. Fills in what the stream missed.
+   */
+  fun processRoster(t: Transcript, list: JsonObject): Transcript {
+    val rows = list.objects("processes").mapNotNull { row ->
+      val id = row.string("session_id") ?: return@mapNotNull null
+      val old = t.processes[id]
+      val tail = row.string("output_tail") ?: row.string("output_preview").orEmpty()
+      // The stream's copy is longer when the app watched it all; the tail when it didn't.
+      val output = if ((old?.output?.length ?: 0) >= tail.length) old?.output.orEmpty() else tail
+      id to ProcessOutput(
+        id = id,
+        output = output.takeLast(ProcessOutput.MAX_OUTPUT),
+        open = row.string("status") == "running",
+        command = row.string("command") ?: old?.command,
+        exitCode = row.long("exit_code")?.toInt() ?: old?.exitCode,
+      )
+    }
+    return if (rows.isEmpty()) t else t.copy(processes = t.processes + rows)
   }
 
   /** One card per MoA iteration: progress, then references, then the aggregator (moa_loop.py). */

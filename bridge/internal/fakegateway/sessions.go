@@ -140,7 +140,8 @@ type session struct {
 	admission  string
 	steers     []string
 	children   map[string]*child // delegated children by subagent_id
-	attached   []string          // files queued for the next turn
+	procs      map[string]*process
+	attached   []string // files queued for the next turn
 	// submissions maps each submission id to its admission: a repeat is the same turn.
 	submissions map[string]string
 	prompts     map[string]*prompt

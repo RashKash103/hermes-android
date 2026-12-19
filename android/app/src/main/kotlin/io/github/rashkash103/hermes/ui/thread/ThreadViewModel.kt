@@ -375,6 +375,25 @@ class ThreadViewModel @Inject constructor(
     }
   }
 
+  fun refreshProcesses() {
+    viewModelScope.launch { repository.refreshProcesses() }
+  }
+
+  /** Stops one background process from the processes sheet. */
+  fun killProcess(id: String) {
+    viewModelScope.launch {
+      try {
+        repository.killProcess(id)
+      } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+      } catch (e: RpcException) {
+        notice.value = e.describe()
+      } catch (e: Exception) {
+        notice.value = "Not connected; the process wasn't stopped."
+      }
+    }
+  }
+
   /** Stops one running subagent from its row in the thread. */
   fun stopSubagent(agent: io.github.rashkash103.hermes.data.Subagent) {
     viewModelScope.launch {

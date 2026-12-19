@@ -53,6 +53,7 @@ type Options struct {
 
 // Server is a running fake gateway.
 type Server struct {
+	procCount  int
 	opts       Options
 	InstanceID string
 	ProfileID  string

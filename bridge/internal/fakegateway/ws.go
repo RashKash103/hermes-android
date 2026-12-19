@@ -377,6 +377,26 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 			return nil, e
 		}
 		return s.detach(p.SessionID, p.Path)
+	case "process.list":
+		var p struct {
+			SessionID string `json:"session_id"`
+		}
+		if e := decode(params, []string{"session_id", "profile"}, &p); e != nil {
+			return nil, e
+		}
+		return s.listProcesses(p.SessionID)
+	case "process.kill":
+		var p struct {
+			SessionID string `json:"session_id"`
+			ProcessID string `json:"process_id"`
+		}
+		if e := decode(params, []string{"session_id", "process_id", "profile"}, &p); e != nil {
+			return nil, e
+		}
+		if p.ProcessID == "" {
+			return nil, &rpcError{Code: 4012, Message: "process_id required"}
+		}
+		return s.killProcess(p.SessionID, p.ProcessID)
 	case "subagent.list":
 		var p struct {
 			SessionID string `json:"session_id"`
