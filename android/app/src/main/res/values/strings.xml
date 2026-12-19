@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Hermes</string>
+    <string name="new_thread">New thread</string>
 </resources>

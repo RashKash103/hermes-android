@@ -18,6 +18,7 @@ import io.github.rashkash103.hermes.core.signing.BiometricGate
 import io.github.rashkash103.hermes.push.Notifier
 import io.github.rashkash103.hermes.data.GlobalEvents
 import io.github.rashkash103.hermes.data.SettingsStore
+import io.github.rashkash103.hermes.capture.NewThreadTile
 import io.github.rashkash103.hermes.data.Shared
 import io.github.rashkash103.hermes.data.SharedText
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -61,6 +62,7 @@ class MainActivity : ComponentActivity() {
       openSession = sessionOf(intent)
       shared = sharedOf(intent)
       deliverSignInRedirect(intent)
+      offerShortcut()
     }
     setContent {
       val useHermesColors by settings.useHermesColors.collectAsStateWithLifecycle(initialValue = false)
@@ -110,7 +112,20 @@ class MainActivity : ComponentActivity() {
   private fun sessionOf(intent: Intent?): String? =
     intent?.takeIf { it.action == Notifier.ACTION_OPEN_THREAD }?.getStringExtra(Notifier.EXTRA_SESSION_ID)
 
+  /** Long-press the app icon: New thread. */
+  private fun offerShortcut() {
+    val shortcuts = getSystemService(android.content.pm.ShortcutManager::class.java) ?: return
+    val shortcut = android.content.pm.ShortcutInfo.Builder(this, "new_thread")
+      .setShortLabel(getString(R.string.new_thread))
+      .setIcon(android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_shortcut_new_thread))
+      .setIntent(NewThreadTile.newThreadIntent(this))
+      .build()
+    runCatching { shortcuts.dynamicShortcuts = listOf(shortcut) }
+  }
+
   private fun sharedOf(intent: Intent?): Shared? = intent?.let {
+    // The tile and the shortcut: a new, empty thread.
+    if (it.action == NewThreadTile.ACTION_NEW_THREAD) return@let Shared(null, emptyList())
     val streams = when (it.action) {
       Intent.ACTION_SEND -> listOfNotNull(it.getParcelableExtra(Intent.EXTRA_STREAM, android.net.Uri::class.java))
       Intent.ACTION_SEND_MULTIPLE -> it.getParcelableArrayListExtra(Intent.EXTRA_STREAM, android.net.Uri::class.java).orEmpty()
