@@ -87,6 +87,8 @@ type Server struct {
 	closed   bool
 	// artifacts is what the plugin keeps of each show_artifact id: its newest version.
 	artifacts map[string]map[string]any
+	// cron is the profile's scheduled jobs (cron.manage); nil until first read.
+	cron []map[string]any
 }
 
 // Start launches the control socket and the WebSocket listener.

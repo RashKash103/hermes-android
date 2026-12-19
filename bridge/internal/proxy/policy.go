@@ -75,6 +75,8 @@ var allowed = map[string]check{
 	"session.context_breakdown": nil,
 	"rollback.list":             nil,
 	"rollback.diff":             nil,
+	// Scheduled jobs: list, pause, resume, remove; never add (cron.go).
+	"cron.manage": cronManage,
 	// Files for the next turn, sent as bytes (attachments.go).
 	"image.attach_bytes": attachRule("image.attach_bytes"),
 	"media.attach_bytes": attachRule("media.attach_bytes"),

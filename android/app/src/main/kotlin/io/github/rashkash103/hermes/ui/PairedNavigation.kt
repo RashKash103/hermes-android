@@ -47,6 +47,9 @@ data object MemoryKey : NavKey
 @Serializable
 data object DevicesKey : NavKey
 
+@Serializable
+data object JobsKey : NavKey
+
 /** A thread; [sessionId] null starts a new one. */
 @Serializable
 data class ThreadKey(
@@ -149,6 +152,7 @@ private fun PairedNavigationContent(
           onUnpair = onUnpair,
           onSettings = { backStack.add(SettingsKey) },
           onOpenMemory = { open(MemoryKey) },
+          onOpenJobs = { open(JobsKey) },
           selectedId = backStack.filterIsInstance<ThreadKey>().lastOrNull()?.sessionId,
         )
       }
@@ -157,6 +161,9 @@ private fun PairedNavigationContent(
       }
       entry<MemoryKey>(metadata = ListDetailSceneStrategy.detailPane()) {
         io.github.rashkash103.hermes.ui.memory.MemoryRoute(onBack = pop)
+      }
+      entry<JobsKey>(metadata = ListDetailSceneStrategy.detailPane()) {
+        io.github.rashkash103.hermes.ui.jobs.JobsRoute(onBack = pop)
       }
       entry<DevicesKey> {
         DevicesRoute(onBack = pop)

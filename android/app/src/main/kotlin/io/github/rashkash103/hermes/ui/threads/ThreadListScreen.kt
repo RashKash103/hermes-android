@@ -95,6 +95,7 @@ fun ThreadListRoute(
   /** The thread open beside the list, shown as selected. */
   selectedId: String? = null,
   onOpenMemory: () -> Unit = {},
+  onOpenJobs: () -> Unit = {},
   viewModel: ThreadListViewModel = hiltViewModel(),
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
@@ -113,6 +114,7 @@ fun ThreadListRoute(
     onSettings = onSettings,
     selectedId = selectedId,
     onOpenMemory = onOpenMemory,
+    onOpenJobs = onOpenJobs,
     onDismissSetup = viewModel::dismissSetupError,
     onDismissChallenge = viewModel::dismissChallenge,
     folderActions = FolderActions(
@@ -144,6 +146,7 @@ fun ThreadListScreen(
   onSettings: () -> Unit = {},
   selectedId: String? = null,
   onOpenMemory: () -> Unit = {},
+  onOpenJobs: () -> Unit = {},
   onDismissSetup: () -> Unit = {},
   onDismissChallenge: () -> Unit = {},
   folderActions: FolderActions = FolderActions(),
@@ -184,7 +187,7 @@ fun ThreadListScreen(
     topBar = {
       LargeFlexibleTopAppBar(
         title = { Text("Threads") },
-        actions = { OverflowMenu(onSettings, onUnpair) },
+        actions = { OverflowMenu(onSettings, onUnpair, onOpenJobs) },
         scrollBehavior = scrollBehavior,
       )
     },
@@ -350,13 +353,17 @@ fun ThreadListScreen(
 }
 
 @Composable
-private fun OverflowMenu(onSettings: () -> Unit, onUnpair: () -> Unit) {
+private fun OverflowMenu(onSettings: () -> Unit, onUnpair: () -> Unit, onJobs: () -> Unit = {}) {
   var open by remember { mutableStateOf(false) }
   Box {
     IconButton(onClick = { open = true }) {
       Icon(painterResource(R.drawable.ic_more_vert), contentDescription = "More options")
     }
     DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+      DropdownMenuItem(text = { Text("Scheduled jobs") }, modifier = Modifier.testTag("menu-jobs"), onClick = {
+        open = false
+        onJobs()
+      })
       DropdownMenuItem(text = { Text("Settings") }, modifier = Modifier.testTag("menu-settings"), onClick = {
         open = false
         onSettings()

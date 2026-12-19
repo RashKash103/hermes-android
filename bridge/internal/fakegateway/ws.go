@@ -397,6 +397,8 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 			return s.controlRead(p.SessionID)
 		}
 		return s.controlAction(p.SessionID, p.Action)
+	case "cron.manage":
+		return s.cronManage(params)
 	case "session.context_breakdown":
 		var p struct {
 			SessionID string `json:"session_id"`

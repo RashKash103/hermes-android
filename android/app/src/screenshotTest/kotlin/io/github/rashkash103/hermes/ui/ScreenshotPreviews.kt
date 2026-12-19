@@ -808,3 +808,27 @@ fun ContextBreakdownSheet() = HermesTheme(dynamicColor = false) {
     }
   }
 }
+
+/** Scheduled jobs: one running, one whose last run failed, one paused. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ScheduledJobsList() = HermesTheme(dynamicColor = false) {
+  val now = java.time.Instant.parse("2026-12-19T17:00:00Z")
+  fun job(id: String, name: String, schedule: String, prompt: String, paused: Boolean, next: String?, last: String?, status: String?, error: String? = null, skills: List<String> = emptyList()) =
+    io.github.rashkash103.hermes.data.ScheduledJob(
+      id, name, schedule, prompt, skills, paused, if (paused) "paused" else "scheduled",
+      next?.let(java.time.Instant::parse), last?.let(java.time.Instant::parse), status, error,
+    )
+  io.github.rashkash103.hermes.ui.jobs.JobsScreen(
+    io.github.rashkash103.hermes.ui.jobs.JobsUiState(
+      jobs = listOf(
+        job("m1", "Morning brief", "every day at 08:00", "Summarize my calendar, the weather and anything that needs me today.", false, "2026-12-20T13:00:00Z", "2026-12-19T13:00:00Z", "ok"),
+        job("r1", "Release check", "Mon, Thu at 10:00", "Research date changes for my tracked releases.", false, "2026-12-21T15:00:00Z", "2026-12-17T15:00:00Z", "error", "web_search: rate limited", listOf("release-tracker")),
+        job("p1", "Weekly review", "Sun at 18:00", "Review the week's threads and suggest what to follow up on.", true, null, null, null),
+      ),
+    ),
+    onBack = {}, onRefresh = {}, onPause = { _, _ -> }, onRemove = {},
+    now = now, zone = java.time.ZoneId.of("America/New_York"),
+  )
+}
