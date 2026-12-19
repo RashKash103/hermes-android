@@ -11,6 +11,10 @@
   #out { box-sizing: border-box; min-height: 100%; padding: 16px; display: flex; align-items: center; justify-content: center; }
   #out.page { padding: 0; display: block; }
   #out.chart { display: block; }
+  #out.table { display: block; overflow-x: auto; }
+  table { border-collapse: collapse; font-size: 14px; }
+  th, td { border: 1px solid var(--line, #c4c6d0); padding: 6px 10px; text-align: left; white-space: nowrap; }
+  th { font-weight: 600; }
   #out.chart > .vega-embed { width: 100%; }
   #out svg, #out img { max-width: 100%; height: auto; }
   iframe { border: 0; width: 100%; height: 100%; background: #fff; }

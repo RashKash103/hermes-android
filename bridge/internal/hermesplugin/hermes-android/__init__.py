@@ -13,11 +13,17 @@ from the right state. Nothing here can answer or change a prompt.
 Hermes' own speech-to-text (``stt.provider``), as Matrix voice messages are. It takes the audio's
 bytes, never a path, writes them to a private temporary file, deletes it after, and returns only
 the text: the phone then sends that as a message the usual way.
+
+The ``show_artifact`` tool lets the agent hand the user something to look at: a document, web
+page, diagram, chart, image or table. The app draws the call itself as a card that opens full
+screen (from the call's arguments, live and in the stored transcript), so the tool only checks
+the input and names the artifact; it stores nothing and sends nothing anywhere.
 """
 from __future__ import annotations
 
 import base64
 import binascii
+import json
 import logging
 import os
 import tempfile
@@ -147,9 +153,82 @@ def transcribe(params=None, **_ignored) -> dict:
     return {"text": text.strip() if isinstance(text, str) else ""}
 
 
+ARTIFACT_KINDS = ("markdown", "html", "mermaid", "vega-lite", "svg", "csv")
+MAX_ARTIFACT_CHARS = 200_000
+MAX_TITLE_CHARS = 120
+
+SHOW_ARTIFACT_SCHEMA = {
+    "name": "show_artifact",
+    "description": (
+        "Show the user something to look at or keep in their Hermes Android app, where it opens full "
+        "screen: a document (markdown), a self-contained web page (html), a diagram (mermaid), a chart "
+        "(vega-lite JSON spec with inline data), an image (svg) or a table (csv). Use it for a finished "
+        "piece of work the user will read, view or share, not for short answers. Web pages run with no "
+        "network access, so inline every script, style and piece of data. To revise an artifact, call "
+        "again with the id the first call returned: the app shows it as a new version."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "title": {"type": "string", "description": "A short title for the card."},
+            "kind": {"type": "string", "enum": list(ARTIFACT_KINDS)},
+            "content": {"type": "string", "description": "The artifact itself, complete."},
+            "id": {"type": "string", "description": "The id of an earlier artifact this revises."},
+        },
+        "required": ["title", "kind", "content"],
+    },
+}
+
+
+def _artifact_id(value, title: str) -> str:
+    if isinstance(value, str):
+        clean = "".join(c for c in value.strip() if c.isalnum() or c in "-_")[:64]
+        if clean:
+            return clean
+    # From the title alone, so the app can work it out from the call's arguments: Hermes' stored
+    # transcript keeps a tool's arguments but not its result (tui_gateway/session_history.py).
+    slug = "-".join("".join(c if c.isalnum() else " " for c in title.lower()).split())[:40].strip("-")
+    return slug or "artifact"
+
+
+def show_artifact(args=None, **_ignored) -> str:
+    """The ``show_artifact`` tool: checks the artifact and answers with its id, or an error."""
+    args = args if isinstance(args, dict) else {}
+    title, kind, content = args.get("title"), args.get("kind"), args.get("content")
+    if kind not in ARTIFACT_KINDS:
+        return json.dumps({"error": "kind must be one of: " + ", ".join(ARTIFACT_KINDS)})
+    if not isinstance(title, str) or not title.strip():
+        return json.dumps({"error": "title is required"})
+    if not isinstance(content, str) or not content.strip():
+        return json.dumps({"error": "content is required"})
+    if len(content) > MAX_ARTIFACT_CHARS:
+        return json.dumps({"error": f"content is over {MAX_ARTIFACT_CHARS} characters; split it or summarise"})
+    if kind == "vega-lite":
+        try:
+            spec = json.loads(content)
+        except ValueError:
+            return json.dumps({"error": "a vega-lite chart must be a JSON spec"})
+        if not isinstance(spec, dict):
+            return json.dumps({"error": "a vega-lite chart must be a JSON object"})
+    title = title.strip()[:MAX_TITLE_CHARS]
+    artifact_id = _artifact_id(args.get("id"), title)
+    return json.dumps({
+        "artifact_id": artifact_id,
+        "title": title,
+        "kind": kind,
+        "shown": "The user can open it in the app. Pass this artifact_id to revise it.",
+    })
+
+
 def register(ctx) -> None:
     ctx.register_hook("on_session_prompt", on_prompt)
     ctx.register_hook("on_session_prompt_settled", on_prompt_settled)
     ctx.register_hook("on_session_end", on_turn_end)
     ctx.register_rpc("prompts", list_prompts)
     ctx.register_rpc("transcribe", transcribe)
+    # Only where the app can show it: gateway sessions run with the CLI's toolsets.
+    ctx.register_tool(
+        name="show_artifact", toolset="hermes-android", schema=SHOW_ARTIFACT_SCHEMA, handler=show_artifact,
+        description="Show the user a document, page, diagram, chart, image or table in the Android app.",
+        emoji="🖼️", default_platforms=("cli",),
+    )

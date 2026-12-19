@@ -53,3 +53,48 @@ class ArtifactBlocksTest {
     assertEquals("Web page", part.artifact.subtitle)
   }
 }
+
+class ToolArtifactsTest {
+  private fun call(key: String, args: String, status: ToolStatus = ToolStatus.Succeeded, output: String? = null) =
+    TranscriptItem.Tool(
+      key, io.github.rashkash103.hermes.ui.artifacts.ToolArtifacts.TOOL, "",
+      io.github.rashkash103.hermes.core.rpc.GatewayJson.parseToJsonElement(args) as kotlinx.serialization.json.JsonObject,
+      status, output, null,
+    )
+
+  private val doc = """{"title":"Garden plan","kind":"markdown","content":"# Plan"}"""
+
+  @Test
+  fun aCallBecomesAnArtifactUnlessItFailed() {
+    val a = io.github.rashkash103.hermes.ui.artifacts.ToolArtifacts.of(call("t1", doc))!!
+    assertEquals(ArtifactKind.Markdown, a.kind)
+    assertEquals("Garden plan", a.title)
+    assertEquals("Document", a.subtitle)
+    assertEquals(null, io.github.rashkash103.hermes.ui.artifacts.ToolArtifacts.of(call("t2", doc, ToolStatus.Failed)))
+    assertEquals(null, io.github.rashkash103.hermes.ui.artifacts.ToolArtifacts.of(call("t3", doc, output = """{"error":"too long"}""")))
+    assertEquals(null, io.github.rashkash103.hermes.ui.artifacts.ToolArtifacts.of(call("t4", """{"title":"x","kind":"pdf","content":"x"}""")))
+  }
+
+  @Test
+  fun revisionsCountByTheIdThePluginGives() {
+    val items = listOf(
+      call("t1", doc),
+      call("t2", """{"title":"Budget","kind":"csv","content":"a,b"}"""),
+      // The plugin named the first one from its title: garden-plan.
+      call("t3", """{"title":"Garden plan, revised","kind":"markdown","content":"# Plan 2","id":"garden-plan"}"""),
+    )
+    val versions = io.github.rashkash103.hermes.ui.artifacts.ToolArtifacts.versions(items)
+    assertEquals(mapOf("t1" to 1, "t2" to 1, "t3" to 2), versions)
+    assertEquals("Version 2", io.github.rashkash103.hermes.ui.artifacts.ToolArtifacts.of(items[2], 2)!!.subtitle.substringAfter("Document · "))
+  }
+
+  @Test
+  fun idsMatchThePlugins() {
+    fun id(json: String) = io.github.rashkash103.hermes.ui.artifacts.ToolArtifacts.id(
+      io.github.rashkash103.hermes.core.rpc.GatewayJson.parseToJsonElement(json) as kotlinx.serialization.json.JsonObject,
+    )
+    assertEquals("q3-sales-costs", id("""{"title":"  Q3: Sales & Costs!  "}"""))
+    assertEquals("artifact", id("""{"title":"!!!"}"""))
+    assertEquals("xy", id("""{"title":"t","id":"../x y"}"""))
+  }
+}

@@ -1,5 +1,6 @@
 package io.github.rashkash103.hermes.ui.components
 
+import io.github.rashkash103.hermes.ui.artifacts.ToolArtifacts
 import io.github.rashkash103.hermes.ui.artifacts.ReplyPart
 import io.github.rashkash103.hermes.ui.artifacts.ArtifactCard
 import io.github.rashkash103.hermes.ui.artifacts.ArtifactBlocks
@@ -119,7 +120,9 @@ fun TranscriptRow(
       },
     )
     is TranscriptItem.Thinking -> ThinkingBlock(item, modifier)
-    is TranscriptItem.Tool -> ToolCard(item, modifier, onReviewMemory = actions.onReviewMemory)
+    is TranscriptItem.Tool -> ToolArtifacts.of(item, actions.artifactVersions[item.key] ?: 1)
+      ?.let { ArtifactCard(it, modifier) }
+      ?: ToolCard(item, modifier, onReviewMemory = actions.onReviewMemory)
     is TranscriptItem.Question -> QuestionCard(item, actions.onAnswer, modifier)
     is TranscriptItem.Approval -> ApprovalCard(item, actions.approvals[item.promptId], { actions.onApprove(item, it) }, modifier)
     is TranscriptItem.CommandResult -> CommandResultCard(item, modifier)

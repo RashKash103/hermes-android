@@ -113,6 +113,12 @@ temporary file it deletes after, and returns only the text, which the app then s
 Without the plugin, or with no `stt` provider, the app says so and dictation (tap the mic) still
 works, since it runs on the phone.
 
+It also gives the agent a `show_artifact` tool (toolset `hermes-android`, on by default only for
+the CLI's toolsets, which gateway sessions use; messaging platforms don't get it). The agent hands
+over a document, web page, diagram, chart, image or table, and the app draws the call as a card
+that opens full screen. The tool checks the input and names the artifact; it stores nothing and
+sends nothing. Turn it off with `hermes tools` like any toolset.
+
 `install-plugin` replaces only `plugins/hermes-android`. It is the one thing the bridge image
 writes to Hermes' files, and only from the init container. Once Hermes is up, the bridge logs
 `inbox watcher following Hermes`.

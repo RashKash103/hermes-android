@@ -29,6 +29,10 @@ class FakeCtx:
     def register_rpc(self, name, fn):
         self.rpcs[name] = fn
 
+    def register_tool(self, name, toolset, schema, handler, **kw):
+        self.tools = getattr(self, "tools", {})
+        self.tools[name] = (toolset, schema, handler, kw)
+
 
 class PluginTest(unittest.TestCase):
     def setUp(self):
@@ -48,6 +52,10 @@ class PluginTest(unittest.TestCase):
     def test_registers_hooks_and_rpc(self):
         self.assertEqual(set(self.ctx.hooks), {"on_session_prompt", "on_session_prompt_settled", "on_session_end"})
         self.assertEqual(set(self.ctx.rpcs), {"prompts", "transcribe"})
+        toolset, schema, _, kw = self.ctx.tools["show_artifact"]
+        self.assertEqual(schema["name"], "show_artifact")
+        # Only on the surface that can show it, never on messaging platforms.
+        self.assertEqual(tuple(kw["default_platforms"]), ("cli",))
 
     def test_prompt_lifecycle_carries_ids_only(self):
         self.ctx.hooks["on_session_prompt"](session_id="s1", kind="approval", prompt_id="p1", execution_generation=4,
@@ -136,3 +144,33 @@ class TranscribeTest(unittest.TestCase):
         out = self.mod.transcribe({"audio_base64": base64.b64encode(b"x").decode(), "ext": "ogg"})
         self.assertEqual(out, {"error": "no STT provider"})
 
+
+class ShowArtifactTest(unittest.TestCase):
+    def setUp(self):
+        self.mod = load()
+
+    def call(self, **args):
+        return json.loads(self.mod.show_artifact(args))
+
+    def test_names_a_new_artifact(self):
+        out = self.call(title="Garden plan", kind="markdown", content="# Plan")
+        self.assertEqual(out["artifact_id"], "garden-plan")
+        self.assertEqual(self.call(title="  Q3: Sales & Costs!  ", kind="csv", content="a,b")["artifact_id"], "q3-sales-costs")
+        self.assertEqual(self.call(title="!!!", kind="csv", content="a,b")["artifact_id"], "artifact")
+        self.assertEqual((out["title"], out["kind"]), ("Garden plan", "markdown"))
+
+    def test_keeps_the_id_of_a_revision_but_only_safe_characters(self):
+        self.assertEqual(self.call(title="t", kind="svg", content="<svg/>", id="plan-1")["artifact_id"], "plan-1")
+        self.assertEqual(self.call(title="t", kind="svg", content="<svg/>", id="../x y")["artifact_id"], "xy")
+
+    def test_refuses_bad_input(self):
+        self.assertIn("error", self.call(title="t", kind="pdf", content="x"))
+        self.assertIn("error", self.call(title=" ", kind="html", content="x"))
+        self.assertIn("error", self.call(title="t", kind="html", content=""))
+        self.assertIn("error", self.call(title="t", kind="vega-lite", content="not json"))
+        self.assertIn("error", self.call(title="t", kind="html", content="x" * (self.mod.MAX_ARTIFACT_CHARS + 1)))
+        self.assertIn("error", json.loads(self.mod.show_artifact(None)))
+
+    def test_says_nothing_but_the_id_back(self):
+        out = self.call(title="t", kind="html", content="<p>secret plans</p>")
+        self.assertNotIn("secret plans", json.dumps(out))

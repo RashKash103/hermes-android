@@ -64,6 +64,8 @@ private fun ArtifactKind.icon(): Int = when (this) {
   ArtifactKind.VegaLite, ArtifactKind.Vega -> R.drawable.ic_bar_chart
   ArtifactKind.Svg -> R.drawable.ic_image
   ArtifactKind.Html -> R.drawable.ic_web
+  ArtifactKind.Markdown -> R.drawable.ic_description
+  ArtifactKind.Csv -> R.drawable.ic_table
 }
 
 /** A block of a reply the app can show rendered: its kind and title, Open, and its code on demand. */
@@ -153,6 +155,16 @@ fun ArtifactViewer(artifact: Artifact, onDismiss: () -> Unit) {
       Box(Modifier.padding(padding).fillMaxSize()) {
         if (showCode) {
           Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) { CodeBlock(artifact.source) }
+        } else if (artifact.kind == ArtifactKind.Markdown) {
+          // A document renders natively, like a reply: selectable, themed, no WebView.
+          androidx.compose.foundation.text.selection.SelectionContainer {
+            Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp)) {
+              com.mikepenz.markdown.m3.Markdown(
+                com.mikepenz.markdown.model.rememberMarkdownState(artifact.source, immediate = true),
+                modifier = Modifier.fillMaxWidth().testTag("artifact-document"),
+              )
+            }
+          }
         } else {
           ArtifactWebView(artifact, Modifier.fillMaxSize())
         }
@@ -186,6 +198,7 @@ private fun ArtifactWebView(artifact: Artifact, modifier: Modifier = Modifier) {
       put("bg", colors.surface.css())
       put("fg", colors.onSurface.css())
       put("error", colors.error.css())
+      put("line", colors.outlineVariant.css())
     }.toString()
   }
   val call = "renderArtifact(${JsonPrimitive(artifact.kind.name)}, ${JsonPrimitive(artifact.source)}, $theme)"

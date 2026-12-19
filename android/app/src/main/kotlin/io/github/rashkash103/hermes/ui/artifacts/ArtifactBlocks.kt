@@ -1,5 +1,10 @@
 package io.github.rashkash103.hermes.ui.artifacts
 
+import io.github.rashkash103.hermes.core.rpc.string
+import io.github.rashkash103.hermes.data.ToolStatus
+import io.github.rashkash103.hermes.data.TranscriptItem
+import kotlinx.serialization.json.JsonObject
+
 /** What a reply's fenced block can be shown as. */
 enum class ArtifactKind(val label: String, val tags: Set<String>) {
   Mermaid("Diagram", setOf("mermaid")),
@@ -7,20 +12,41 @@ enum class ArtifactKind(val label: String, val tags: Set<String>) {
   Vega("Chart", setOf("vega")),
   Svg("Image", setOf("svg")),
   Html("Web page", setOf("html")),
+  /** Only from the show_artifact tool: a fenced markdown or csv block is just text. */
+  Markdown("Document", emptySet()),
+  Csv("Table", emptySet()),
   ;
 
   companion object {
     fun of(tag: String): ArtifactKind? = tag.lowercase().let { t -> entries.firstOrNull { t in it.tags } }
+
+    /** The kinds the hermes-android plugin's show_artifact tool takes. */
+    fun ofTool(kind: String?): ArtifactKind? = when (kind) {
+      "markdown" -> Markdown
+      "html" -> Html
+      "mermaid" -> Mermaid
+      "vega-lite" -> VegaLite
+      "svg" -> Svg
+      "csv" -> Csv
+      else -> null
+    }
   }
 }
 
 /** A block a reply can show rendered: what it is, its own text, and a title if it names one. */
-data class Artifact(val kind: ArtifactKind, val source: String) {
-  val title: String = titleOf(kind, source) ?: kind.label
+data class Artifact(
+  val kind: ArtifactKind,
+  val source: String,
+  private val givenTitle: String? = null,
+  /** Which revision of a show_artifact artifact this is; 1 for the first and for fenced blocks. */
+  val version: Int = 1,
+) {
+  val title: String = givenTitle?.trim()?.takeIf { it.isNotEmpty() } ?: titleOf(kind, source) ?: kind.label
 
   /** The kind, unless the title already says it, and for a diagram which sort. */
   val subtitle: String = listOfNotNull(
     kind.label.takeIf { it != title },
+    "Version $version".takeIf { version > 1 },
     if (kind == ArtifactKind.Mermaid) source.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() && !it.startsWith("%%") && !it.startsWith("---") }?.substringBefore(' ') else null,
   ).joinToString(" · ").ifEmpty { kind.label }
 
@@ -33,6 +59,8 @@ data class Artifact(val kind: ArtifactKind, val source: String) {
       ArtifactKind.Html, ArtifactKind.Svg -> htmlTitle.find(source)?.groupValues?.get(1)
       ArtifactKind.VegaLite, ArtifactKind.Vega -> jsonTitle.find(source)?.groupValues?.get(1)
       ArtifactKind.Mermaid -> mermaidTitle.find(source)?.groupValues?.get(1)
+      ArtifactKind.Markdown -> source.lineSequence().firstOrNull { it.startsWith("# ") }?.removePrefix("# ")
+      ArtifactKind.Csv -> null
     }?.trim()?.takeIf { it.isNotEmpty() }
   }
 }
@@ -92,3 +120,45 @@ object ArtifactBlocks {
     prose.clear()
   }
 }
+
+/**
+ * The hermes-android plugin's show_artifact tool (bridge/internal/hermesplugin): the app draws the
+ * call from its arguments, which Hermes keeps in the stored transcript too.
+ */
+object ToolArtifacts {
+  const val TOOL = "show_artifact"
+
+  /** The call as an artifact, or null when it isn't one or failed (it then shows as a tool). */
+  fun of(tool: TranscriptItem.Tool, version: Int = 1): Artifact? {
+    if (tool.name != TOOL || tool.status == ToolStatus.Failed) return null
+    val args = tool.args ?: return null
+    val kind = ArtifactKind.ofTool(args.string("kind")) ?: return null
+    val content = args.string("content")?.takeIf { it.isNotBlank() } ?: return null
+    if (tool.output?.contains("\"error\"") == true) return null
+    return Artifact(kind, content, args.string("title"), version)
+  }
+
+  /** The id the plugin gives it: the one passed, cleaned, else a slug of the title. */
+  fun id(args: JsonObject): String {
+    args.string("id")?.filter { it.isLetterOrDigit() || it == '-' || it == '_' }?.take(64)?.takeIf { it.isNotEmpty() }?.let { return it }
+    val title = args.string("title").orEmpty().lowercase()
+    val slug = title.map { if (it.isLetterOrDigit()) it else ' ' }.joinToString("").trim().split(Regex("\\s+"))
+      .filter { it.isNotEmpty() }.joinToString("-").take(40).trim('-')
+    return slug.ifEmpty { "artifact" }
+  }
+
+  /** Each artifact call's version in the thread, by tool key: the nth call with an id is version n. */
+  fun versions(items: List<TranscriptItem>): Map<String, Int> {
+    val seen = HashMap<String, Int>()
+    val out = HashMap<String, Int>()
+    for (item in items) {
+      if (item !is TranscriptItem.Tool || of(item) == null) continue
+      val id = id(item.args ?: continue)
+      val n = (seen[id] ?: 0) + 1
+      seen[id] = n
+      out[item.key] = n
+    }
+    return out
+  }
+}
+

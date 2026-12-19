@@ -1,5 +1,10 @@
 package fakegateway
 
+import (
+	"encoding/json"
+	"fmt"
+)
+
 // artifactDemo is a reply with one block of each kind the app shows rendered ("/artifacts").
 const artifactDemo = "\n\nHere is the plan as a diagram:\n\n" +
 	"```mermaid\n" +
@@ -29,3 +34,31 @@ const artifactDemo = "\n\nHere is the plan as a diagram:\n\n" +
 	`fetch("https://example.com/leak").then(() => document.body.append(" (network reached!)"), () => document.body.append(" (offline, as it should be)"));</script>` +
 	`</body></html>` + "\n" +
 	"```\n"
+
+// showArtifact runs the hermes-android plugin's show_artifact tool ("/show"): a document the app
+// draws from the call's arguments. The id is fixed, so a second "/show" in a thread is version 2.
+func (s *Server) showArtifact(sess *session) {
+	s.mu.Lock()
+	callID := fmt.Sprintf("call_art_%d", sess.nextRow+1)
+	s.mu.Unlock()
+	args := map[string]any{"title": "Garden plan", "kind": "markdown", "id": "garden-plan",
+		"content": "# Garden plan\n\n| Bed | Crop | Sow |\n| --- | --- | --- |\n| 1 | Tomatoes | March |\n| 2 | Peppers | April |\n\n" +
+			"Water every **second** morning; mulch once the soil warms."}
+	body, _ := json.Marshal(map[string]any{"artifact_id": "garden-plan", "title": "Garden plan", "kind": "markdown",
+		"shown": "The user can open it in the app. Pass this artifact_id to revise it."})
+	start := map[string]any{"tool_id": callID, "name": "show_artifact", "context": "Garden plan", "tool_call_id": callID,
+		"tool_name": "show_artifact", "args": args}
+	s.publish(sess, "tool.start", start)
+	complete := map[string]any{"duration_s": 0.01, "is_error": false, "result": string(body)}
+	for k, v := range start {
+		complete[k] = v
+	}
+	s.publish(sess, "tool.complete", complete)
+	call := toolCall{ID: callID, Type: "function"}
+	argJSON, _ := json.Marshal(args)
+	call.Function.Name, call.Function.Arguments = "show_artifact", string(argJSON)
+	s.mu.Lock()
+	sess.appendRow(message{Role: "assistant", ToolCalls: []toolCall{call}})
+	sess.appendRow(message{Role: "tool", Content: string(body), ToolCallID: callID, ToolName: "show_artifact"})
+	s.mu.Unlock()
+}

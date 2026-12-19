@@ -10,12 +10,34 @@ function showError(out, e) {
   out.appendChild(p);
 }
 
+// RFC 4180-ish: quoted fields, doubled quotes, commas and newlines inside quotes.
+function parseCsv(text) {
+  const rows = [];
+  let row = [], cell = "", quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+      else if (c === '"') quoted = false;
+      else cell += c;
+    } else if (c === '"') quoted = true;
+    else if (c === ",") { row.push(cell); cell = ""; }
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && text[i + 1] === "\n") i++;
+      row.push(cell); rows.push(row); row = []; cell = "";
+    } else cell += c;
+  }
+  if (cell !== "" || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+
 window.renderArtifact = async function (kind, source, theme) {
   const out = document.getElementById("out");
   const root = document.documentElement.style;
   root.setProperty("--bg", theme.bg);
   root.setProperty("--fg", theme.fg);
   root.setProperty("--err", theme.error);
+  root.setProperty("--line", theme.line);
   try {
     switch (kind) {
       case "Mermaid": {
@@ -58,6 +80,20 @@ window.renderArtifact = async function (kind, source, theme) {
         img.alt = "";
         img.src = URL.createObjectURL(new Blob([source], { type: "image/svg+xml" }));
         out.appendChild(img);
+        break;
+      }
+      case "Csv": {
+        out.className = "table";
+        const table = document.createElement("table");
+        parseCsv(source).forEach((row, i) => {
+          const tr = table.insertRow();
+          row.forEach((cell) => {
+            const td = document.createElement(i === 0 ? "th" : "td");
+            td.textContent = cell;
+            tr.appendChild(td);
+          });
+        });
+        out.appendChild(table);
         break;
       }
       case "Html": {
