@@ -220,8 +220,10 @@ OIDC check needs only the issuer's public keys, which the bridge fetches from
      `HERMES_BRIDGE_OIDC_SUBJECTS` as well (step 3), so the bridge refuses anyone else too.
    The issuer is `https://<authentik>/application/o/<application slug>/`. Give it exactly so,
    trailing `/` included: the bridge compares it with what the provider announces.
-2. Route a hostname to the bridge Service on port 8080. No auth middleware is needed: the
-   bridge checks the token itself, as the Hermes web app does with `dashboard.oauth`.
+2. Route a hostname to the bridge Service on port 8080. The bridge checks the token itself, as
+   the Hermes web app does with `dashboard.oauth`, so no auth middleware is required; still
+   rate-limit the route at the proxy, and add forward auth (below) if your proxy can pass the
+   app's bearer token through.
 3. Set on the bridge:
 
    ```yaml
@@ -275,6 +277,21 @@ an invite can pair with it, signed in to the bridge as themselves. Phones paired
 their settings through the bridge (`/v1/state`), so a new phone starts where the old one was;
 threads and folders already live in Hermes. Each phone keeps its own keys: they never leave the
 Keystore, so nothing that can approve is copied. Invites and removals are in the audit log.
+
+## Upgrading Hermes
+
+The bridge's rules come from the Hermes source at the version it was built against (v1.0.7):
+the methods and parameters the app socket allows (`bridge/internal/proxy/policy.go`,
+`params.go`), the commands it passes (`commands.go`, `contract/slash-commands.json`), the
+approval words it refuses (`approval_words.go`) and how Hermes reads a message as a command
+(`commandText`). The bridge's start-up check covers only the protocol number, so before moving
+to a new Hermes version:
+
+1. Regenerate the approval words:
+   `python3 scripts/approval-words.py <hermes-agent checkout> <version>`.
+2. Re-read the notes in `docs/spikes` against the new source, and check each allowed method's
+   parameters and each allowed command for anything that could answer or turn off an approval.
+3. Run the bridge's tests, and the app against the new Hermes (`scripts/real-hermes.sh`).
 
 ## Hermes configuration
 

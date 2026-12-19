@@ -4,7 +4,7 @@ A native Android client for a self-hosted [Hermes Agent](https://github.com/Nous
 and the small bridge that connects it to the agent's gateway.
 
 ```
- phone ──TLS (VPN or client-cert ingress)──▶ bridge ──loopback──▶ Hermes gateway
+ phone ──TLS (VPN, or a reverse proxy with a sign-in)──▶ bridge ──loopback──▶ Hermes gateway
  (Compose app)    signed requests, WS        (sidecar)   tickets    (same pod)
 ```
 
