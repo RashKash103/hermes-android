@@ -67,6 +67,18 @@ annotation class PhonePreviews
 @Preview(name = "dark", device = "spec:width=841dp,height=701dp", uiMode = UI_MODE_NIGHT_YES)
 annotation class UnfoldedPreviews
 
+/** An unfolded book-style foldable turned on its side and half folded: the hinge runs across. */
+@PreviewTest
+@Preview(name = "light", device = "spec:width=701dp,height=841dp", showSystemUi = false)
+@Preview(name = "dark", device = "spec:width=701dp,height=841dp", uiMode = UI_MODE_NIGHT_YES)
+@Composable
+fun ThreadTabletop() = HermesTheme(dynamicColor = false) {
+  ThreadScreen(
+    ThreadUiState(SampleThreads.finished, ConnectionState.Connected), onSend = {}, onStop = {}, onAnswer = { _, _, _ -> }, onNewThread = {}, onDismissError = {}, onUnpair = {}, onBack = {},
+    tabletopFold = 420.dp,
+  )
+}
+
 @Composable
 private fun Thread(state: ThreadUiState, text: String = "", attach: Boolean = false, find: String? = null) = HermesTheme(dynamicColor = false) {
   ThreadScreen(

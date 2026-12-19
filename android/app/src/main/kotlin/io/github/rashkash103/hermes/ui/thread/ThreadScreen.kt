@@ -154,6 +154,7 @@ fun ThreadRoute(
   ) {
     ThreadScreen(
       state = state,
+      tabletopFold = tabletopFold(),
       onSend = viewModel::send,
       onStop = viewModel::stop,
       onAnswer = viewModel::answer,
@@ -291,6 +292,8 @@ fun ThreadScreen(
   dictate: Boolean = false,
   /** Opens with find showing these words (previews). */
   initialFind: String? = null,
+  /** In tabletop posture, the height of the flat half: the composer sits there, the thread above. */
+  tabletopFold: androidx.compose.ui.unit.Dp? = null,
 ) {
   var sheetOpen by rememberSaveable { mutableStateOf(initialSheetOpen) }
   var processesOpen by rememberSaveable { mutableStateOf(initialProcessesOpen) }
@@ -442,7 +445,12 @@ fun ThreadScreen(
     snackbarHost = { SnackbarHost(snackbar) },
     bottomBar = {
       // Finding has its own field: the keyboard is for it, not for the composer.
-      if (!finding) Composer(
+      if (!finding) {
+        androidx.compose.foundation.layout.Box(
+          Modifier.fillMaxWidth().then(if (tabletopFold != null) Modifier.heightIn(min = tabletopFold).testTag("tabletop-half") else Modifier),
+          contentAlignment = Alignment.BottomCenter,
+        ) {
+        Composer(
         enabled = state.canSend || state.canQueue,
         running = state.transcript?.running == true,
         hint = if (state.isMain) "Hermes' reply also goes to your Matrix chat. Your message stays here." else null,
@@ -478,6 +486,8 @@ fun ThreadScreen(
           null
         },
       )
+        }
+      }
     },
   ) { padding ->
     Column(Modifier.fillMaxSize().padding(padding)) {
