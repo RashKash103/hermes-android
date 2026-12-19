@@ -7,6 +7,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -65,6 +66,11 @@ func newEnv(t *testing.T) *env {
 	wctx, stop := context.WithCancel(ctx)
 	t.Cleanup(stop)
 	go watcher.Run(wctx)
+	sockets := &proxy.Handler{Dialer: dialer, RecheckEvery: 50 * time.Millisecond,
+		Paired: func(ctx context.Context, id string) bool {
+			_, err := st.Device(ctx, id)
+			return !errors.Is(err, store.ErrNotFound)
+		}}
 	a := &api.Server{
 		Inbox:       watcher,
 		Describer:   &inbox.Describer{Dialer: dialer},
@@ -73,7 +79,8 @@ func newEnv(t *testing.T) *env {
 		Memory:      &memwrites.Store{Home: dir, Dialer: dialer},
 		Store:       st,
 		Verifier:    &auth.Verifier{Store: st},
-		WebSocket:   &proxy.Handler{Dialer: dialer},
+		WebSocket:   sockets,
+		Sockets:     sockets,
 		UnifiedPush: &push.UnifiedPush{AllowedHosts: []string{"ntfy.example"}},
 		Gateway: func(ctx context.Context) error {
 			_, err := dialer.Control.Identify(ctx)
@@ -1006,5 +1013,45 @@ func TestCheckpointsListOnTheSocketRestoreWithTheApprovalKey(t *testing.T) {
 	}
 	if n != 6 {
 		t.Fatalf("audit rows: %d %v", n, log)
+	}
+}
+
+// A revoked phone's open socket closes at once (security audit, finding 3); one revoked
+// elsewhere (the CLI, another process) closes at the next re-check.
+func TestRevokingClosesOpenSockets(t *testing.T) {
+	e := newEnv(t)
+	phone, tablet := e.pair("phone"), e.pair("tablet")
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	closed := func(ws *websocket.Conn) websocket.StatusCode {
+		for {
+			if _, _, err := ws.Read(ctx); err != nil {
+				return websocket.CloseStatus(err)
+			}
+		}
+	}
+
+	ws, _, err := tablet.dialWS(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	if resp, body := phone.do("DELETE", "/v1/devices/"+tablet.id, nil); resp.StatusCode != 204 {
+		t.Fatalf("revoke: %d %s", resp.StatusCode, body)
+	}
+	if code := closed(ws); code != websocket.StatusPolicyViolation {
+		t.Fatalf("closed with %v", code)
+	}
+
+	ws, _, err = phone.dialWS(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	if err := e.store.RevokeDevice(ctx, phone.id); err != nil { // as the CLI does
+		t.Fatal(err)
+	}
+	if code := closed(ws); code != websocket.StatusPolicyViolation {
+		t.Fatalf("closed with %v", code)
 	}
 }

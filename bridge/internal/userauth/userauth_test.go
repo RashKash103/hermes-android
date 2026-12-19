@@ -188,3 +188,23 @@ func TestNone(t *testing.T) {
 		t.Fatal()
 	}
 }
+
+type expiringChecker struct{ until time.Time }
+
+func (expiringChecker) Method() Method                      { return Method{Type: TypeOIDC} }
+func (expiringChecker) Check(*http.Request) (string, error) { return "oidc:me", nil }
+func (c expiringChecker) CheckUntil(*http.Request) (string, time.Time, error) {
+	return "oidc:me", c.until, nil
+}
+
+func TestMiddlewarePassesTheSignInsExpiry(t *testing.T) {
+	until := time.Now().Add(time.Hour).Truncate(time.Second)
+	var got time.Time
+	h := Middleware(expiringChecker{until}, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		got = Expiry(r.Context())
+	}))
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil))
+	if !got.Equal(until) {
+		t.Fatalf("expiry %v", got)
+	}
+}

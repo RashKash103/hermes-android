@@ -238,7 +238,8 @@ kubectl -n hermes exec -it deploy/hermes -c android-bridge -- hermes-android-bri
 ```
 
 This prints a QR code and a code valid for five minutes, once. Scan it in the app, or with the
-system camera. Other commands: `devices`, `revoke <device-id>`, `audit`, `version`.
+system camera. Other commands: `devices`, `revoke <device-id>`, `audit`, `version`. A phone revoked here loses
+its open connection within 30 seconds; one removed in the app's Devices screen loses it at once.
 
 After the first phone, you rarely need this: in the app, **Settings › Devices › Add a phone**
 shows the same kind of code for the next phone, and **Remove** unpairs one you no longer use.

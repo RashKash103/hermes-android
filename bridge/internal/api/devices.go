@@ -65,6 +65,9 @@ func (s *Server) revoke(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal", "")
 		return
 	}
+	if s.Sockets != nil {
+		s.Sockets.CloseDevice(target)
+	}
 	_ = s.Store.Audit(r.Context(), id.Device.ID, "", "device.revoke", target+" "+found.Name)
 	s.log().Info("device revoked", "device", target, "name", found.Name, "by", id.Device.ID)
 	w.WriteHeader(http.StatusNoContent)

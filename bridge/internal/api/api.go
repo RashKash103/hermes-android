@@ -45,10 +45,12 @@ type GatewayStatus func(ctx context.Context) error
 type Server struct {
 	// UserAuth is the sign-in every request but /healthz and GET /v1/auth must carry, on top of
 	// the device signature. Nil means none.
-	UserAuth    userauth.Checker
-	Store       Store
-	Verifier    *auth.Verifier
-	WebSocket   http.Handler
+	UserAuth  userauth.Checker
+	Store     Store
+	Verifier  *auth.Verifier
+	WebSocket http.Handler
+	// Sockets, if set, closes a revoked device's open sockets (the proxy.Handler).
+	Sockets     interface{ CloseDevice(deviceID string) }
 	UnifiedPush EndpointChecker
 	FCMEnabled  bool
 	Gateway     GatewayStatus

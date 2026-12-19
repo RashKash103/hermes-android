@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/crypto/bcrypt"
@@ -199,22 +200,33 @@ func (o *OIDC) tokenVerifier(ctx context.Context) (*oidc.IDTokenVerifier, error)
 var ErrUnavailable = errors.New("the sign-in provider is unreachable")
 
 func (o *OIDC) Check(r *http.Request) (string, error) {
+	subject, _, err := o.CheckUntil(r)
+	return subject, err
+}
+
+// CheckUntil is Check, and also when the token expires.
+func (o *OIDC) CheckUntil(r *http.Request) (string, time.Time, error) {
 	raw, ok := bearer(r)
 	if !ok {
-		return "", ErrMissing
+		return "", time.Time{}, ErrMissing
 	}
 	v, err := o.tokenVerifier(r.Context())
 	if err != nil {
-		return "", fmt.Errorf("%w: %w", ErrUnavailable, err)
+		return "", time.Time{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	tok, err := v.Verify(r.Context(), raw)
 	if err != nil {
-		return "", fmt.Errorf("%w: %w", ErrInvalid, err)
+		return "", time.Time{}, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	if tok.Subject == "" {
-		return "", ErrInvalid
+		return "", time.Time{}, ErrInvalid
 	}
-	return "oidc:" + tok.Subject, nil
+	return "oidc:" + tok.Subject, tok.Expiry, nil
+}
+
+// expiring is a Checker whose sign-in runs out: a socket opened with it closes then.
+type expiring interface {
+	CheckUntil(r *http.Request) (subject string, expiry time.Time, err error)
 }
 
 func bearer(r *http.Request) (string, bool) {
@@ -227,6 +239,19 @@ func bearer(r *http.Request) (string, bool) {
 }
 
 type subjectKey struct{}
+
+type expiryKey struct{}
+
+// Expiry is when the request's sign-in runs out, or zero when it doesn't.
+func Expiry(ctx context.Context) time.Time {
+	t, _ := ctx.Value(expiryKey{}).(time.Time)
+	return t
+}
+
+// WithExpiry is for tests.
+func WithExpiry(ctx context.Context, t time.Time) context.Context {
+	return context.WithValue(ctx, expiryKey{}, t)
+}
 
 // Subject returns the user Middleware found, or "" when the bridge asks for no sign-in.
 func Subject(ctx context.Context) string {
@@ -243,7 +268,14 @@ func WithSubject(ctx context.Context, subject string) context.Context {
 // WWW-Authenticate naming the scheme, and records the subject for the handlers.
 func Middleware(c Checker, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		subject, err := c.Check(r)
+		var subject string
+		var expiry time.Time
+		var err error
+		if e, ok := c.(expiring); ok {
+			subject, expiry, err = e.CheckUntil(r)
+		} else {
+			subject, err = c.Check(r)
+		}
 		if err != nil {
 			status, code := http.StatusUnauthorized, "sign_in_required"
 			switch {
@@ -264,6 +296,10 @@ func Middleware(c Checker, next http.Handler) http.Handler {
 			_ = json.NewEncoder(w).Encode(map[string]string{"error": code})
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(WithSubject(r.Context(), subject)))
+		ctx := WithSubject(r.Context(), subject)
+		if !expiry.IsZero() {
+			ctx = context.WithValue(ctx, expiryKey{}, expiry)
+		}
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

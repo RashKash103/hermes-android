@@ -186,11 +186,19 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	}
 	log.Info("sign-in", "method", userAuth.Method().Type, "issuer", userAuth.Method().Issuer)
 
+	sockets := &proxy.Handler{Dialer: dialer, Log: log,
+		Paired: func(ctx context.Context, deviceID string) bool {
+			_, err := s.Device(ctx, deviceID)
+			// Only a missing or revoked row closes the socket; a database hiccup doesn't.
+			return !errors.Is(err, store.ErrNotFound)
+		},
+	}
 	server := &api.Server{
 		UserAuth:   userAuth,
 		Store:      s,
 		Verifier:   &auth.Verifier{Store: s, Log: log},
-		WebSocket:  &proxy.Handler{Dialer: dialer, Log: log},
+		WebSocket:  sockets,
+		Sockets:    sockets,
 		FCMEnabled: fcmEnabled,
 		Gateway: func(ctx context.Context) error {
 			_, err := dialer.Control.Identify(ctx)

@@ -11,12 +11,14 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/coder/websocket"
 
 	"github.com/RashKash103/hermes-android/bridge/internal/auth"
 	"github.com/RashKash103/hermes-android/bridge/internal/gateway"
+	"github.com/RashKash103/hermes-android/bridge/internal/userauth"
 )
 
 // Dialer opens gateway connections. *gateway.Dialer implements it.
@@ -31,6 +33,47 @@ type Handler struct {
 	// OnOpen and OnClose, if set, are told when a device's socket opens and closes.
 	OnOpen  func(deviceID string)
 	OnClose func(deviceID string)
+	// Paired, if set, says whether a device is still paired. Every open socket asks it every
+	// RecheckEvery (default 30s) and closes when it says no: a phone revoked from the CLI, which
+	// runs in another process, loses its socket within that time. CloseDevice is immediate.
+	Paired       func(ctx context.Context, deviceID string) bool
+	RecheckEvery time.Duration
+
+	mu   sync.Mutex
+	live map[string]map[chan string]struct{} // device id -> its relays' close channels
+}
+
+// CloseDevice closes every open socket of a device, as when it is revoked.
+func (h *Handler) CloseDevice(deviceID string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for kill := range h.live[deviceID] {
+		select {
+		case kill <- "device revoked":
+		default:
+		}
+	}
+}
+
+func (h *Handler) register(deviceID string) (kill chan string, done func()) {
+	kill = make(chan string, 1)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.live == nil {
+		h.live = map[string]map[chan string]struct{}{}
+	}
+	if h.live[deviceID] == nil {
+		h.live[deviceID] = map[chan string]struct{}{}
+	}
+	h.live[deviceID][kill] = struct{}{}
+	return kill, func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		delete(h.live[deviceID], kill)
+		if len(h.live[deviceID]) == 0 {
+			delete(h.live, deviceID)
+		}
+	}
 }
 
 func (h *Handler) log() *slog.Logger {
@@ -88,6 +131,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	upOut := newWriter(ctx, up.WS)
 
+	kill, unregister := h.register(deviceID)
+	defer unregister()
+	go h.watch(ctx, deviceID, userauth.Expiry(r.Context()), kill)
+
 	errc := make(chan error, 2)
 	// gateway -> app
 	go func() {
@@ -129,7 +176,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}()
-	err = <-errc
+	select {
+	case err = <-errc:
+	case why := <-kill:
+		// Revoked, or the sign-in ran out: the app must come back with valid credentials.
+		h.log().Info("closing app relay", "device", deviceID, "why", why)
+		_ = app.Close(websocket.StatusPolicyViolation, why)
+		_ = up.WS.Close(websocket.StatusNormalClosure, "")
+		return
+	}
 	// Close with a status before cancelling ctx: cancelling a Read's context
 	// tears the connection down without a close frame.
 	defer stop()
@@ -189,5 +244,41 @@ func (w *writer) send(raw []byte) bool {
 		return ok
 	case <-w.ctx.Done():
 		return false
+	}
+}
+
+// watch sends on kill when the device is no longer paired or the sign-in expires.
+func (h *Handler) watch(ctx context.Context, deviceID string, expiry time.Time, kill chan string) {
+	every := h.RecheckEvery
+	if every <= 0 {
+		every = 30 * time.Second
+	}
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	var expired <-chan time.Time
+	if !expiry.IsZero() {
+		t := time.NewTimer(time.Until(expiry))
+		defer t.Stop()
+		expired = t.C
+	}
+	send := func(why string) {
+		select {
+		case kill <- why:
+		default:
+		}
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-expired:
+			send("sign-in expired")
+			return
+		case <-tick.C:
+			if h.Paired != nil && !h.Paired(ctx, deviceID) && ctx.Err() == nil {
+				send("device revoked")
+				return
+			}
+		}
 	}
 }
