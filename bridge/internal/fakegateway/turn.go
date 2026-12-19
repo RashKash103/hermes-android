@@ -320,6 +320,19 @@ func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen in
 		}
 		return true
 	}
+	// Line by line, keeping newlines, for replies whose layout matters (fenced blocks).
+	streamLines := func(text string) bool {
+		for _, line := range strings.SplitAfter(text, "\n") {
+			select {
+			case <-ctx.Done():
+				return false
+			case <-time.After(delay):
+			}
+			s.publish(sess, "message.delta", map[string]any{"text": line, "turn_id": turnID, "segment": 0, "offset": reply.Len()})
+			reply.WriteString(line)
+		}
+		return true
+	}
 	cancelled := func() {
 		status, outcome = "interrupted", "cancelled"
 		finish()
@@ -459,6 +472,10 @@ func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen in
 		body = " " + body
 	}
 	if !stream(body) {
+		cancelled()
+		return
+	}
+	if strings.Contains(text, "/artifacts") && !streamLines(artifactDemo) {
 		cancelled()
 		return
 	}

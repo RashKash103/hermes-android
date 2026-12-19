@@ -622,3 +622,22 @@ fun SubagentsBackground() = HermesTheme(dynamicColor = false) {
     )
   }
 }
+
+/** A reply with a diagram and a chart: Markdown around them, each a card that opens full screen. */
+@PreviewTest
+@Preview(widthDp = 411, heightDp = 420)
+@Preview(widthDp = 411, heightDp = 420, uiMode = UI_MODE_NIGHT_YES)
+@Composable
+fun ReplyArtifacts() = HermesTheme(dynamicColor = false) {
+  androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
+    io.github.rashkash103.hermes.ui.components.AssistantMessage(
+      TranscriptItem.Assistant(
+        "a1",
+        "Here's the plan:\n\n```mermaid\nflowchart LR\n  A[Seeds] --> B[Plant out]\n```\n\nAnd the harvest:\n\n" +
+          "```vega-lite\n{\"title\": \"Tomato harvest\", \"mark\": \"bar\"}\n```\n\nTell me if you want it weekly.",
+        streaming = false,
+      ),
+      modifier = Modifier.padding(16.dp),
+    )
+  }
+}

@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Nothing leaves the phone: no fetches, no frames from elsewhere, no forms. The renderers
+     are bundled; an HTML artifact runs in a sandboxed frame that inherits this policy. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https://appassets.androidplatform.net/assets/artifacts/ 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<style>
+  html, body { margin: 0; height: 100%; background: var(--bg, #fff); color: var(--fg, #1b1b1f); font: 15px/1.4 sans-serif; }
+  #out { box-sizing: border-box; min-height: 100%; padding: 16px; display: flex; align-items: center; justify-content: center; }
+  #out.page { padding: 0; display: block; }
+  #out.chart { display: block; }
+  #out.chart > .vega-embed { width: 100%; }
+  #out svg, #out img { max-width: 100%; height: auto; }
+  iframe { border: 0; width: 100%; height: 100%; background: #fff; }
+  .error { color: var(--err, #ba1a1a); white-space: pre-wrap; font-family: monospace; }
+</style>
+<script src="vega.min.js"></script>
+<script src="vega-lite.min.js"></script>
+<script src="vega-embed.min.js"></script>
+<script src="mermaid.min.js"></script>
+<script src="view.js"></script>
+</head>
+<body><div id="out"></div></body>
+</html>

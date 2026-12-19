@@ -152,6 +152,7 @@ dependencies {
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.okhttp)
+  implementation(libs.androidx.webkit)
   implementation(libs.markdown.renderer.m3)
   implementation(libs.material.kolor)
 

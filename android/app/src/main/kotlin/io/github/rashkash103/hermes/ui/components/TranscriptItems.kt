@@ -1,5 +1,8 @@
 package io.github.rashkash103.hermes.ui.components
 
+import io.github.rashkash103.hermes.ui.artifacts.ReplyPart
+import io.github.rashkash103.hermes.ui.artifacts.ArtifactCard
+import io.github.rashkash103.hermes.ui.artifacts.ArtifactBlocks
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
@@ -224,9 +227,22 @@ private fun QueuedNote(item: TranscriptItem.User, onQueued: (key: String, retry:
 @Composable
 fun AssistantMessage(item: TranscriptItem.Assistant, modifier: Modifier = Modifier, replyActions: ReplyActions? = null) {
   Column(modifier.fillMaxWidth().testTag("assistant-message")) {
-    val state = rememberMarkdownState(item.text, retainState = true, immediate = true)
-    SelectionContainer {
-      Markdown(state, modifier = Modifier.fillMaxWidth())
+    val parts = remember(item.text) { ArtifactBlocks.split(item.text) }
+    if (parts.size == 1 && parts[0] is ReplyPart.Text) {
+      val state = rememberMarkdownState(item.text, retainState = true, immediate = true)
+      SelectionContainer {
+        Markdown(state, modifier = Modifier.fillMaxWidth())
+      }
+    } else {
+      parts.forEach { part ->
+        when (part) {
+          is ReplyPart.Text -> {
+            val state = rememberMarkdownState(part.markdown, retainState = true, immediate = true)
+            SelectionContainer { Markdown(state, modifier = Modifier.fillMaxWidth()) }
+          }
+          is ReplyPart.Block -> ArtifactCard(part.artifact)
+        }
+      }
     }
     if (item.interrupted) {
       Text(

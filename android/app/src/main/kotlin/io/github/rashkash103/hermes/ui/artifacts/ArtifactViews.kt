@@ -1,0 +1,246 @@
+package io.github.rashkash103.hermes.ui.artifacts
+
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.net.Uri
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.toShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.webkit.WebViewAssetLoader
+import androidx.webkit.WebViewClientCompat
+import io.github.rashkash103.hermes.R
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+private fun ArtifactKind.icon(): Int = when (this) {
+  ArtifactKind.Mermaid -> R.drawable.ic_account_tree
+  ArtifactKind.VegaLite, ArtifactKind.Vega -> R.drawable.ic_bar_chart
+  ArtifactKind.Svg -> R.drawable.ic_image
+  ArtifactKind.Html -> R.drawable.ic_web
+}
+
+/** A block of a reply the app can show rendered: its kind and title, Open, and its code on demand. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun ArtifactCard(artifact: Artifact, modifier: Modifier = Modifier) {
+  var open by rememberSaveable { mutableStateOf(false) }
+  var showCode by rememberSaveable { mutableStateOf(false) }
+  val colors = MaterialTheme.colorScheme
+  Card(
+    onClick = { open = true },
+    colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
+    shape = MaterialTheme.shapes.large,
+    modifier = modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("artifact-card"),
+  ) {
+    Column(Modifier.padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp)) {
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(
+          Modifier.size(40.dp).clip(MaterialShapes.Cookie9Sided.toShape()).background(colors.primaryContainer),
+          contentAlignment = Alignment.Center,
+        ) {
+          Icon(painterResource(artifact.kind.icon()), null, Modifier.size(20.dp), tint = colors.onPrimaryContainer)
+        }
+        Column(Modifier.weight(1f)) {
+          Text(artifact.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+          Text(
+            artifact.subtitle,
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+        IconButton(onClick = { showCode = !showCode }, modifier = Modifier.testTag("artifact-code")) {
+          Icon(painterResource(R.drawable.ic_code), if (showCode) "Hide code" else "Show code", tint = colors.onSurfaceVariant)
+        }
+      }
+      AnimatedVisibility(showCode) { CodeBlock(artifact.source, Modifier.padding(top = 8.dp, end = 8.dp)) }
+    }
+  }
+  if (open) ArtifactViewer(artifact, onDismiss = { open = false })
+}
+
+@Composable
+private fun CodeBlock(source: String, modifier: Modifier = Modifier) {
+  Text(
+    source,
+    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+    modifier = modifier
+      .fillMaxWidth()
+      .clip(MaterialTheme.shapes.medium)
+      .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+      .horizontalScroll(rememberScrollState())
+      .padding(12.dp),
+  )
+}
+
+/** The artifact full screen, rendered; or its code. Share sends the code as text. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ArtifactViewer(artifact: Artifact, onDismiss: () -> Unit) {
+  var showCode by rememberSaveable { mutableStateOf(false) }
+  val context = LocalContext.current
+  Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Scaffold(
+      topBar = {
+        TopAppBar(
+          title = { Text(artifact.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+          navigationIcon = {
+            IconButton(onClick = onDismiss) { Icon(painterResource(R.drawable.ic_close), "Close") }
+          },
+          actions = {
+            IconButton(onClick = { showCode = !showCode }, modifier = Modifier.testTag("viewer-code")) {
+              Icon(painterResource(R.drawable.ic_code), if (showCode) "Show rendered" else "Show code")
+            }
+            IconButton(onClick = {
+              val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_SUBJECT, artifact.title)
+                .putExtra(Intent.EXTRA_TEXT, artifact.source)
+              context.startActivity(Intent.createChooser(send, artifact.title))
+            }) { Icon(painterResource(R.drawable.ic_share), "Share") }
+          },
+        )
+      },
+      modifier = Modifier.fillMaxSize(),
+    ) { padding ->
+      Box(Modifier.padding(padding).fillMaxSize()) {
+        if (showCode) {
+          Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) { CodeBlock(artifact.source) }
+        } else {
+          ArtifactWebView(artifact, Modifier.fillMaxSize())
+        }
+      }
+    }
+  }
+}
+
+private const val ASSETS = "https://appassets.androidplatform.net/assets/artifacts/"
+
+/**
+ * A WebView that can show the artifact and nothing else: pages only from the app's own assets,
+ * every other request refused, no file or content access, no JavaScript bridge, and navigation
+ * only to a web link the user tapped, which opens in their browser.
+ */
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun ArtifactWebView(artifact: Artifact, modifier: Modifier = Modifier) {
+  var crashed by remember { mutableStateOf(false) }
+  if (crashed) {
+    Box(modifier.padding(24.dp), contentAlignment = Alignment.Center) {
+      Text("Couldn't show this. Its code is still there.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    return
+  }
+  val onCrash = { crashed = true }
+  val colors = MaterialTheme.colorScheme
+  val theme = remember(colors) {
+    buildJsonObject {
+      put("dark", colors.surface.luminance() < 0.5f)
+      put("bg", colors.surface.css())
+      put("fg", colors.onSurface.css())
+      put("error", colors.error.css())
+    }.toString()
+  }
+  val call = "renderArtifact(${JsonPrimitive(artifact.kind.name)}, ${JsonPrimitive(artifact.source)}, $theme)"
+  AndroidView(
+    modifier = modifier.testTag("artifact-webview"),
+    factory = { context ->
+      val assets = WebViewAssetLoader.Builder()
+        .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
+        .build()
+      WebView(context).apply {
+        setBackgroundColor(colors.surface.toArgb())
+        settings.apply {
+          javaScriptEnabled = true
+          allowFileAccess = false
+          allowContentAccess = false
+          domStorageEnabled = false
+          databaseEnabled = false
+          javaScriptCanOpenWindowsAutomatically = false
+          setSupportMultipleWindows(false)
+          setGeolocationEnabled(false)
+          mediaPlaybackRequiresUserGesture = true
+          builtInZoomControls = true
+          displayZoomControls = false
+        }
+        webViewClient = object : WebViewClientCompat() {
+          override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
+            val url = request.url
+            val ours = url.toString().startsWith(ASSETS)
+            return (if (ours) assets.shouldInterceptRequest(url) else null)
+              ?: WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), "".byteInputStream())
+          }
+
+          override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            val url = request.url
+            if (request.hasGesture() && request.isForMainFrame && url.scheme == "https") {
+              runCatching { view.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url.toString()))) }
+            }
+            return true
+          }
+
+          // A page that crashes its renderer must not take the app with it.
+          override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+            onCrash()
+            return true
+          }
+
+          override fun onPageFinished(view: WebView, url: String) {
+            if (url.startsWith(ASSETS)) view.evaluateJavascript(call, null)
+          }
+        }
+        loadUrl(ASSETS + "view.html")
+      }
+    },
+    onRelease = { it.destroy() },
+  )
+}
+
+private fun Color.css(): String = "#%06X".format(toArgb() and 0xFFFFFF)

@@ -77,6 +77,7 @@ refuses messages that begin with `/`, because a messaging session would run them
 | `/slow` | Streams a long reply slowly, so Stop can be tried |
 | `/fail` | Ends the turn with an error |
 | `/remember <text>` | Stages a memory write under `<dir>/pending/memory`, as Hermes does with `memory.write_approval` on; the thread list then shows it under "Needs you" |
+| `/artifacts` | Replies with a Mermaid diagram, a Vega-Lite chart, an SVG and an HTML page; the HTML tries a fetch and says whether it got out (it must say offline) |
 | `/serve` | Starts a background process that prints a line a second for two minutes; `process.list` lists it and `process.kill` stops it |
 | `/delegate` | Runs one subagent of four tool steps before the reply; add `/slow` for five seconds a step, time to open it, steer it or stop it |
 | `/events` | Sends every event a phone can receive (subagents, todos, cards, previews, reactions, notifications...) with contract-shaped payloads, then suggests a reply |
