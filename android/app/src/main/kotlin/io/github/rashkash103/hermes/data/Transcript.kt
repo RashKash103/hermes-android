@@ -232,11 +232,18 @@ data class Subagent(
   val childSessionId: String? = null,
   /** Hermes named it (subagent_id), so its transcript can be opened. */
   val openable: Boolean = false,
+  /** Still running after the turn that started it ended (a background delegation). */
+  val background: Boolean = false,
 ) {
   val finished: Boolean get() = status in FINISHED
 
+  val failed: Boolean get() = status in FAILED
+
   companion object {
-    val FINISHED = setOf("completed", "failed", "error", "timeout", "interrupted")
+    val FAILED = setOf("failed", "error", "timeout")
+
+    /** "ended": it stopped while nothing here was watching; its outcome is in the thread. */
+    val FINISHED = FAILED + setOf("completed", "interrupted", "ended")
   }
 }
 

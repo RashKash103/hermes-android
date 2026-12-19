@@ -108,7 +108,7 @@ fun TranscriptRow(
     is TranscriptItem.ScheduledDelivery -> DeliveryCard(item, modifier)
     is TranscriptItem.Notice -> NoticeRow(item, modifier)
     is TranscriptItem.TurnFailure -> TurnFailureCard(item, actions, modifier)
-    is TranscriptItem.Subagents -> SubagentsCard(item, modifier, actions.onOpenSubagent)
+    is TranscriptItem.Subagents -> SubagentsCard(item, modifier, actions.onOpenSubagent, actions.onStopSubagent)
     is TranscriptItem.MixtureOfAgents -> MixtureCard(item, modifier)
     is TranscriptItem.PluginCard -> PluginCardView(item, actions.pluginState, modifier)
     is TranscriptItem.SideResult -> SideResultCard(item, modifier)

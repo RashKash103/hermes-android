@@ -173,6 +173,33 @@ class ThreadRepository(
       val pending = synchronized(bufferLock) { buffer.also { buffer = null } }.orEmpty()
       _transcript.update { t -> t?.let { pending.fold(it) { acc, e -> TranscriptReducer.apply(acc, e) } } }
     }
+    reconcileSubagents()
+  }
+
+  /** Corrects the subagent cards from what Hermes says is live (subagent.list); best effort. */
+  private suspend fun reconcileSubagents() {
+    val id = _transcript.value?.sessionId ?: return
+    val roster = try {
+      gateway.call("subagent.list", buildJsonObject { put("session_id", id) }) as? JsonObject ?: return
+    } catch (e: kotlinx.coroutines.CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      return // an older Hermes, or offline: the events stay as they were
+    }
+    _transcript.update { t -> t?.takeIf { it.sessionId == id }?.let { TranscriptReducer.subagentRoster(it, roster) } ?: t }
+  }
+
+  /** Stops one delegated child (subagent.interrupt), from its row in the thread. */
+  suspend fun stopSubagent(subagentId: String) {
+    val id = _transcript.value?.sessionId ?: return
+    gateway.call(
+      "subagent.interrupt",
+      buildJsonObject {
+        put("session_id", id)
+        put("subagent_id", subagentId)
+      },
+    )
+    reconcileSubagents()
   }
 
   /** [created] is true for a session this app just created, as gui, which shows reasoning already. */

@@ -375,6 +375,21 @@ class ThreadViewModel @Inject constructor(
     }
   }
 
+  /** Stops one running subagent from its row in the thread. */
+  fun stopSubagent(agent: io.github.rashkash103.hermes.data.Subagent) {
+    viewModelScope.launch {
+      try {
+        repository.stopSubagent(agent.id)
+      } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+      } catch (e: RpcException) {
+        notice.value = e.describe()
+      } catch (e: Exception) {
+        notice.value = "Not connected; the subagent wasn't stopped."
+      }
+    }
+  }
+
   /** A refused outbox message: send it again, or drop it. */
   fun queued(key: String, retry: Boolean) {
     val box = outbox ?: return

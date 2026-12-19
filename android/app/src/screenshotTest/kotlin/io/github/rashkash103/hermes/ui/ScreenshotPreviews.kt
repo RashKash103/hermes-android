@@ -2,6 +2,8 @@ package io.github.rashkash103.hermes.ui
 
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.rashkash103.hermes.ui.threads.MoveToFolderContent
 import io.github.rashkash103.hermes.ui.threads.FolderDialog
@@ -592,3 +594,31 @@ fun ThreadOutbox() = Thread(
     ),
   ),
 )
+
+/** A delegation after its turn: one child in the background with Stop, one ended unseen, one failed. */
+@PreviewTest
+@Preview(widthDp = 411, heightDp = 360)
+@Preview(widthDp = 411, heightDp = 360, uiMode = UI_MODE_NIGHT_YES)
+@Composable
+fun SubagentsBackground() = HermesTheme(dynamicColor = false) {
+  androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
+    io.github.rashkash103.hermes.ui.components.SubagentsCard(
+      TranscriptItem.Subagents(
+        "sub-d1",
+        listOf(
+          io.github.rashkash103.hermes.data.Subagent(
+            "a", null, "Watch the nightly deploy and report back", 0, 3, "running",
+            tools = listOf("terminal  kubectl rollout status deploy/api"), openable = true, background = true,
+          ),
+          io.github.rashkash103.hermes.data.Subagent("b", null, "Summarise yesterday's alerts", 1, 3, "ended", openable = true),
+          io.github.rashkash103.hermes.data.Subagent(
+            "c", null, "Run the load test", 2, 3, "timeout", summary = "Stalled for 10 minutes", durationSeconds = 600.0, openable = true,
+          ),
+        ),
+      ),
+      modifier = Modifier.padding(16.dp),
+      onOpen = {},
+      onStop = {},
+    )
+  }
+}

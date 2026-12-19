@@ -786,9 +786,13 @@ func TestSubagentDrillDownThroughTheProxy(t *testing.T) {
 	if done["status"] != "interrupted" {
 		t.Fatalf("complete: %v", done)
 	}
-	// The roster and tail stay closed; the app reads the child through session.transcript.
-	if r := c.call(ctx, "subagent.list", map[string]any{"session_id": sid}); r["error"] == nil {
-		t.Fatalf("subagent.list passed: %v", r)
+	// The roster reads what is live: nothing, now it stopped. The tail stays closed; the app reads
+	// the child through session.transcript.
+	if r, _ := c.call(ctx, "subagent.list", map[string]any{"session_id": sid})["result"].(map[string]any); r == nil || len(r["subagents"].([]any)) != 0 {
+		t.Fatalf("subagent.list: %v", r)
+	}
+	if r := c.call(ctx, "subagent.tail", map[string]any{"session_id": sid, "subagent_id": "x"}); r["error"] == nil {
+		t.Fatalf("subagent.tail passed: %v", r)
 	}
 }
 

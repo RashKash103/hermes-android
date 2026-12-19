@@ -55,6 +55,10 @@ var allowed = map[string]check{
 	// session.transcript with subagent_id reads the child's rows.
 	"subagent.steer":     nil,
 	"subagent.interrupt": nil,
+	// Read-only rosters: a session's live children and its failed background delegations, and which
+	// sessions have children or processes running (methods_subagents.py "subagent.list", "subagent.roster").
+	"subagent.list":   nil,
+	"subagent.roster": nil,
 	// Files for the next turn, sent as bytes (attachments.go).
 	"image.attach_bytes": attachRule("image.attach_bytes"),
 	"media.attach_bytes": attachRule("media.attach_bytes"),

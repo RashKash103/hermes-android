@@ -623,6 +623,53 @@ object TranscriptReducer {
     return t.copy(items = t.items.replaceAt(index, card.copy(agents = agents)))
   }
 
+  /**
+   * subagent.list's answer (methods_subagents.py): the children live now and the session's failed
+   * background delegations. It corrects what events alone can miss: a child that ended while
+   * nothing here was watching, one still running after its turn (a background delegation), and one
+   * that is running in a thread just opened. While a turn runs, a child not yet listed is left be.
+   */
+  fun subagentRoster(t: Transcript, roster: JsonObject): Transcript {
+    val live = roster.objects("subagents").associateBy { Payloads.subagentId(it) }
+    val failed = roster.objects("delegations")
+    val known = HashSet<String>()
+    val items = t.items.map { item ->
+      if (item !is TranscriptItem.Subagents) return@map item
+      item.copy(
+        agents = item.agents.map { a ->
+          known += a.id
+          val now = live[a.id]
+          val lost = failed.firstOrNull { f ->
+            (item.key == "sub-" + f.string("delegation_id") && (f.long("task_index") ?: 0).toInt() == a.index) ||
+              (a.goal.isNotEmpty() && f.string("goal") == a.goal)
+          }
+          when {
+            now != null -> live(a, now, background = !t.running)
+            lost != null && !a.finished -> a.copy(
+              status = lost.string("status")?.takeIf { it in Subagent.FAILED } ?: "failed",
+              summary = lost.string("error") ?: a.summary,
+              background = false,
+            )
+            a.finished || t.running -> a
+            else -> a.copy(status = "ended", background = false)
+          }
+        },
+      )
+    }
+    val unseen = live.filterKeys { it !in known }.values.map { live(null, it, background = !t.running) }
+    return t.copy(items = if (unseen.isEmpty()) items else items + TranscriptItem.Subagents("sub-live-${t.sessionId}", unseen))
+  }
+
+  private fun live(known: Subagent?, p: JsonObject, background: Boolean): Subagent {
+    val merged = Payloads.subagent("subagent.list", p, known)
+    val tool = p.string("last_tool")
+    return merged.copy(
+      status = p.string("status")?.takeIf { it.isNotBlank() && it !in Subagent.FINISHED } ?: "running",
+      tools = if (tool != null && merged.tools.lastOrNull()?.startsWith(tool) != true) (merged.tools + tool).takeLast(Payloads.MAX_LINES) else merged.tools,
+      background = background,
+    )
+  }
+
   /** One card per MoA iteration: progress, then references, then the aggregator (moa_loop.py). */
   private fun moa(t: Transcript, type: String, p: JsonObject): Transcript {
     val lastUser = t.items.indexOfLast { it is TranscriptItem.User }

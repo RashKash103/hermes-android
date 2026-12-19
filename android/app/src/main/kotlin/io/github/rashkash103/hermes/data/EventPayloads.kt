@@ -152,6 +152,7 @@ internal object Payloads {
       "subagent.thinking" -> merged.copy(thinking = (merged.thinking + p.string("text").orEmpty()).takeLast(MAX_THINKING))
       "subagent.complete" -> merged.copy(
         status = p.string("status") ?: "completed",
+        background = false,
         summary = p.string("summary") ?: p.string("text") ?: merged.summary,
         durationSeconds = p.double("duration_seconds") ?: merged.durationSeconds,
       )

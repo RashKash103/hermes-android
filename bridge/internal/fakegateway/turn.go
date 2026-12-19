@@ -26,9 +26,10 @@ func (s *Server) submit(c *conn, id, text, submissionID string) (any, *rpcError)
 	}
 	// Hermes keys an admission on its submission id: the same id again is the same turn.
 	if adm, ok := sess.submissions[submissionID]; ok {
+		seq := sess.seq
 		s.mu.Unlock()
 		return map[string]any{"admission_id": adm, "ref": map[string]any{"profile_id": s.ProfileID, "session_id": id},
-			"sequence": sess.seq, "status": "queued", "outcome": nil, "authority_epoch": 3, "execution_generation": nil}, nil
+			"sequence": seq, "status": "queued", "outcome": nil, "authority_epoch": 3, "execution_generation": nil}, nil
 	}
 	if sess.submissions == nil {
 		sess.submissions = map[string]string{}

@@ -159,6 +159,7 @@ fun ThreadRoute(
       onValue = viewModel::answerValue,
       onPrefillUsed = viewModel::prefillUsed,
       onOpenSubagent = onOpenSubagent,
+      onStopSubagent = viewModel::stopSubagent,
       onReviewMemory = onReviewMemory,
       onQueued = viewModel::queued,
       onVoiceNote = viewModel::voiceNote,
@@ -185,6 +186,8 @@ data class ThreadEventActions(
   val onRemoveAttachment: (String) -> Unit = {},
   /** Open a subagent of this thread: session id, then the subagent. */
   val onOpenSubagent: (sessionId: String, Subagent) -> Unit = { _, _ -> },
+  /** Stop a running subagent from its row. */
+  val onStopSubagent: ((Subagent) -> Unit)? = null,
   /** Open the memory writes waiting for review. */
   val onReviewMemory: (() -> Unit)? = null,
   val onQueued: (key: String, retry: Boolean) -> Unit = { _, _ -> },
@@ -368,6 +371,7 @@ fun ThreadScreen(
           approvals = state.approvals,
           onValue = events.onValue,
           onOpenSubagent = { agent -> events.onOpenSubagent(transcript.sessionId, agent) },
+          onStopSubagent = events.onStopSubagent,
           onReviewMemory = events.onReviewMemory,
           onQueued = events.onQueued,
         )

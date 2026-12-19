@@ -1,5 +1,7 @@
 package io.github.rashkash103.hermes.ui.components
 
+import androidx.compose.runtime.remember
+import androidx.compose.material3.IconButton
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
@@ -76,6 +78,8 @@ data class TranscriptActions(
   val onValue: (TranscriptItem.ValueRequest, String?) -> Unit = { _, _ -> },
   /** Open a subagent's own transcript; null where that can't be done. */
   val onOpenSubagent: ((Subagent) -> Unit)? = null,
+  /** Stop a running subagent from its row; null where that can't be done. */
+  val onStopSubagent: ((Subagent) -> Unit)? = null,
   /** Open the memory writes waiting for review; null where that can't be done. */
   val onReviewMemory: (() -> Unit)? = null,
   /** A refused outbox message: send it again, or drop it. */
@@ -140,8 +144,14 @@ fun TurnFailureCard(item: TranscriptItem.TurnFailure, actions: TranscriptActions
 
 /** Subagents of a delegation, nested by parent; each opens to its tools, reasoning and summary. */
 @Composable
-fun SubagentsCard(item: TranscriptItem.Subagents, modifier: Modifier = Modifier, onOpen: ((Subagent) -> Unit)? = null) {
+fun SubagentsCard(
+  item: TranscriptItem.Subagents,
+  modifier: Modifier = Modifier,
+  onOpen: ((Subagent) -> Unit)? = null,
+  onStop: ((Subagent) -> Unit)? = null,
+) {
   val running = item.agents.count { !it.finished }
+  val done = item.agents.size - running
   Card(
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     shape = MaterialTheme.shapes.large,
@@ -150,26 +160,34 @@ fun SubagentsCard(item: TranscriptItem.Subagents, modifier: Modifier = Modifier,
     Column(Modifier.padding(12.dp).animateContentSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
       CardHeader(
         R.drawable.ic_account_tree,
-        if (running > 0) "Subagents · $running of ${item.agents.size} working" else "Subagents · ${item.agents.size} done",
+        when {
+          running == 0 -> "Subagents · ${item.agents.size} done"
+          item.agents.all { it.background || it.finished } -> "Subagents · $running in the background"
+          item.agents.size == 1 -> "Subagent · working"
+          else -> "Subagents · $done of ${item.agents.size} done"
+        },
       ) { if (running > 0) LoadingIndicator(Modifier.size(24.dp)) }
       // Roots first, children indented under their parent.
       fun children(parent: String?): List<Subagent> =
         item.agents.filter { it.parentId == parent || (parent == null && item.agents.none { p -> p.id == it.parentId }) }
       fun draw(agent: Subagent, depth: Int): List<Pair<Subagent, Int>> =
         listOf(agent to depth) + item.agents.filter { it.parentId == agent.id }.flatMap { draw(it, depth + 1) }
-      children(null).flatMap { draw(it, 0) }.forEach { (agent, depth) -> SubagentRow(agent, depth, onOpen?.takeIf { agent.openable }) }
+      children(null).flatMap { draw(it, 0) }.forEach { (agent, depth) ->
+        SubagentRow(agent, depth, onOpen?.takeIf { agent.openable }, onStop?.takeIf { agent.openable && !agent.finished })
+      }
     }
   }
 }
 
 @Composable
-private fun SubagentRow(agent: Subagent, depth: Int, onOpen: ((Subagent) -> Unit)?) {
+private fun SubagentRow(agent: Subagent, depth: Int, onOpen: ((Subagent) -> Unit)?, onStop: ((Subagent) -> Unit)?) {
   var open by rememberSaveable(agent.id) { mutableStateOf(false) }
   val colors = MaterialTheme.colorScheme
   val statusIcon = when (agent.status) {
     "completed" -> R.drawable.ic_check_circle
     "failed", "error", "timeout" -> R.drawable.ic_error
     "interrupted" -> R.drawable.ic_cancel
+    "ended" -> R.drawable.ic_check
     "queued" -> R.drawable.ic_pending
     else -> null
   }
@@ -183,14 +201,35 @@ private fun SubagentRow(agent: Subagent, depth: Int, onOpen: ((Subagent) -> Unit
   ) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       if (statusIcon != null) {
-        Icon(painterResource(statusIcon), agent.status, Modifier.size(18.dp), tint = if (agent.status in setOf("failed", "error", "timeout")) colors.error else colors.primary)
+        Icon(painterResource(statusIcon), agent.status, Modifier.size(18.dp), tint = if (agent.failed) colors.error else colors.primary)
       } else {
         LoadingIndicator(Modifier.size(18.dp))
       }
       Text(agent.goal.ifBlank { "Task ${agent.index + 1}" }, style = MaterialTheme.typography.bodyMedium, maxLines = if (open) 4 else 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
       agent.durationSeconds?.let { Text(formatDuration(it), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant) }
+      if (onStop != null) {
+        var stopping by remember(agent.id) { mutableStateOf(false) }
+        IconButton(
+          onClick = {
+            stopping = true
+            onStop(agent)
+          },
+          enabled = !stopping,
+          modifier = Modifier.size(32.dp).testTag("subagent-stop-${agent.id}"),
+        ) {
+          Icon(painterResource(R.drawable.ic_stop_filled), "Stop this subagent", Modifier.size(18.dp))
+        }
+      }
     }
     val last = agent.tools.lastOrNull()
+    val note = when {
+      agent.status == "ended" -> "Ended while the app wasn't watching; its result is in the thread."
+      agent.background && !agent.finished -> "Running in the background; Hermes reports back when it's done."
+      else -> null
+    }
+    if (note != null) {
+      Text(note, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, modifier = Modifier.padding(start = 26.dp))
+    }
     if (!open && last != null && !agent.finished) {
       Text(last, style = MaterialTheme.typography.bodySmall.merge(CodeStyle), color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 26.dp))
     }

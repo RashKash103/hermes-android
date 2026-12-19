@@ -377,6 +377,14 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 			return nil, e
 		}
 		return s.detach(p.SessionID, p.Path)
+	case "subagent.list":
+		var p struct {
+			SessionID string `json:"session_id"`
+		}
+		if e := decode(params, []string{"session_id"}, &p); e != nil {
+			return nil, e
+		}
+		return s.listChildren(p.SessionID)
 	case "subagent.steer", "subagent.interrupt":
 		var p struct {
 			SessionID  string `json:"session_id"`

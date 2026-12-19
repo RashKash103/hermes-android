@@ -164,3 +164,24 @@ func (s *Server) childTranscript(sessionID, id, cursor string, limit int) (any, 
 	out["running"], out["child_session_id"] = ch.running, ch.sessionID
 	return out, nil
 }
+
+// listChildren is subagent.list: the session's children still running, and no failed background
+// delegations (the fake runs none).
+func (s *Server) listChildren(sessionID string) (any, *rpcError) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess := s.sessions[sessionID]
+	if sess == nil {
+		return nil, &rpcError{Code: 4001, Message: "session not found or not owned by this transport"}
+	}
+	live := []map[string]any{}
+	for _, ch := range sess.children {
+		if !ch.running {
+			continue
+		}
+		live = append(live, map[string]any{"subagent_id": ch.id, "parent_id": nil, "depth": 0, "goal": ch.goal,
+			"delegation_id": "del_" + ch.id, "model": "fake-model", "status": "running", "tool_count": len(ch.rows) / 2,
+			"accepting_steer": true, "child_session_id": ch.sessionID})
+	}
+	return map[string]any{"subagents": live, "delegations": []any{}}, nil
+}
