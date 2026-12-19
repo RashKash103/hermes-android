@@ -36,7 +36,7 @@ class InboxTest {
 
   private fun pending(id: String, kind: String) = PendingRequest(id, kind, "s-$id", 3, "2026-12-18T10:00:00Z")
 
-  private fun detail(id: String, kind: String, payload: JsonObject) = RequestDetail(id, kind, "s-$id", "Deploy", payload)
+  private fun detail(id: String, kind: String, payload: JsonObject) = RequestDetail(id, kind, "s-$id", title = "Deploy", payload = payload)
 
   @Test
   fun listsOpenPromptsWithTheirTextFetchedOnce() = runTest {

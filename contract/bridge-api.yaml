@@ -282,6 +282,36 @@ paths:
             request doesn't offer, …)
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "503": { $ref: "#/components/responses/Error" }
+  /v1/requests/{id}/answer:
+    post:
+      summary: Answer a question Hermes asked (a clarify prompt), e.g. from a notification
+      description: >-
+        `{id}` is the question's `prompt_id`. Any of the device's keys may sign it. The bridge
+        sends `clarify.respond` on its own gateway connection; Hermes takes it only for a clarify
+        prompt (gateway/session_pending_controls.py:83), so it can never answer an approval.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, maxLength: 256 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [session_id, execution_generation, answer]
+              properties:
+                session_id: { type: string, maxLength: 256 }
+                execution_generation: { type: integer }
+                answer: { type: string, minLength: 1, maxLength: 4096, description: A choice's text or free text }
+      responses:
+        "204": { description: Hermes took the answer }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: Answered elsewhere, timed out or the turn ended (`already_resolved`), or Hermes refused it
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "503": { $ref: "#/components/responses/Error" }
   /v1/sessions/{id}/summary:
     get:
       summary: Title and latest-message preview for building a notification

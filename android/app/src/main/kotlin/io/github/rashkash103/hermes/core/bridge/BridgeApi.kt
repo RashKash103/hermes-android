@@ -100,6 +100,7 @@ data class RequestDetail(
   val id: String,
   val kind: String,
   @SerialName("session_id") val sessionId: String,
+  @SerialName("execution_generation") val generation: Long = 0,
   val title: String? = null,
   val payload: JsonObject = JsonObject(emptyMap()),
 )
@@ -198,6 +199,20 @@ class BridgeApi(
     GatewayJson.decodeFromString<RequestDetail>(signed(creds, "GET", "/v1/requests/${java.net.URLEncoder.encode(id, "UTF-8")}", null))
   } catch (e: BridgeException) {
     if (e.status == 404) null else throw e
+  }
+
+  /** Answers a question Hermes asked (POST /v1/requests/{id}/answer); never an approval. */
+  suspend fun answer(creds: BridgeCredentials, promptId: String, sessionId: String, generation: Long, answer: String) {
+    signed(
+      creds,
+      "POST",
+      "/v1/requests/${java.net.URLEncoder.encode(promptId, "UTF-8")}/answer",
+      buildJsonObject {
+        put("session_id", sessionId)
+        put("execution_generation", generation)
+        put("answer", answer)
+      },
+    )
   }
 
   /** The phones paired as this user, this one included. */

@@ -57,3 +57,55 @@ func TestApprovalAnsweredWithTheApprovalKey(t *testing.T) {
 		t.Fatalf("audit: %+v", log)
 	}
 }
+
+// A question answered over REST, as a notification's reply does: the device key is enough, and
+// the same endpoint cannot answer an approval.
+func TestQuestionAnsweredOverREST(t *testing.T) {
+	e := newEnv(t)
+	d := e.pair("phone")
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ws, _, err := d.dialWS(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	c := &rpc{t: t, ws: ws}
+	c.read(ctx)
+	sid := c.call(ctx, "session.create", map[string]any{"source": "gui"})["result"].(map[string]any)["session_id"].(string)
+
+	c.call(ctx, "prompt.submit", map[string]any{"session_id": sid, "text": "clean /approve", "submission_id": "a"})
+	ap := c.waitEvent(ctx, "approval.request")["payload"].(map[string]any)
+	// "once" as a question's answer to an approval: Hermes refuses it by kind.
+	resp, b := d.do("POST", "/v1/requests/"+ap["prompt_id"].(string)+"/answer",
+		map[string]any{"session_id": sid, "execution_generation": ap["execution_generation"], "answer": "once"})
+	if resp.StatusCode != 409 || !strings.Contains(string(b), "invalid_params") {
+		t.Fatalf("answer to an approval: %d %s", resp.StatusCode, b)
+	}
+	if resp, b := d.doApproval("POST", "/v1/requests/"+ap["prompt_id"].(string)+"/respond",
+		map[string]any{"session_id": sid, "execution_generation": ap["execution_generation"], "choice": "deny", "command": "rm -rf build"}); resp.StatusCode != 204 {
+		t.Fatalf("deny: %d %s", resp.StatusCode, b)
+	}
+	c.waitEvent(ctx, "message.complete")
+
+	c.call(ctx, "prompt.submit", map[string]any{"session_id": sid, "text": "branch /clarify", "submission_id": "b"})
+	q := c.waitEvent(ctx, "clarify.request")["payload"].(map[string]any)
+	path := "/v1/requests/" + q["prompt_id"].(string) + "/answer"
+	for _, bad := range []map[string]any{
+		{"session_id": sid, "execution_generation": q["execution_generation"], "answer": "  "},
+		{"session_id": sid, "answer": "dev"},
+		{"session_id": sid, "execution_generation": q["execution_generation"], "answer": strings.Repeat("x", 5000)},
+	} {
+		if resp, b := d.do("POST", path, bad); resp.StatusCode != 400 {
+			t.Fatalf("%v: %d %s", bad, resp.StatusCode, b)
+		}
+	}
+	body := map[string]any{"session_id": sid, "execution_generation": q["execution_generation"], "answer": "dev"}
+	if resp, b := d.do("POST", path, body); resp.StatusCode != 204 {
+		t.Fatalf("answer: %d %s", resp.StatusCode, b)
+	}
+	c.waitEvent(ctx, "clarify.settled")
+	if resp, b := d.do("POST", path, body); resp.StatusCode != 409 || !strings.Contains(string(b), "already_resolved") {
+		t.Fatalf("second answer: %d %s", resp.StatusCode, b)
+	}
+}

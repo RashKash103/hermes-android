@@ -1,9 +1,12 @@
 package io.github.rashkash103.hermes.push
 
 import io.github.rashkash103.hermes.core.bridge.BridgeCredentials
+import io.github.rashkash103.hermes.core.bridge.BridgeException
 import io.github.rashkash103.hermes.core.bridge.RequestDetail
 import java.io.IOException
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
@@ -44,15 +47,28 @@ class PushHandlerTest {
   fun aPromptShowsWhatTheBridgeSaysNotWhatThePushSays() = runTest {
     val board = Board()
     val handler = PushHandler({ creds }, { _, id ->
-      RequestDetail(id, "approval", "s1", "Deploy", buildJsonObject { put("command", "kubectl rollout restart deploy/web") })
+      RequestDetail(
+        id, "approval", "s1", 7, "Deploy",
+        buildJsonObject {
+          put("command", "kubectl rollout restart deploy/web")
+          put("choices", JsonArray(listOf("once", "session", "deny").map(::JsonPrimitive)))
+          put("timeout_s", 300)
+        },
+      )
     }, board)
     handler.handle(PushPayload(PushPayload.Kind.Approval, "prompt:p1", "p1", "s1"))
     val n = board.prompts.single()
     assertEquals("prompt:p1", n.tag)
     assertEquals("s1", n.sessionId)
-    assertEquals("Approve a command? · Deploy", n.title)
+    assertEquals("Approve a command?", n.title)
+    assertEquals("Deploy", n.thread)
     assertEquals("kubectl rollout restart deploy/web", n.text)
     assertTrue(n.isCommand)
+    // What answering from the notification needs.
+    assertEquals("p1", n.promptId)
+    assertEquals(7L, n.generation)
+    assertEquals(listOf("once", "session", "deny"), n.choices)
+    assertEquals(300L, n.timeoutSeconds)
 
     handler.handle(PushPayload(PushPayload.Kind.Resolved, "prompt:p1", "p1"))
     assertEquals(listOf("prompt:p1"), board.cleared)
@@ -83,10 +99,43 @@ class PushHandlerTest {
 
   @Test
   fun questionsAndDesktopOnlyPrompts() {
-    val q = PushHandler.notice("t", RequestDetail("q", "clarify", "s", null, buildJsonObject { put("question", "Which branch?") }))
+    val q = PushHandler.notice(
+      "t",
+      RequestDetail("q", "clarify", "s", 3, null, buildJsonObject {
+        put("question", "Which branch?")
+        put("choices", JsonArray(listOf("main", "dev").map(::JsonPrimitive)))
+      }),
+    )
     assertEquals("Hermes has a question", q.title)
     assertEquals("Which branch?", q.text)
-    val sudo = PushHandler.notice("t", RequestDetail("srq", "sudo", "s", null, buildJsonObject { put("command", "apt upgrade") }))
+    assertEquals(PromptNotice.Kind.Question, q.kind)
+    assertEquals(listOf("main", "dev"), q.choices)
+
+    // Several answers at once, or a batch of questions: answered in the app.
+    val multi = PushHandler.notice("t", RequestDetail("q", "clarify", "s", 3, null, buildJsonObject {
+      put("question", "Which?")
+      put("multi_select", true)
+      put("choices", JsonArray(listOf(JsonPrimitive("a"))))
+    }))
+    assertEquals(PromptNotice.Kind.Other, multi.kind)
+    assertTrue(multi.choices.isEmpty())
+
+    val sudo = PushHandler.notice("t", RequestDetail("srq", "sudo", "s", 0, null, buildJsonObject { put("command", "apt upgrade") }))
     assertEquals("Answer it on the desktop for now.", sudo.text)
+    assertEquals(PromptNotice.Kind.Other, sudo.kind)
+  }
+
+  @Test
+  fun questionAnswersFromTheNotification() = runTest {
+    val sent = mutableListOf<List<Any>>()
+    val answers = QuestionAnswers({ creds }) { _, prompt, session, gen, text -> sent += listOf(prompt, session, gen, text) }
+    assertEquals(QuestionAnswers.Outcome.Sent, answers.answer("s", "q", 3, "  dev  "))
+    assertEquals(listOf<Any>("q", "s", 3L, "dev"), sent.single())
+    assertEquals(QuestionAnswers.Outcome.Failed, answers.answer("s", "q", 3, "   "))
+
+    val settled = QuestionAnswers({ creds }) { _, _, _, _, _ -> throw BridgeException(409, "already_resolved", "gone") }
+    assertEquals(QuestionAnswers.Outcome.AlreadySettled, settled.answer("s", "q", 3, "dev"))
+    val offline = QuestionAnswers({ creds }) { _, _, _, _, _ -> throw IOException("offline") }
+    assertEquals(QuestionAnswers.Outcome.Failed, offline.answer("s", "q", 3, "dev"))
   }
 }

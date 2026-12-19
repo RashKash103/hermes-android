@@ -6,6 +6,10 @@ import io.github.rashkash103.hermes.core.rpc.string
 import java.io.IOException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.longOrNull
 
 /** What a notification says. Built from the bridge's answer, never from the push itself. */
 data class PromptNotice(
@@ -13,9 +17,22 @@ data class PromptNotice(
   val sessionId: String,
   val title: String,
   val text: String,
-  /** The command, shown in monospace when it is one. */
-  val isCommand: Boolean,
-)
+  val kind: Kind = Kind.Other,
+  /** For answering from the notification; empty when it can't be. */
+  val promptId: String = "",
+  val generation: Long = 0,
+  /** The thread's title, if it has one. */
+  val thread: String? = null,
+  /** Approval: what Hermes allows (once, session, always, deny). Question: its choices. */
+  val choices: List<String> = emptyList(),
+  /** Hermes stops waiting after this many seconds; the notification goes then too. */
+  val timeoutSeconds: Long? = null,
+) {
+  enum class Kind { Approval, Question, Other }
+
+  /** The command, for approvals: shown in monospace. */
+  val isCommand: Boolean get() = kind == Kind.Approval && promptId.isNotEmpty()
+}
 
 data class RunNotice(val tag: String, val sessionId: String, val title: String, val text: String)
 
@@ -40,7 +57,7 @@ class PushHandler(
           request(creds, p.requestId ?: return)
         } catch (_: IOException) {
           // Offline: say something is waiting rather than nothing.
-          board.prompt(PromptNotice(p.id, p.sessionId ?: return, headline(p.kind.wire), "Open Hermes to see it.", false))
+          board.prompt(PromptNotice(p.id, p.sessionId ?: return, headline(p.kind.wire), "Open Hermes to see it."))
           return
         }
         if (detail == null) board.clear(p.id) else board.prompt(notice(p.id, detail))
@@ -63,13 +80,32 @@ class PushHandler(
 
     internal fun notice(tag: String, d: RequestDetail): PromptNotice {
       val p = d.payload
-      val (text, command) = when (d.kind) {
-        "approval" -> (p.string("command") ?: "") to true
-        "clarify" -> (p.string("question") ?: (p["questions"] as? JsonArray)?.firstOrNull()?.let { (it as? JsonObject)?.string("question") } ?: "") to false
-        else -> "Answer it on the desktop for now." to false
+      val thread = d.title?.takeIf { it.isNotBlank() }
+      val timeout = (p["timeout_s"] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0 }
+      fun strings(o: JsonObject, key: String) = (o[key] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+      return when (d.kind) {
+        "approval" -> {
+          val command = p.string("command").orEmpty()
+          PromptNotice(
+            tag, d.sessionId, headline(d.kind), command.ifBlank { "Open Hermes to see it." },
+            kind = if (command.isBlank()) PromptNotice.Kind.Other else PromptNotice.Kind.Approval,
+            promptId = d.id, generation = d.generation, thread = thread, choices = strings(p, "choices"), timeoutSeconds = timeout,
+          )
+        }
+        "clarify" -> {
+          // One question, or the first of a batch: a batch is answered in the app.
+          val batch = (p["questions"] as? JsonArray)?.firstOrNull() as? JsonObject
+          val question = p.string("question") ?: batch?.string("question") ?: ""
+          val single = batch == null && (p["multi_select"] as? JsonPrimitive)?.booleanOrNull != true
+          PromptNotice(
+            tag, d.sessionId, headline(d.kind), question.ifBlank { "Open Hermes to see it." },
+            kind = if (single && question.isNotBlank()) PromptNotice.Kind.Question else PromptNotice.Kind.Other,
+            promptId = d.id, generation = d.generation, thread = thread,
+            choices = if (single) strings(p, "choices") else emptyList(), timeoutSeconds = timeout,
+          )
+        }
+        else -> PromptNotice(tag, d.sessionId, headline(d.kind), "Answer it on the desktop for now.", thread = thread)
       }
-      val title = headline(d.kind) + (d.title?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
-      return PromptNotice(tag, d.sessionId, title, text.ifBlank { "Open Hermes to see it." }, command && text.isNotBlank())
     }
   }
 }

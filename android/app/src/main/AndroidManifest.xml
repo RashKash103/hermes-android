@@ -19,6 +19,18 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.Hermes">
+        <!-- Allow or deny from a notification: the biometric prompt, then gone. -->
+        <activity
+            android:name=".push.ApprovalActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Hermes.Prompt" />
+        <!-- A question's answer from a notification: a reply or one of its choices. -->
+        <receiver
+            android:name=".push.AnswerReceiver"
+            android:exported="false" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

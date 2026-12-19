@@ -103,6 +103,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /v1/inbox", authed(http.HandlerFunc(s.inboxList)))
 	mux.Handle("GET /v1/requests/{id}", authed(http.HandlerFunc(s.request)))
 	mux.Handle("POST /v1/requests/{id}/respond", authed(http.HandlerFunc(s.respond)))
+	mux.Handle("POST /v1/requests/{id}/answer", authed(http.HandlerFunc(s.answer)))
 	mux.Handle("PUT /v1/state", authed(http.HandlerFunc(s.putState)))
 
 	// Only these two answer without a sign-in.

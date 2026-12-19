@@ -1,4 +1,5 @@
-// Package approvals answers a Hermes approval for a phone whose approval key signed the answer.
+// Package approvals answers Hermes prompts for a phone: approvals, which its approval key
+// signed, and questions.
 //
 // The app socket can never answer an approval (internal/proxy/policy.go). The bridge does it on
 // a connection of its own: Hermes takes approval.respond only from a connection subscribed to the
@@ -45,17 +46,37 @@ type Responder struct {
 // Respond answers the prompt. It returns ErrAlreadyResolved or a *RefusedError when Hermes
 // did not take it.
 func (r *Responder) Respond(ctx context.Context, a Answer) error {
+	return r.call(ctx, a.SessionID, "approval.respond", map[string]any{
+		"session_id": a.SessionID, "execution_generation": a.Generation, "prompt_id": a.PromptID, "choice": a.Choice,
+	})
+}
+
+// Clarification answers a question Hermes asked (a clarify prompt).
+type Clarification struct {
+	SessionID  string
+	Generation int64
+	PromptID   string
+	Answer     string
+}
+
+// Clarify answers a question. Hermes refuses it unless the prompt is a clarify
+// (gateway/session_pending_controls.py:83), so it can never answer an approval.
+func (r *Responder) Clarify(ctx context.Context, c Clarification) error {
+	return r.call(ctx, c.SessionID, "clarify.respond", map[string]any{
+		"session_id": c.SessionID, "execution_generation": c.Generation, "prompt_id": c.PromptID, "answer": c.Answer,
+	})
+}
+
+func (r *Responder) call(ctx context.Context, sessionID, method string, params map[string]any) error {
 	conn, err := r.Dialer.Dial(ctx)
 	if err != nil {
 		return err
 	}
 	defer conn.WS.Close(websocket.StatusNormalClosure, "answered")
-	if _, err := gateway.Call(ctx, conn.WS, 1, "session.resume", map[string]any{"session_id": a.SessionID, "omit_messages": true}); err != nil {
+	if _, err := gateway.Call(ctx, conn.WS, 1, "session.resume", map[string]any{"session_id": sessionID, "omit_messages": true}); err != nil {
 		return refused(err)
 	}
-	res, err := gateway.Call(ctx, conn.WS, 2, "approval.respond", map[string]any{
-		"session_id": a.SessionID, "execution_generation": a.Generation, "prompt_id": a.PromptID, "choice": a.Choice,
-	})
+	res, err := gateway.Call(ctx, conn.WS, 2, method, params)
 	if err != nil {
 		return refused(err)
 	}
@@ -63,7 +84,7 @@ func (r *Responder) Respond(ctx context.Context, a Answer) error {
 		Status string `json:"status"`
 	}
 	if err := json.Unmarshal(res, &out); err != nil {
-		return fmt.Errorf("approval.respond result: %w", err)
+		return fmt.Errorf("%s result: %w", method, err)
 	}
 	switch out.Status {
 	case "resolved":
@@ -71,7 +92,7 @@ func (r *Responder) Respond(ctx context.Context, a Answer) error {
 	case "already_resolved":
 		return ErrAlreadyResolved
 	}
-	return fmt.Errorf("approval.respond status %q", out.Status)
+	return fmt.Errorf("%s status %q", method, out.Status)
 }
 
 func refused(err error) error {

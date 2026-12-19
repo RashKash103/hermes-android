@@ -23,6 +23,7 @@ import io.github.rashkash103.hermes.data.Inbox
 import io.github.rashkash103.hermes.push.Notifier
 import io.github.rashkash103.hermes.push.PushHandler
 import io.github.rashkash103.hermes.push.PushTargets
+import io.github.rashkash103.hermes.push.QuestionAnswers
 import io.github.rashkash103.hermes.data.InboxRemote
 import io.github.rashkash103.hermes.data.ConnectionGateway
 import io.github.rashkash103.hermes.data.FolderRepository
@@ -141,6 +142,11 @@ object AppModule {
   @Singleton
   fun pushHandler(bridge: BridgeApi, settings: SettingsStore, notifier: Notifier) =
     PushHandler(credentials = { settings.currentCredentials() }, request = bridge::request, board = notifier)
+
+  @Provides
+  @Singleton
+  fun questionAnswers(bridge: BridgeApi, settings: SettingsStore) =
+    QuestionAnswers(credentials = { settings.currentCredentials() }, send = bridge::answer)
 
   @Provides
   @Singleton

@@ -12,7 +12,7 @@ and the small bridge that connects it to the agent's gateway.
   Two flavors: `fcm` (push through Firebase) and `foss` (UnifiedPush only).
 - **`bridge/`**: a Go service that runs as a second container in the Hermes pod. It pairs
   devices, verifies their request signatures, mints gateway tickets over the control socket,
-  relays the gateway's JSON-RPC WebSocket, and (from M3) sends push notifications.
+  relays the gateway's JSON-RPC WebSocket, and sends push notifications.
 - **`contract/`**: what the two share: the bridge's OpenAPI description, the push payload
   schema, signing test vectors, and the vendored upstream Hermes gateway contract.
 - **`docs/`**: [spike findings](docs/spikes/README.md), [deployment](docs/deploy.md) and
@@ -25,7 +25,7 @@ and the small bridge that connects it to the agent's gateway.
 | M0 | Protocol spikes, bridge placement | Done |
 | M1 | Pairing, one streaming thread with tool cards | Done |
 | M2 | Thread list, history, search, cache, Main thread, folders | In, except the offline cache |
-| M3 | Approvals, questions, inbox, push | Approvals and questions in; inbox and push next |
+| M3 | Approvals, questions, inbox, push | In: approve or answer from the notification too. Sudo and secret prompts still on the desktop |
 | M4 | Stop/steer, slash commands, models, usage | Stop, models, usage and thinking in |
 | M5 | Share sheet, attachments, voice, widget, offline outbox | |
 | M6 | PR cards, routines, scheduled deliveries | |

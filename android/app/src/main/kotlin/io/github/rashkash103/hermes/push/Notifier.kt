@@ -1,30 +1,44 @@
 package io.github.rashkash103.hermes.push
 
 import android.Manifest
-
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.TypefaceSpan
+import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.Person
+import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import io.github.rashkash103.hermes.MainActivity
 import io.github.rashkash103.hermes.R
+import java.util.concurrent.ConcurrentHashMap
 
-/** Android notifications for pushes: one per prompt or finished run, tagged so updates replace it. */
+/**
+ * Android notifications for pushes: one per prompt or finished run, tagged so a later push
+ * replaces or clears it. Approvals can be answered from the shade, through biometrics; questions
+ * by reply or by one of their choices. The lock screen shows only that Hermes is waiting.
+ */
 class Notifier(private val context: Context) : NoticeBoard {
   private val manager = NotificationManagerCompat.from(context)
+
+  /** What each prompt notification showed, to restore it when an answer from it fails. */
+  private val shown = ConcurrentHashMap<String, PromptNotice>()
+  private val replied: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
   init {
     manager.createNotificationChannelsCompat(
       listOf(
-        androidx.core.app.NotificationChannelCompat.Builder(CHANNEL_PROMPTS, NotificationManager.IMPORTANCE_HIGH)
+        NotificationChannelCompat.Builder(CHANNEL_PROMPTS, NotificationManager.IMPORTANCE_HIGH)
           .setName("Needs you")
           .setDescription("Approvals and questions from Hermes")
           .build(),
-        androidx.core.app.NotificationChannelCompat.Builder(CHANNEL_RUNS, NotificationManager.IMPORTANCE_DEFAULT)
+        NotificationChannelCompat.Builder(CHANNEL_RUNS, NotificationManager.IMPORTANCE_DEFAULT)
           .setName("Finished runs")
           .setDescription("When Hermes finishes or hits an error while the app is closed")
           .build(),
@@ -32,16 +46,126 @@ class Notifier(private val context: Context) : NoticeBoard {
     )
   }
 
-  override fun prompt(n: PromptNotice) = post(
-    n.tag,
-    NotificationCompat.Builder(context, CHANNEL_PROMPTS)
+  override fun prompt(n: PromptNotice) {
+    shown[n.tag] = n
+    val b = NotificationCompat.Builder(context, CHANNEL_PROMPTS)
       .setContentTitle(n.title)
       .setContentText(n.text)
-      .setStyle(NotificationCompat.BigTextStyle().bigText(n.text))
-      .setCategory(NotificationCompat.CATEGORY_REMINDER)
+      .setSubText(n.thread)
+      .setCategory(if (n.kind == PromptNotice.Kind.Question) NotificationCompat.CATEGORY_MESSAGE else NotificationCompat.CATEGORY_REMINDER)
       .setPriority(NotificationCompat.PRIORITY_HIGH)
-      .setContentIntent(open(n.sessionId, n.tag)),
-  )
+      .setContentIntent(open(n.sessionId, n.tag))
+      .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+      .setPublicVersion(publicVersion())
+    n.timeoutSeconds?.let { b.setTimeoutAfter(it * 1000) }
+    when (n.kind) {
+      PromptNotice.Kind.Approval -> approval(b, n)
+      PromptNotice.Kind.Question -> question(b, n)
+      PromptNotice.Kind.Other -> b.setStyle(NotificationCompat.BigTextStyle().bigText(n.text))
+    }
+    post(n.tag, b)
+  }
+
+  private fun approval(b: NotificationCompat.Builder, n: PromptNotice) {
+    val command = SpannableStringBuilder(n.text).apply {
+      setSpan(TypefaceSpan("monospace"), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+    b.setContentText(command).setStyle(NotificationCompat.BigTextStyle().bigText(command))
+    // Each opens the biometric prompt; nothing is sent without it.
+    if ("once" in n.choices) b.addAction(approvalAction(n, "once", "Allow once", R.drawable.ic_check))
+    if ("session" in n.choices) b.addAction(approvalAction(n, "session", "Allow in thread", R.drawable.ic_check_circle))
+    b.addAction(approvalAction(n, "deny", "Deny", R.drawable.ic_close))
+  }
+
+  private fun approvalAction(n: PromptNotice, choice: String, label: String, icon: Int): NotificationCompat.Action {
+    val intent = Intent(context, ApprovalActivity::class.java)
+      .putExtra(ApprovalActivity.EXTRA_TAG, n.tag)
+      .putExtra(ApprovalActivity.EXTRA_SESSION_ID, n.sessionId)
+      .putExtra(ApprovalActivity.EXTRA_PROMPT_ID, n.promptId)
+      .putExtra(ApprovalActivity.EXTRA_GENERATION, n.generation)
+      .putExtra(ApprovalActivity.EXTRA_COMMAND, n.text)
+      .putExtra(ApprovalActivity.EXTRA_CHOICES, n.choices.toTypedArray())
+      .putExtra(ApprovalActivity.EXTRA_CHOICE, choice)
+      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    val pending = PendingIntent.getActivity(context, (n.tag + choice).hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    return NotificationCompat.Action.Builder(icon, label, pending)
+      .setAuthenticationRequired(true)
+      .setSemanticAction(if (choice == "deny") NotificationCompat.Action.SEMANTIC_ACTION_DELETE else NotificationCompat.Action.SEMANTIC_ACTION_NONE)
+      .setShowsUserInterface(true)
+      .build()
+  }
+
+  private fun question(b: NotificationCompat.Builder, n: PromptNotice) {
+    val hermes = Person.Builder().setName("Hermes").setBot(true).setKey("hermes").build()
+    b.setStyle(
+      NotificationCompat.MessagingStyle(Person.Builder().setName("You").setKey("you").build())
+        .setConversationTitle(n.thread)
+        .addMessage(n.text, System.currentTimeMillis(), hermes),
+    )
+    val buttons = n.choices.size in 1..2
+    if (buttons) n.choices.forEach { b.addAction(answerAction(n, it)) }
+    val input = RemoteInput.Builder(AnswerReceiver.KEY_REPLY)
+      .setLabel("Answer Hermes")
+      .apply { if (!buttons && n.choices.isNotEmpty()) setChoices(n.choices.take(MAX_CHIPS).toTypedArray()) }
+      .build()
+    val reply = PendingIntent.getBroadcast(
+      context,
+      (n.tag + "reply").hashCode(),
+      answerIntent(n),
+      // The reply's text is filled in by the system, so this one must stay mutable.
+      PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+    b.addAction(
+      NotificationCompat.Action.Builder(R.drawable.ic_reply, "Reply", reply)
+        .addRemoteInput(input)
+        .setAllowGeneratedReplies(false)
+        .setAuthenticationRequired(true)
+        .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+        .build(),
+    )
+  }
+
+  private fun answerAction(n: PromptNotice, choice: String): NotificationCompat.Action {
+    val pending = PendingIntent.getBroadcast(
+      context,
+      (n.tag + "choice:" + choice).hashCode(),
+      answerIntent(n).putExtra(AnswerReceiver.EXTRA_ANSWER, choice),
+      PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+    return NotificationCompat.Action.Builder(R.drawable.ic_check, choice.take(MAX_LABEL), pending)
+      .setAuthenticationRequired(true)
+      .build()
+  }
+
+  private fun answerIntent(n: PromptNotice) = Intent(context, AnswerReceiver::class.java)
+    .putExtra(AnswerReceiver.EXTRA_TAG, n.tag)
+    .putExtra(AnswerReceiver.EXTRA_SESSION_ID, n.sessionId)
+    .putExtra(AnswerReceiver.EXTRA_PROMPT_ID, n.promptId)
+    .putExtra(AnswerReceiver.EXTRA_GENERATION, n.generation)
+
+  /** An answer from the notification went through: it says so briefly, then goes. */
+  fun answered(tag: String, what: String) {
+    val n = shown.remove(tag)
+    post(
+      tag,
+      NotificationCompat.Builder(context, CHANNEL_PROMPTS)
+        .setContentTitle(n?.title ?: "Hermes")
+        .setContentText(what)
+        .setSubText(n?.thread)
+        .apply { n?.let { setContentIntent(open(it.sessionId, it.tag)) } }
+        .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+        .setPublicVersion(publicVersion())
+        .setTimeoutAfter(ANSWERED_MS)
+        .setSilent(true),
+    )
+  }
+
+  /** An answer from the notification failed: the prompt comes back, its buttons too, saying why. */
+  fun answerFailed(tag: String, why: String) {
+    val n = shown[tag] ?: return
+    prompt(n.copy(title = why))
+    shown[tag] = n
+  }
 
   override fun runEnded(n: RunNotice) = post(
     n.tag,
@@ -49,10 +173,31 @@ class Notifier(private val context: Context) : NoticeBoard {
       .setContentTitle(n.title)
       .setContentText(n.text)
       .setCategory(NotificationCompat.CATEGORY_STATUS)
+      .setGroup(GROUP_RUNS)
       .setContentIntent(open(n.sessionId, n.tag)),
   )
 
-  override fun clear(tag: String) = manager.cancel(tag, ID)
+  override fun clear(tag: String) {
+    // After a direct reply Android keeps the notification and ignores a cancel until the app
+    // posts an update (lifetime extension), so a replied-to one is updated and times out.
+    if (replied.remove(tag)) {
+      answered(tag, "Answered")
+    } else {
+      shown.remove(tag)
+      manager.cancel(tag, ID)
+    }
+  }
+
+  /** The user replied to [tag] from the shade; see [clear]. */
+  fun repliedTo(tag: String) {
+    replied += tag
+  }
+
+  private fun publicVersion() = NotificationCompat.Builder(context, CHANNEL_PROMPTS)
+    .setSmallIcon(R.drawable.ic_notifications)
+    .setContentTitle("Hermes is waiting for you")
+    .setContentText("Unlock to see it.")
+    .build()
 
   private fun post(tag: String, builder: NotificationCompat.Builder) {
     if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
@@ -75,7 +220,10 @@ class Notifier(private val context: Context) : NoticeBoard {
     const val CHANNEL_RUNS = "runs"
     const val ACTION_OPEN_THREAD = "io.github.rashkash103.hermes.OPEN_THREAD"
     const val EXTRA_SESSION_ID = "session_id"
+    private const val GROUP_RUNS = "runs"
     private const val ID = 1
+    private const val MAX_CHIPS = 5
+    private const val MAX_LABEL = 24
+    private const val ANSWERED_MS = 4_000L
   }
 }
-

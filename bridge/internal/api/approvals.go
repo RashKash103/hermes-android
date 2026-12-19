@@ -14,7 +14,11 @@ import (
 // ApprovalResponder is approvals.Responder.
 type ApprovalResponder interface {
 	Respond(ctx context.Context, a approvals.Answer) error
+	Clarify(ctx context.Context, c approvals.Clarification) error
 }
+
+// maxClarifyAnswer bounds an answer to a question.
+const maxClarifyAnswer = 4 << 10
 
 // maxApprovalCommand bounds the command text kept in the audit log.
 const maxApprovalCommand = 8 << 10
@@ -87,6 +91,56 @@ func (s *Server) respond(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, refused.Reason, "Hermes did not take the answer")
 	default:
 		s.log().Error("approval", "err", err)
+		writeError(w, http.StatusServiceUnavailable, "gateway_unavailable", "couldn't reach Hermes")
+	}
+}
+
+// answer answers a question (a clarify prompt), e.g. from a notification's reply. Any of the
+// device's keys may sign it: it is what the app socket may already send (clarify.respond), and
+// Hermes takes it only for a clarify prompt.
+func (s *Server) answer(w http.ResponseWriter, r *http.Request) {
+	id, _ := auth.FromContext(r.Context())
+	if s.Approvals == nil {
+		writeError(w, http.StatusServiceUnavailable, "approvals_unavailable", "")
+		return
+	}
+	var req struct {
+		SessionID  string `json:"session_id"`
+		Generation *int64 `json:"execution_generation"`
+		Answer     string `json:"answer"`
+	}
+	if err := decodeStrict(r.Body, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	promptID := r.PathValue("id")
+	switch {
+	case req.SessionID == "" || len(req.SessionID) > 256 || promptID == "" || len(promptID) > 256:
+		writeError(w, http.StatusBadRequest, "invalid_request", "session_id and the prompt id are required")
+		return
+	case req.Generation == nil:
+		writeError(w, http.StatusBadRequest, "invalid_request", "execution_generation is required")
+		return
+	case strings.TrimSpace(req.Answer) == "" || len(req.Answer) > maxClarifyAnswer || !utf8.ValidString(req.Answer):
+		writeError(w, http.StatusBadRequest, "invalid_request", "answer is required, at most 4 KiB")
+		return
+	}
+	err := s.Approvals.Clarify(r.Context(), approvals.Clarification{
+		SessionID: req.SessionID, Generation: *req.Generation, PromptID: promptID, Answer: req.Answer,
+	})
+	var refused *approvals.RefusedError
+	switch {
+	case err == nil:
+		s.log().Info("question answered", "device", id.Device.ID, "session", req.SessionID, "prompt", promptID)
+		w.WriteHeader(http.StatusNoContent)
+	case errors.Is(err, approvals.ErrAlreadyResolved):
+		writeError(w, http.StatusConflict, "already_resolved", "it was answered elsewhere, timed out or the turn ended")
+	case errors.As(err, &refused) && refused.Reason == "not_found":
+		writeError(w, http.StatusNotFound, "not_found", "no such thread")
+	case refused != nil:
+		writeError(w, http.StatusConflict, refused.Reason, "Hermes did not take the answer")
+	default:
+		s.log().Error("answer", "err", err)
 		writeError(w, http.StatusServiceUnavailable, "gateway_unavailable", "couldn't reach Hermes")
 	}
 }
