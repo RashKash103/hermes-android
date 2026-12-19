@@ -86,6 +86,7 @@ func TestPolicy(t *testing.T) {
 		{`{"jsonrpc":"2.0","id":70,"method":"session.control","params":{"session_id":"s1","action":"goal.gate.add","args":{"command":"sh"}}}`, "operation_not_allowed"},
 		{`{"jsonrpc":"2.0","id":71,"method":"session.control","params":{"session_id":"s1","action":"loop.start"}}`, "operation_not_allowed"},
 		{`{"jsonrpc":"2.0","id":72,"method":"session.control.read","params":{"session_id":"s1"}}`, ""},
+		{`{"jsonrpc":"2.0","id":72,"method":"session.context_breakdown","params":{"session_id":"s1"}}`, ""},
 		{`{"jsonrpc":"2.0","id":73,"method":"plugin.hermes-android.artifact","params":{"id":"pipeline-pulse"}}`, ""},
 		{`{"jsonrpc":"2.0","id":74,"method":"plugin.hermes-android.artifact","params":{"ref":"0123456789abcdef"}}`, ""},
 		{`{"jsonrpc":"2.0","id":75,"method":"plugin.hermes-android.artifact","params":{"id":"../../etc/passwd"}}`, "invalid_params"},

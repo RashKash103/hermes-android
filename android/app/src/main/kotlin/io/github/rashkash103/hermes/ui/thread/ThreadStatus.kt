@@ -1,5 +1,12 @@
 package io.github.rashkash103.hermes.ui.thread
 
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.toShape
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExperimentalMaterial3Api
 import android.os.SystemClock
@@ -256,10 +263,12 @@ private fun interval(seconds: Long) = when {
 
 /** How full the context window is, as a ring and a percentage, plus the cost so far when Hermes knows it. */
 @Composable
-fun ContextMeter(u: Usage, modifier: Modifier = Modifier) {
+fun ContextMeter(u: Usage, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
   val percent = u.contextPercent ?: return
   val cost = u.costUsd?.takeIf { it > 0 }?.let { " · $" + String.format(java.util.Locale.US, "%.2f", it) }.orEmpty()
   Surface(
+    onClick = onClick ?: {},
+    enabled = onClick != null,
     shape = MaterialTheme.shapes.extraLarge,
     color = MaterialTheme.colorScheme.surfaceContainerHigh,
     contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -629,3 +638,92 @@ internal fun checkpointTime(iso: String): String = runCatching {
   val at = java.time.OffsetDateTime.parse(iso).atZoneSameInstant(java.time.ZoneId.systemDefault())
   at.format(java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.SHORT))
 }.getOrElse { iso }
+
+/** What fills the context window: a bar of the window by part, then each part and what's free. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun ContextSheet(state: io.github.rashkash103.hermes.data.ContextState, onDismiss: () -> Unit) {
+  ModalBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.testTag("context-sheet")) {
+    Column(
+      Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState()),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Text("Context", style = MaterialTheme.typography.titleLarge)
+      state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+      if (state.loading) LoadingIndicator(Modifier.align(Alignment.CenterHorizontally))
+      state.breakdown?.let { ContextBreakdownView(it) }
+    }
+  }
+}
+
+@Composable
+internal fun ContextBreakdownView(b: io.github.rashkash103.hermes.data.ContextBreakdown) {
+  val tokens = io.github.rashkash103.hermes.data.ContextBreakdown::tokens
+  val colors = MaterialTheme.colorScheme
+  val palette = listOf(
+    colors.primary, colors.tertiary, colors.secondary, colors.primary.copy(alpha = 0.55f),
+    colors.tertiary.copy(alpha = 0.55f), colors.secondary.copy(alpha = 0.55f), colors.outline, colors.inversePrimary,
+  )
+  val window = if (b.max > 0) b.max else b.total
+  Text(
+    buildString {
+      if (b.model.isNotBlank()) append(b.model).append(" · ")
+      append(tokens(b.used))
+      if (b.max > 0) append(" of ").append(tokens(b.max)).append(" (").append(b.percent).append("%)")
+      append(if (b.estimated) ", estimated" else "")
+    },
+    style = MaterialTheme.typography.bodyMedium,
+    color = colors.onSurfaceVariant,
+  )
+  if (b.parts.isEmpty()) {
+    Text("Hermes hasn't measured this thread yet: send a message first.", style = MaterialTheme.typography.bodyMedium)
+    return
+  }
+  // The window as one bar: each part's share, then what's free.
+  Row(
+    Modifier.fillMaxWidth().height(20.dp).clip(MaterialTheme.shapes.extraLarge).background(colors.surfaceContainerHighest)
+      .semantics { contentDescription = "${b.percent}% of the context window used" },
+  ) {
+    b.parts.forEachIndexed { i, p ->
+      val share = (p.tokens.toFloat() / window).coerceIn(0f, 1f)
+      if (i > 0) Spacer(Modifier.width(2.dp))
+      if (share > 0f) Box(Modifier.weight(share).fillMaxHeight().background(palette[i % palette.size]))
+    }
+    val free = (1f - b.parts.sumOf { it.tokens }.toFloat() / window).coerceIn(0f, 1f)
+    if (free > 0f) {
+      Spacer(Modifier.width(2.dp))
+      Spacer(Modifier.weight(free))
+    }
+  }
+  Column(Modifier.testTag("context-parts")) {
+    b.parts.forEachIndexed { i, p ->
+      ContextRow(palette[i % palette.size], p.label, tokens(p.tokens), share = p.tokens.toFloat() / window)
+    }
+    if (b.max > 0) {
+      val free = (b.max - b.used).coerceAtLeast(0)
+      ContextRow(colors.surfaceContainerHighest, "Free", tokens(free), share = free.toFloat() / b.max)
+    }
+  }
+  Text(
+    "Parts are Hermes' estimate of what each adds to the prompt; the total is from the model's last reply when it reports one.",
+    style = MaterialTheme.typography.bodySmall,
+    color = colors.onSurfaceVariant,
+  )
+}
+
+@Composable
+private fun ContextRow(color: androidx.compose.ui.graphics.Color, label: String, amount: String, share: Float) {
+  Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Box(Modifier.size(12.dp).clip(MaterialShapes.Cookie4Sided.toShape()).background(color))
+    Spacer(Modifier.width(12.dp))
+    Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+    Text(amount, style = MaterialTheme.typography.labelLarge)
+    Text(
+      "${(share * 100).let { if (it in 0.01f..1f) 1 else it.toInt() }}%",
+      style = MaterialTheme.typography.labelLarge,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      textAlign = androidx.compose.ui.text.style.TextAlign.End,
+      modifier = Modifier.width(48.dp),
+    )
+  }
+}

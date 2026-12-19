@@ -397,6 +397,14 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 			return s.controlRead(p.SessionID)
 		}
 		return s.controlAction(p.SessionID, p.Action)
+	case "session.context_breakdown":
+		var p struct {
+			SessionID string `json:"session_id"`
+		}
+		if e := decode(params, []string{"session_id"}, &p); e != nil {
+			return nil, e
+		}
+		return s.contextBreakdown(p.SessionID)
 	case "rollback.list", "rollback.diff", "rollback.restore":
 		var p struct {
 			SessionID string `json:"session_id"`

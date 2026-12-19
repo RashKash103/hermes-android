@@ -78,3 +78,39 @@ func (s *Server) controlAction(id, action string) (any, *rpcError) {
 	s.publish(sess, "session.control.update", map[string]any{"control": snap})
 	return map[string]any{"control": snap, "dispatch": map[string]any{}}, nil
 }
+
+// contextBreakdown is session.context_breakdown, in the shape of agent/context_breakdown.py:
+// the parts add up to the demo's usage (45.1k of 128k), the conversation growing with the thread.
+func (s *Server) contextBreakdown(id string) (any, *rpcError) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess := s.sessions[id]
+	if sess == nil {
+		return nil, refusal("not_found", nil)
+	}
+	conversation := 21000 + 400*len(sess.messages)
+	parts := []struct {
+		id, label string
+		tokens    int
+	}{
+		{"system_prompt", "System prompt", 3200},
+		{"tool_definitions", "Tool definitions", 12400},
+		{"rules", "Rules", 1800},
+		{"skills", "Skills", 4100},
+		{"memory", "Memory", 2600},
+		{"conversation", "Conversation", conversation},
+	}
+	categories := make([]map[string]any, 0, len(parts))
+	total := 0
+	for _, p := range parts {
+		categories = append(categories, map[string]any{"id": p.id, "label": p.label, "tokens": p.tokens,
+			"color": "var(--context-usage-" + p.id + ")"})
+		total += p.tokens
+	}
+	return map[string]any{
+		"categories": categories, "estimated_total": total,
+		"context_max": 128000, "context_used": total, "context_percent": total * 100 / 128000,
+		"context_source": "provider_usage", "context_estimated": false, "model": "fake-model",
+		"context_files": []any{},
+	}, nil
+}

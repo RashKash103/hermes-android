@@ -92,6 +92,8 @@ data class ThreadUiState(
   val branchedTo: String? = null,
   /** The checkpoints sheet, when open. */
   val checkpoints: CheckpointsState? = null,
+  /** The context sheet, when open. */
+  val context: io.github.rashkash103.hermes.data.ContextState? = null,
 ) {
   val canSend: Boolean get() = transcript != null && connection == ConnectionState.Connected
 
@@ -157,6 +159,7 @@ class ThreadViewModel @Inject constructor(
   private val editing = MutableStateFlow<Long?>(null)
   private val branchedTo = MutableStateFlow<String?>(null)
   private val checkpoints = MutableStateFlow<CheckpointsState?>(null)
+  private val context = MutableStateFlow<io.github.rashkash103.hermes.data.ContextState?>(null)
 
   val state: StateFlow<ThreadUiState> =
     combine(
@@ -176,7 +179,7 @@ class ThreadViewModel @Inject constructor(
       }
       .combine(transcribing) { s, t -> s.copy(transcribing = t) }
       .combine(combine(editing, branchedTo) { e, b -> e to b }) { s, (e, b) -> s.copy(editing = e, branchedTo = b) }
-      .combine(checkpoints) { s, c -> s.copy(checkpoints = c) }
+      .combine(combine(checkpoints, context) { c, x -> c to x }) { s, (c, x) -> s.copy(checkpoints = c, context = x) }
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ThreadUiState())
 
   private var started = false
@@ -482,6 +485,20 @@ class ThreadViewModel @Inject constructor(
         onFailure = { e -> checkpoints.update { it?.copy(loading = false, error = e.message) } },
       )
     }
+  }
+
+  fun openContext() {
+    context.value = io.github.rashkash103.hermes.data.ContextState()
+    viewModelScope.launch {
+      repository.contextBreakdown().fold(
+        onSuccess = { b -> context.update { it?.copy(loading = false, breakdown = b) } },
+        onFailure = { e -> context.update { it?.copy(loading = false, error = e.message) } },
+      )
+    }
+  }
+
+  fun closeContext() {
+    context.value = null
   }
 
   fun closeCheckpoints() {

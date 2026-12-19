@@ -1,5 +1,8 @@
 package io.github.rashkash103.hermes.ui.thread
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertIsEnabled
@@ -91,6 +94,36 @@ class ThreadScreenTest {
     compose.onNodeWithTag("find-count").assertTextEquals("None")
     compose.onNodeWithTag("find-close").performClick()
     compose.onNodeWithTag("composer-input").assertIsDisplayed()
+  }
+
+  @Test
+  fun theContextMeterOpensWhatFillsTheWindow() {
+    var opened = 0
+    var closed = 0
+    var state by mutableStateOf(ThreadUiState(SampleThreads.agents, ConnectionState.Connected))
+    compose.setContent {
+      HermesTheme(dynamicColor = false) {
+        ThreadScreen(
+          state = state,
+          onSend = {}, onStop = {}, onAnswer = { _, _, _ -> }, onNewThread = {}, onDismissError = {}, onUnpair = {},
+          events = ThreadEventActions(onOpenContext = { opened++ }, onCloseContext = { closed++ }),
+        )
+      }
+    }
+    compose.onNodeWithTag("context-meter").performClick()
+    assertEquals(1, opened)
+    state = state.copy(
+      context = io.github.rashkash103.hermes.data.ContextState(
+        loading = false,
+        breakdown = io.github.rashkash103.hermes.data.ContextBreakdown(
+          listOf(io.github.rashkash103.hermes.data.ContextBreakdown.Part("conversation", "Conversation", 30000)),
+          used = 30000, max = 128000, percent = 23, estimated = false, model = "fake-model",
+        ),
+      ),
+    )
+    compose.onNodeWithTag("context-sheet").assertIsDisplayed()
+    compose.onNodeWithText("Conversation").assertIsDisplayed()
+    compose.onNodeWithText("fake-model · 30k of 128k (23%)").assertIsDisplayed()
   }
 
   @Test

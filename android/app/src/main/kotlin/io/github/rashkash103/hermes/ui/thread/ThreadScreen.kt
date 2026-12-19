@@ -185,6 +185,8 @@ fun ThreadRoute(
         onOpenCheckpoints = viewModel::openCheckpoints,
         onControl = viewModel::control,
         onCloseCheckpoints = viewModel::closeCheckpoints,
+        onOpenContext = viewModel::openContext,
+        onCloseContext = viewModel::closeContext,
         onCheckpointDiff = viewModel::checkpointDiff,
         onRestoreCheckpoint = viewModel::restore,
         onKillProcess = viewModel::killProcess,
@@ -227,6 +229,9 @@ data class ThreadEventActions(
   /** The checkpoints sheet: open, close, read a diff, restore one. */
   val onOpenCheckpoints: () -> Unit = {},
   val onCloseCheckpoints: () -> Unit = {},
+  /** The context sheet: what fills the window (session.context_breakdown). */
+  val onOpenContext: () -> Unit = {},
+  val onCloseContext: () -> Unit = {},
   val onCheckpointDiff: (String) -> Unit = {},
   val onRestoreCheckpoint: (io.github.rashkash103.hermes.data.Checkpoint) -> Unit = {},
   /** Read the thread's background processes again, and stop one. */
@@ -324,6 +329,7 @@ fun ThreadScreen(
       onDismiss = events.onCloseCheckpoints,
     )
   }
+  state.context?.let { ContextSheet(it, onDismiss = events.onCloseContext) }
   if (processesOpen && transcript != null) {
     LaunchedEffect(Unit) { events.onRefreshProcesses() }
     ProcessesSheet(transcript.processes.values, onDismiss = { processesOpen = false }, onStop = events.onKillProcess)
@@ -443,7 +449,7 @@ fun ThreadScreen(
         accessory = if ((state.canPickModel && route != null) || transcript?.usage?.contextPercent != null) {
           {
             if (state.canPickModel && route != null) ModelPill(route, state.models.busy, onClick = { sheetOpen = true })
-            transcript?.usage?.let { ContextMeter(it) }
+            transcript?.usage?.let { ContextMeter(it, onClick = events.onOpenContext) }
           }
         } else {
           null

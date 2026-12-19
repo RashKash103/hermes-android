@@ -70,8 +70,11 @@ var allowed = map[string]check{
 	// Goal, loop and heartbeat state, and a closed set of actions on it (control.go).
 	"session.control.read": nil,
 	"session.control":      controlRule,
-	"rollback.list":        nil,
-	"rollback.diff":        nil,
+	// What fills the context window, by category, read-only (methods_session.py
+	// "session.context_breakdown": it measures the prompt and history and changes nothing).
+	"session.context_breakdown": nil,
+	"rollback.list":             nil,
+	"rollback.diff":             nil,
 	// Files for the next turn, sent as bytes (attachments.go).
 	"image.attach_bytes": attachRule("image.attach_bytes"),
 	"media.attach_bytes": attachRule("media.attach_bytes"),

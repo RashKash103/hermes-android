@@ -198,6 +198,9 @@ class ThreadRepository(
     }
   }
 
+  /** What fills the context window (session.context_breakdown). */
+  suspend fun contextBreakdown(): Result<ContextBreakdown> = threadCall("session.context_breakdown") { r -> ContextBreakdown.of(r) }
+
   /** What changed since a checkpoint (rollback.diff). */
   suspend fun checkpointDiff(hash: String): Result<CheckpointDiff> = threadCall("rollback.diff", { put("hash", hash) }) { r ->
     CheckpointDiff(r.string("stat").orEmpty(), r.string("diff").orEmpty())

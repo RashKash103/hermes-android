@@ -775,3 +775,36 @@ fun DashboardWidgetPicker() = HermesTheme(dynamicColor = false) {
     onClose = {},
   )
 }
+
+/** What fills the context window, as its sheet shows it. */
+@PreviewTest
+@Preview(widthDp = 411, heightDp = 520)
+@Preview(widthDp = 411, heightDp = 520, uiMode = UI_MODE_NIGHT_YES)
+@Composable
+fun ContextBreakdownSheet() = HermesTheme(dynamicColor = false) {
+  androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow) {
+    androidx.compose.foundation.layout.Column(
+      androidx.compose.ui.Modifier.padding(16.dp),
+      verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+    ) {
+      androidx.compose.material3.Text("Context", style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
+      io.github.rashkash103.hermes.ui.thread.ContextBreakdownView(
+        io.github.rashkash103.hermes.data.ContextBreakdown(
+          listOf(
+            io.github.rashkash103.hermes.data.ContextBreakdown.Part("conversation", "Conversation", 23400),
+            io.github.rashkash103.hermes.data.ContextBreakdown.Part("tool_definitions", "Tool definitions", 12400),
+            io.github.rashkash103.hermes.data.ContextBreakdown.Part("skills", "Skills", 4100),
+            io.github.rashkash103.hermes.data.ContextBreakdown.Part("system_prompt", "System prompt", 3200),
+            io.github.rashkash103.hermes.data.ContextBreakdown.Part("memory", "Memory", 2600),
+            io.github.rashkash103.hermes.data.ContextBreakdown.Part("rules", "Rules", 1800),
+          ),
+          used = 47500,
+          max = 128000,
+          percent = 37,
+          estimated = false,
+          model = "deepseek-chat",
+        ),
+      )
+    }
+  }
+}
