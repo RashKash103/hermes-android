@@ -50,7 +50,9 @@ func TestPolicy(t *testing.T) {
 		{`{"jsonrpc":"2.0","id":5,"method":"clarify.respond","params":{}}`, ""},
 		{`{"jsonrpc":"2.0","id":6,"method":"config.set","params":{"session_id":"s1","key":"show_reasoning","value":"on"}}`, ""},
 		{`{"jsonrpc":"2.0","id":7,"method":"session.mutate","params":{"operation":"sidebar","payload":{}}}`, ""},
-		{`{"jsonrpc":"2.0","id":"srq-1","result":{"value":"pw"}}`, ""}, // answer to a sudo request
+		// The app may decline a server request, never answer one: values go through REST, signed.
+		{`{"jsonrpc":"2.0","id":"srq-1","error":{"code":-32601,"message":"no"}}`, ""},
+		{`{"jsonrpc":"2.0","id":"srq-1","result":{"value":"pw"}}`, "dropped"},
 		{`not json`, ""},
 		// Approvals stay on the signed REST endpoint.
 		{`{"jsonrpc":"2.0","id":10,"method":"approval.respond","params":{}}`, "approval_requires_signature"},

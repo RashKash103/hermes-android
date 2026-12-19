@@ -73,6 +73,7 @@ refuses messages that begin with `/`, because a messaging session would run them
 | `/clarify` | Asks "Which branch?" with choices `main` and `dev` |
 | `/approve` | Requests approval for a command |
 | `/sudo` | Sends a `sudo` server request |
+| `/secret` | Sends a `secret` server request for `OPENWEATHER_API_KEY` |
 | `/slow` | Streams a long reply slowly, so Stop can be tried |
 | `/fail` | Ends the turn with an error |
 | `/events` | Sends every event a phone can receive (subagents, todos, cards, previews, reactions, notifications...) with contract-shaped payloads, then suggests a reply |

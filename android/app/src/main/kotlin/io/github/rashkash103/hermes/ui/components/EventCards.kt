@@ -70,8 +70,10 @@ data class TranscriptActions(
   val pluginState: Map<String, JsonObject> = emptyMap(),
   /** Answer an approval with one of its choices; the screen asks for biometrics first. */
   val onApprove: (TranscriptItem.Approval, String) -> Unit = { _, _ -> },
-  /** Answers given here, by prompt id. */
+  /** Answers given here, by prompt id (or request id for sudo and secret). */
   val approvals: Map<String, ApprovalAnswer> = emptyMap(),
+  /** Answer a sudo or secret request with a value, or skip it with null. */
+  val onValue: (TranscriptItem.ValueRequest, String?) -> Unit = { _, _ -> },
 )
 
 /** A small label row: icon and text, used as the header of every card here. */

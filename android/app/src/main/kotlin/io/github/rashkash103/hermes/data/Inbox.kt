@@ -32,8 +32,8 @@ data class InboxItem(
   /** The command of an approval or the question of a clarify; null until fetched, or for sudo and secret. */
   val text: String? = null,
 ) {
-  /** Approvals and questions can be answered on the phone; sudo, secret and vault prompts can't yet. */
-  val answerable: Boolean get() = kind == "approval" || kind == "clarify"
+  /** Vault prompts can't be answered on the phone yet; the rest can. */
+  val answerable: Boolean get() = kind in setOf("approval", "clarify", "sudo", "secret")
 }
 
 data class InboxState(
@@ -110,6 +110,8 @@ class Inbox(
         "clarify" -> p?.string("question") ?: (p?.get("questions") as? JsonArray)?.firstOrNull()?.let {
           (it as? JsonObject)?.string("question")
         }
+        "sudo" -> p?.string("command")
+        "secret" -> p?.string("env_var")
         else -> null
       }
       return InboxItem(

@@ -31,6 +31,9 @@ data class ThreadKey(val sessionId: String?, val isMain: Boolean = false, val fo
 @Composable
 fun PairedNavigation(onUnpair: () -> Unit, openSession: String? = null, onOpened: () -> Unit = {}) {
   val backStack = rememberNavBackStack(ThreadsKey)
+  // Never pops the thread list: two back events in a row (a double tap on a top-bar arrow, a
+  // gesture racing a tap) would otherwise empty the stack, and NavDisplay throws on that.
+  val pop: () -> Unit = { if (backStack.size > 1) backStack.removeLastOrNull() }
   // From a notification: the thread on top of the list, replacing a thread already open.
   LaunchedEffect(openSession) {
     if (openSession == null) return@LaunchedEffect
@@ -41,7 +44,7 @@ fun PairedNavigation(onUnpair: () -> Unit, openSession: String? = null, onOpened
   NotificationPermission()
   NavDisplay(
     backStack = backStack,
-    onBack = { backStack.removeLastOrNull() },
+    onBack = pop,
     entryDecorators = listOf(
       rememberSaveableStateHolderNavEntryDecorator(),
       // Each thread entry gets its own ThreadViewModel.
@@ -57,17 +60,17 @@ fun PairedNavigation(onUnpair: () -> Unit, openSession: String? = null, onOpened
         )
       }
       entry<SettingsKey> {
-        SettingsRoute(onBack = { backStack.removeLastOrNull() }, onUnpair = onUnpair, onDevices = { backStack.add(DevicesKey) })
+        SettingsRoute(onBack = pop, onUnpair = onUnpair, onDevices = { backStack.add(DevicesKey) })
       }
       entry<DevicesKey> {
-        DevicesRoute(onBack = { backStack.removeLastOrNull() })
+        DevicesRoute(onBack = pop)
       }
       entry<ThreadKey> { key ->
         ThreadRoute(
           sessionId = key.sessionId,
           isMain = key.isMain,
           folderId = key.folderId,
-          onBack = { backStack.removeLastOrNull() },
+          onBack = pop,
           onUnpair = onUnpair,
         )
       }

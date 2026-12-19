@@ -273,4 +273,30 @@ class TranscriptReducerTest {
   fun unknownEventsAreHarmless() {
     assertEquals(base.items, base.apply(ev("pet.changed", """{"mood":"happy"}""")).items)
   }
+
+  @Test
+  fun sudoAndSecretRequestsOpenCardsAndRequestCancelClosesThem() {
+    val snap = TranscriptReducer.fromSnapshot(
+      obj(
+        """{"session_id":"s1","messages":[],"running":true,"execution_generation":6,"revision":2,"last_sequence":10,
+        "replay_epoch":"e1","info":{},"prompts":[],
+        "open_requests":[{"id":"srq-1","method":"sudo","params":{"session_id":"s1","command":"apt install cowsay"}},
+        {"id":"srq-0","method":"vault.unlock","params":{}}]}""",
+      ),
+    )
+    val sudo = snap.items.single() as TranscriptItem.ValueRequest
+    assertEquals(TranscriptItem.ValueRequest("request-srq-1", "srq-1", TranscriptItem.ValueRequest.Kind.Sudo, command = "apt install cowsay"), sudo)
+
+    val params = obj("""{"session_id":"s1","env_var":"OPENWEATHER_API_KEY","prompt":"For the weather tool."}""")
+    var t = TranscriptReducer.serverRequest(snap, "srq-2", "secret", params)
+    // The same request again (a replay), and one for another thread: nothing new.
+    t = TranscriptReducer.serverRequest(t, "srq-2", "secret", params)
+    t = TranscriptReducer.serverRequest(t, "srq-3", "sudo", obj("""{"session_id":"s2","command":"x"}"""))
+    val secret = t.items.filterIsInstance<TranscriptItem.ValueRequest>().single { it.requestId == "srq-2" }
+    assertEquals("OPENWEATHER_API_KEY", secret.envVar)
+    assertEquals(2, t.items.size)
+
+    t = t.apply(ev("request.cancel", """{"id":"srq-1","method":"sudo","reason":"resolved"}"""))
+    assertEquals(listOf(false, true), t.items.map { (it as TranscriptItem.ValueRequest).open })
+  }
 }

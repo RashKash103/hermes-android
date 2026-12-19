@@ -20,6 +20,7 @@ import io.github.rashkash103.hermes.core.signing.RequestSigner
 import io.github.rashkash103.hermes.data.Approvals
 import io.github.rashkash103.hermes.data.ForegroundReporter
 import io.github.rashkash103.hermes.data.Inbox
+import io.github.rashkash103.hermes.data.ValueAnswers
 import io.github.rashkash103.hermes.push.Notifier
 import io.github.rashkash103.hermes.push.PushHandler
 import io.github.rashkash103.hermes.push.PushState
@@ -179,6 +180,16 @@ object AppModule {
     newSignature = { (signer as KeystoreSigner).approvalSignature() },
     unlock = gate::unlock,
     send = bridge::respondApproval,
+  )
+
+  @Provides
+  @Singleton
+  fun valueAnswers(settings: SettingsStore, signer: RequestSigner, gate: BiometricGate, bridge: BridgeApi) = ValueAnswers(
+    credentials = { settings.currentCredentials() },
+    newSignature = { (signer as KeystoreSigner).approvalSignature() },
+    unlock = gate::unlock,
+    send = bridge::provideValue,
+    skip = bridge::skipValue,
   )
 
   @Provides

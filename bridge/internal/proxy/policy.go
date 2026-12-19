@@ -176,9 +176,14 @@ func (c *connState) approvalOpen(sessionID string) bool {
 // for a frame to drop without a reply (a notification the app may not send).
 func (c *connState) fromApp(raw []byte) (reply []byte, ok bool) {
 	var f gateway.Frame
-	if json.Unmarshal(raw, &f) != nil || f.Method == "" {
-		// Not JSON-RPC, or a response to a server request (sudo, secret): the gateway judges it.
+	if json.Unmarshal(raw, &f) != nil {
+		// Not JSON-RPC: the gateway judges it.
 		return nil, true
+	}
+	if f.Method == "" {
+		// A response to a server request. The app may decline one, never answer it: a sudo
+		// password or secret goes through POST /v1/requests/{id}/value, signed with the approval key.
+		return nil, f.Result == nil
 	}
 	rule, known := allowed[f.Method]
 	var r *refusal

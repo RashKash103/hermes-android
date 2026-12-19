@@ -139,6 +139,8 @@ class PushHandler(
             choices = if (single) strings(p, "choices") else emptyList(), timeoutSeconds = timeout,
           )
         }
+        "sudo" -> PromptNotice(tag, d.sessionId, headline(d.kind), p.string("command")?.let { "sudo $it" } ?: "Open Hermes to answer it.", thread = thread)
+        "secret" -> PromptNotice(tag, d.sessionId, headline(d.kind), p.string("env_var")?.let { "Hermes asks for $it." } ?: "Open Hermes to answer it.", thread = thread)
         else -> PromptNotice(tag, d.sessionId, headline(d.kind), "Answer it on the desktop for now.", thread = thread)
       }
     }

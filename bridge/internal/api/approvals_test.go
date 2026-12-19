@@ -2,9 +2,12 @@ package api_test
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 )
 
 // The whole approval path: the card's answer, signed with the approval key, reaches Hermes on
@@ -159,4 +162,94 @@ func TestThreadFromANotification(t *testing.T) {
 		t.Fatalf("reply: %d %s", resp.StatusCode, b)
 	}
 	c.waitEvent(ctx, "message.complete")
+}
+
+// A sudo password from the phone: only through REST with the approval key, never on the socket,
+// and the audit log keeps the command but never the password.
+func TestSudoAnsweredWithTheApprovalKey(t *testing.T) {
+	e := newEnv(t)
+	d := e.pair("phone")
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	ws, _, err := d.dialWS(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	c := &rpc{t: t, ws: ws}
+	c.read(ctx)
+	sid := c.call(ctx, "session.create", map[string]any{"source": "gui"})["result"].(map[string]any)["session_id"].(string)
+	c.call(ctx, "prompt.submit", map[string]any{"session_id": sid, "text": "install it /sudo", "submission_id": "a"})
+	var srq string
+	for srq == "" {
+		if m := c.read(ctx); m["method"] == "sudo" {
+			srq = m["id"].(string)
+		}
+	}
+	// Answering on the socket is dropped: the request stays open.
+	raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": srq, "result": map[string]any{"value": "from-the-socket"}})
+	if err := ws.Write(ctx, websocket.MessageText, raw); err != nil {
+		t.Fatal(err)
+	}
+
+	path := "/v1/requests/" + srq + "/value"
+	body := map[string]any{"session_id": sid, "value": "hunter2"}
+	if resp, b := d.do("POST", path, body); resp.StatusCode != 403 || !strings.Contains(string(b), "approval_key_required") {
+		t.Fatalf("device key: %d %s", resp.StatusCode, b)
+	}
+	if resp, b := d.doApproval("POST", "/v1/requests/p1/value", body); resp.StatusCode != 400 {
+		t.Fatalf("not an srq id: %d %s", resp.StatusCode, b)
+	}
+	if resp, b := d.doApproval("POST", path, body); resp.StatusCode != 204 {
+		t.Fatalf("answer: %d %s", resp.StatusCode, b)
+	}
+	c.waitEvent(ctx, "message.complete")
+	if _, b := d.do("GET", "/v1/sessions/"+sid+"/summary", nil); !strings.Contains(string(b), "Sudo password received") {
+		t.Fatalf("the turn didn't get the password: %s", b)
+	}
+	if resp, b := d.doApproval("POST", path, body); resp.StatusCode != 409 {
+		t.Fatalf("second answer: %d %s", resp.StatusCode, b)
+	}
+	log, _ := e.store.AuditLog(ctx, 10)
+	var audited bool
+	for _, l := range log {
+		if strings.Contains(l.Detail, "hunter2") || strings.Contains(l.Detail, "from-the-socket") {
+			t.Fatalf("the password reached the audit log: %+v", l)
+		}
+		audited = audited || (l.Action == "sudo.answer" && strings.Contains(l.Detail, "answered\napt install cowsay"))
+	}
+	if !audited {
+		t.Fatalf("audit: %+v", log)
+	}
+}
+
+// Skipping a secret grants nothing, so the device key may do it.
+func TestSecretSkippedWithTheDeviceKey(t *testing.T) {
+	e := newEnv(t)
+	d := e.pair("phone")
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	ws, _, err := d.dialWS(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	c := &rpc{t: t, ws: ws}
+	c.read(ctx)
+	sid := c.call(ctx, "session.create", map[string]any{"source": "gui"})["result"].(map[string]any)["session_id"].(string)
+	c.call(ctx, "prompt.submit", map[string]any{"session_id": sid, "text": "weather /secret", "submission_id": "a"})
+	var srq string
+	for srq == "" {
+		if m := c.read(ctx); m["method"] == "secret" {
+			srq = m["id"].(string)
+		}
+	}
+	if resp, b := d.do("POST", "/v1/requests/"+srq+"/value", map[string]any{"session_id": sid, "value": ""}); resp.StatusCode != 204 {
+		t.Fatalf("skip: %d %s", resp.StatusCode, b)
+	}
+	c.waitEvent(ctx, "message.complete")
+	log, _ := e.store.AuditLog(ctx, 10)
+	if len(log) == 0 || log[0].Action != "secret.answer" || !strings.Contains(log[0].Detail, "skipped\nOPENWEATHER_API_KEY") {
+		t.Fatalf("audit: %+v", log)
+	}
 }

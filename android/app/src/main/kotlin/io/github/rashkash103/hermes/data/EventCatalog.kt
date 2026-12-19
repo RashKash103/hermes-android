@@ -62,7 +62,7 @@ object EventCatalog {
     // Prompts and operations.
     "connection.request" to thread("a connections card with links to sign in, Skip and Continue"),
     "connection.update" to thread("updates the connections card"),
-    "request.cancel" to Handling(Where.Connection, "server requests are answered at once, so there is never a card to withdraw"),
+    "request.cancel" to thread("closes a sudo or secret card"),
     "approval.cancelled" to thread("closes approval cards, when it names this session"),
     // Cards, notes and reactions.
     "plugin.card" to thread("a plugin card; a known directive gets a native renderer, else its text"),

@@ -98,9 +98,16 @@ class ThreadRepository(
       }
     }
     scope.launch {
-      // Password and secret prompts get a UI in a later milestone; refuse them now so the
-      // agent fails fast instead of waiting out the gateway's timeout.
-      gateway.serverRequests.collect { gateway.decline(it) }
+      // Sudo and secret requests get a card, answered through the bridge; never decline them, as
+      // a decline from the only viewer ends the request at once (session_server_requests.py).
+      // The rest have no UI here: declining lets the agent go on instead of waiting them out.
+      gateway.serverRequests.collect { r ->
+        if (r.method in TranscriptReducer.VALUE_REQUESTS) {
+          _transcript.update { t -> t?.let { TranscriptReducer.serverRequest(it, r.id, r.method, r.params) } }
+        } else {
+          gateway.decline(r)
+        }
+      }
     }
     scope.launch {
       // Each new socket must re-subscribe: the old subscription died with the old socket.

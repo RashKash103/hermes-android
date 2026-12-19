@@ -9,6 +9,7 @@ import io.github.rashkash103.hermes.data.Approvals
 import io.github.rashkash103.hermes.data.TranscriptItem
 import io.github.rashkash103.hermes.data.Folder
 import io.github.rashkash103.hermes.data.ForegroundReporter
+import io.github.rashkash103.hermes.data.ValueAnswers
 import io.github.rashkash103.hermes.push.RunBoard
 import io.github.rashkash103.hermes.data.FolderRepository
 import io.github.rashkash103.hermes.data.ModelChoice
@@ -72,6 +73,7 @@ class ThreadViewModel @Inject constructor(
   private val approvalSender: Approvals? = null,
   private val foreground: ForegroundReporter? = null,
   private val runs: RunBoard? = null,
+  private val valueSender: ValueAnswers? = null,
 ) : ViewModel() {
   private val onScreen = MutableStateFlow(false)
   private var reported: String? = null
@@ -179,6 +181,29 @@ class ThreadViewModel @Inject constructor(
           ApprovalOutcome.Cancelled -> m - item.promptId
           ApprovalOutcome.AlreadySettled -> m + (item.promptId to ApprovalAnswer(null, error = "It was already answered, or it timed out."))
           is ApprovalOutcome.Failed -> m + (item.promptId to ApprovalAnswer(null, error = outcome.message))
+        }
+      }
+    }
+  }
+
+  /**
+   * Answers a sudo or secret request: [value], once biometrics unlock the approval key, or a skip
+   * with null. Answers share the approvals map, by request id ("send" or "skip").
+   */
+  fun answerValue(item: TranscriptItem.ValueRequest, value: String?) {
+    val sender = valueSender ?: return
+    val sessionId = repository.transcript.value?.sessionId ?: return
+    if (approvals.value[item.requestId]?.sending == true) return
+    val choice = if (value == null) "skip" else "send"
+    approvals.update { it + (item.requestId to ApprovalAnswer(choice, sending = true)) }
+    viewModelScope.launch {
+      val outcome = if (value == null) sender.skip(sessionId, item) else sender.send(sessionId, item, value)
+      approvals.update { m ->
+        when (outcome) {
+          ApprovalOutcome.Sent -> m + (item.requestId to ApprovalAnswer(choice))
+          ApprovalOutcome.Cancelled -> m - item.requestId
+          ApprovalOutcome.AlreadySettled -> m + (item.requestId to ApprovalAnswer(null, error = "It was already answered, or it timed out."))
+          is ApprovalOutcome.Failed -> m + (item.requestId to ApprovalAnswer(null, error = outcome.message))
         }
       }
     }

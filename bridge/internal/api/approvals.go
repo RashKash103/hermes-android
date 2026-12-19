@@ -15,7 +15,11 @@ import (
 type ApprovalResponder interface {
 	Respond(ctx context.Context, a approvals.Answer) error
 	Clarify(ctx context.Context, c approvals.Clarification) error
+	Provide(ctx context.Context, v approvals.Value) (*approvals.Request, error)
 }
+
+// maxValue bounds a sudo password or secret.
+const maxValue = 4 << 10
 
 // maxClarifyAnswer bounds an answer to a question.
 const maxClarifyAnswer = 4 << 10
@@ -141,6 +145,77 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, refused.Reason, "Hermes did not take the answer")
 	default:
 		s.log().Error("answer", "err", err)
+		writeError(w, http.StatusServiceUnavailable, "gateway_unavailable", "couldn't reach Hermes")
+	}
+}
+
+// provide answers a sudo or secret request with its value. Like an approval, a value needs the
+// approval key: biometrics for each use. Skipping (an empty value) grants nothing, so any of the
+// device's keys may sign it. The audit log keeps the command or variable name, never the value.
+func (s *Server) provide(w http.ResponseWriter, r *http.Request) {
+	id, _ := auth.FromContext(r.Context())
+	if s.Approvals == nil {
+		writeError(w, http.StatusServiceUnavailable, "approvals_unavailable", "")
+		return
+	}
+	var req struct {
+		SessionID string  `json:"session_id"`
+		Value     *string `json:"value"`
+	}
+	if err := decodeStrict(r.Body, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "session_id and value are required")
+		return
+	}
+	requestID := r.PathValue("id")
+	switch {
+	case req.SessionID == "" || len(req.SessionID) > 256 || !strings.HasPrefix(requestID, "srq-") || len(requestID) > 256:
+		writeError(w, http.StatusBadRequest, "invalid_request", "session_id and an srq- request id are required")
+		return
+	case req.Value == nil || len(*req.Value) > maxValue || !utf8.ValidString(*req.Value):
+		writeError(w, http.StatusBadRequest, "invalid_request", "value is required, at most 4 KiB")
+		return
+	case *req.Value != "" && id.Key != auth.KeyApproval:
+		writeError(w, http.StatusForbidden, "approval_key_required", "sign a sudo password or secret with the approval key")
+		return
+	}
+	shown, err := s.Approvals.Provide(r.Context(), approvals.Value{SessionID: req.SessionID, RequestID: requestID, Value: *req.Value})
+	outcome := "answered"
+	if *req.Value == "" {
+		outcome = "skipped"
+	}
+	var refused *approvals.RefusedError
+	switch {
+	case err == nil:
+	case errors.Is(err, approvals.ErrAlreadyResolved):
+		outcome = "already_resolved"
+	case errors.Is(err, approvals.ErrUnconfirmed):
+		outcome = "unconfirmed"
+	case errors.As(err, &refused):
+		outcome = "refused:" + refused.Reason
+	default:
+		outcome = "failed"
+	}
+	action, what := "value", ""
+	if shown != nil {
+		action, what = shown.Method, shown.Shown
+	}
+	if aerr := s.Store.Audit(r.Context(), id.Device.ID, requestID, action+".answer", strings.Join([]string{req.SessionID, outcome, what}, "\n")); aerr != nil {
+		s.log().Error("audit value", "err", aerr)
+	}
+	s.log().Info("server request answered", "device", id.Device.ID, "session", req.SessionID, "request", requestID, "kind", action, "outcome", outcome)
+	switch {
+	case err == nil:
+		w.WriteHeader(http.StatusNoContent)
+	case errors.Is(err, approvals.ErrAlreadyResolved):
+		writeError(w, http.StatusConflict, "already_resolved", "it was answered elsewhere, timed out or the turn ended")
+	case errors.Is(err, approvals.ErrUnconfirmed):
+		writeError(w, http.StatusAccepted, "unconfirmed", "sent, but Hermes didn't confirm it")
+	case refused != nil && refused.Reason == "not_found":
+		writeError(w, http.StatusNotFound, "not_found", "no such thread")
+	case refused != nil:
+		writeError(w, http.StatusConflict, refused.Reason, "Hermes did not take the answer")
+	default:
+		s.log().Error("value", "err", err)
 		writeError(w, http.StatusServiceUnavailable, "gateway_unavailable", "couldn't reach Hermes")
 	}
 }

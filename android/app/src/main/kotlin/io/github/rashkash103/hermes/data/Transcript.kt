@@ -86,6 +86,23 @@ sealed interface TranscriptItem {
     val answer: String? = null,
   ) : TranscriptItem
 
+  /**
+   * Hermes asks for a sudo password ([command] is what it would run) or a secret ([envVar], saved to
+   * the profile's .env and never shown to the model). Answered through the bridge, signed with the
+   * approval key.
+   */
+  data class ValueRequest(
+    override val key: String,
+    val requestId: String,
+    val kind: Kind,
+    val command: String = "",
+    val envVar: String = "",
+    val prompt: String = "",
+    val open: Boolean = true,
+  ) : TranscriptItem {
+    enum class Kind { Sudo, Secret }
+  }
+
   /** A scheduled job's output mirrored into the thread ("[Cron delivery: <job>]"). */
   data class ScheduledDelivery(override val key: String, val jobName: String, val text: String) : TranscriptItem
 

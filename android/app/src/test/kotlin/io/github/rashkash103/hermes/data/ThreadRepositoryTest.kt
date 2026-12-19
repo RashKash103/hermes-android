@@ -260,12 +260,15 @@ class ThreadRepositoryTest {
   }
 
   @Test
-  fun serverRequestsAreDeclined() = runTest(UnconfinedTestDispatcher()) {
+  fun serverRequestsWithNoUiAreDeclinedButSudoAndSecretNever() = runTest(UnconfinedTestDispatcher()) {
     val gw = FakeGateway()
     repo(gw)
     runCurrent()
+    gw.serverRequests.emit(ServerRequest("srq-0", "vault.unlock", json("{}").jsonObject))
+    // A decline from the only viewer would end these at once: they get a card instead.
     gw.serverRequests.emit(ServerRequest("srq-1", "sudo", json("{}").jsonObject))
-    assertEquals(listOf("srq-1"), gw.declined)
+    gw.serverRequests.emit(ServerRequest("srq-2", "secret", json("{}").jsonObject))
+    assertEquals(listOf("srq-0"), gw.declined)
   }
 
   @Test

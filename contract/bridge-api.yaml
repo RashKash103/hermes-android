@@ -312,6 +312,43 @@ paths:
           description: Answered elsewhere, timed out or the turn ended (`already_resolved`), or Hermes refused it
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "503": { $ref: "#/components/responses/Error" }
+  /v1/requests/{id}/value:
+    post:
+      summary: Answer a sudo or secret request with its value, signed with the approval key
+      description: >-
+        `{id}` is the server request's `srq-` id. A value needs `Hermes-Key: approval`
+        (biometrics for each use); an empty value skips the request and any of the device's keys
+        may sign it. The bridge attaches to the session on its own connection, checks the request
+        is an open sudo or secret, sends the value and waits for `request.cancel` with reason
+        `resolved`. The app socket can decline a server request but never answer one. The audit
+        log keeps the command or variable name, never the value; the bridge never stores or logs it.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, pattern: "^srq-", maxLength: 256 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [session_id, value]
+              properties:
+                session_id: { type: string, maxLength: 256 }
+                value: { type: string, maxLength: 4096, description: "The sudo password or secret; empty skips" }
+      responses:
+        "204": { description: Hermes took it }
+        "202":
+          description: Sent, but Hermes didn't confirm it in time (error `unconfirmed`)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403":
+          description: A value not signed with the approval key (error `approval_key_required`)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: Answered elsewhere, timed out or the turn ended (`already_resolved`), or not a sudo or secret request (`not_a_value_request`)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "503": { $ref: "#/components/responses/Error" }
   /v1/sessions/{id}/summary:
     get:
       summary: Title and the start of the last reply, for a "Hermes finished" notification

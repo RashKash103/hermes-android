@@ -296,6 +296,38 @@ class BridgeApi(
     if (code !in 200..299) throw parseError(code, text)
   }
 
+  /**
+   * Answers a sudo or secret request with its value, signed with the approval key the user just
+   * unlocked (POST /v1/requests/{id}/value). The value goes only into this request's body.
+   */
+  suspend fun provideValue(
+    creds: BridgeCredentials,
+    requestId: String,
+    body: JsonObject,
+    sign: (ByteArray) -> ByteArray,
+  ) = withContext(Dispatchers.IO) {
+    val path = "/v1/requests/${enc(requestId)}/value"
+    val bytes = body.toString().toByteArray()
+    val headers = authenticator.approvalHeaders(creds.deviceId, "POST", path, bytes, sign)
+    val (code, text) = execute { authorization ->
+      Request.Builder()
+        .url(creds.bridgeUrl + path)
+        .post(bytes.toRequestBody(JSON))
+        .apply { headers.forEach { (k, v) -> header(k, v) } }
+        .apply { authorization?.let { header("Authorization", it) } }
+        .build()
+    }
+    if (code !in 200..299) throw parseError(code, text)
+  }
+
+  /** Skips a sudo or secret request: an empty value, which grants nothing and needs no biometrics. */
+  suspend fun skipValue(creds: BridgeCredentials, requestId: String, sessionId: String) {
+    signed(creds, "POST", "/v1/requests/${enc(requestId)}/value", buildJsonObject {
+      put("session_id", sessionId)
+      put("value", "")
+    })
+  }
+
   @Serializable
   private data class DevicesBody(val devices: List<PairedDevice>)
 

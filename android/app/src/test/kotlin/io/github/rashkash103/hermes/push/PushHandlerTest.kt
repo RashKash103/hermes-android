@@ -136,7 +136,7 @@ class PushHandlerTest {
     assertTrue(multi.choices.isEmpty())
 
     val sudo = PushHandler.notice("t", RequestDetail("srq", "sudo", "s", 0, null, buildJsonObject { put("command", "apt upgrade") }))
-    assertEquals("Answer it on the desktop for now.", sudo.text)
+    assertEquals("sudo apt upgrade", sudo.text)
     assertEquals(PromptNotice.Kind.Other, sudo.kind)
   }
 

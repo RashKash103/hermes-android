@@ -112,6 +112,34 @@ fun ThreadApprovalSending() = Thread(
 @PreviewTest
 @PhonePreviews
 @Composable
+fun ThreadSudo() = Thread(
+  ThreadUiState(
+    SampleThreads.approval.copy(
+      items = SampleThreads.approval.items.dropLast(1) +
+        TranscriptItem.ValueRequest("r1", "srq-1", TranscriptItem.ValueRequest.Kind.Sudo, command = "apt install --yes cowsay"),
+    ),
+    ConnectionState.Connected,
+  ),
+)
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ThreadSecret() = Thread(
+  ThreadUiState(
+    SampleThreads.approval.copy(
+      items = SampleThreads.approval.items.dropLast(1) + TranscriptItem.ValueRequest(
+        "r1", "srq-1", TranscriptItem.ValueRequest.Kind.Secret,
+        envVar = "OPENWEATHER_API_KEY", prompt = "The weather tool needs an OpenWeather API key.",
+      ),
+    ),
+    ConnectionState.Connected,
+  ),
+)
+
+@PreviewTest
+@PhonePreviews
+@Composable
 fun ThreadOffline() = Thread(ThreadUiState(SampleThreads.finished, ConnectionState.Waiting(2.seconds, "closed")))
 
 @PreviewTest

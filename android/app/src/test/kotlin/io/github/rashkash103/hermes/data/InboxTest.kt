@@ -13,7 +13,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class InboxTest {
@@ -52,9 +52,9 @@ class InboxTest {
     assertEquals(listOf("a", "q", "srq-1"), items.map { it.id })
     assertEquals("rm -rf build", items[0].text)
     assertEquals("Which branch?", items[1].text)
-    // A sudo request's payload isn't shown: the phone can't answer it.
-    assertNull(items[2].text)
-    assertFalse(items[2].answerable)
+    // A sudo request shows its command; the phone answers it in the thread.
+    assertEquals("apt upgrade", items[2].text)
+    assertTrue(items[2].answerable)
     assertEquals("Deploy", items[0].threadTitle)
     assertEquals(Instant.parse("2026-12-18T10:00:00Z"), items[0].openedAt)
 

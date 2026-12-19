@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.Button
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -64,6 +65,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
@@ -98,6 +103,7 @@ fun TranscriptRow(
     is TranscriptItem.Tool -> ToolCard(item, modifier)
     is TranscriptItem.Question -> QuestionCard(item, actions.onAnswer, modifier)
     is TranscriptItem.Approval -> ApprovalCard(item, actions.approvals[item.promptId], { actions.onApprove(item, it) }, modifier)
+    is TranscriptItem.ValueRequest -> ValueRequestCard(item, actions.approvals[item.requestId], { actions.onValue(item, it) }, modifier)
     is TranscriptItem.ScheduledDelivery -> DeliveryCard(item, modifier)
     is TranscriptItem.Notice -> NoticeRow(item, modifier)
     is TranscriptItem.TurnFailure -> TurnFailureCard(item, actions, modifier)
@@ -594,6 +600,99 @@ private fun ApprovalChoices(choices: List<String>, answer: ApprovalAnswer?, onCh
         if ("deny" in choices) OutlinedButton(onClick = { onChoose("deny") }, modifier = Modifier.testTag("approve-deny")) { Text("Deny") }
       }
       Text("You'll confirm with your biometrics.", style = MaterialTheme.typography.bodySmall)
+    }
+  }
+}
+
+/**
+ * Hermes asks for a sudo password or a secret. The value is typed here, hidden, and sent once
+ * biometrics unlock the approval key; it never goes over the socket.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun ValueRequestCard(
+  item: TranscriptItem.ValueRequest,
+  answer: ApprovalAnswer? = null,
+  onAnswer: (String?) -> Unit = {},
+  modifier: Modifier = Modifier,
+) {
+  val sudo = item.kind == TranscriptItem.ValueRequest.Kind.Sudo
+  var value by remember(item.key) { mutableStateOf("") }
+  var shown by remember(item.key) { mutableStateOf(false) }
+  val sent = answer?.choice != null && answer.error == null && !answer.sending
+  Card(
+    colors = CardDefaults.cardColors(
+      containerColor = if (item.open) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainer,
+      contentColor = if (item.open) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface,
+    ),
+    shape = MaterialTheme.shapes.extraLarge,
+    modifier = modifier.fillMaxWidth().testTag("value-card"),
+  ) {
+    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(painterResource(R.drawable.ic_key), null, Modifier.size(20.dp))
+        Text(
+          when {
+            item.open && sudo -> "Needs your sudo password"
+            item.open -> "Needs a secret"
+            answer?.choice == "skip" -> "Skipped"
+            sent -> "Sent"
+            else -> "Request settled"
+          },
+          style = MaterialTheme.typography.labelLarge,
+        )
+      }
+      if (sudo) {
+        Surface(
+          color = MaterialTheme.colorScheme.surfaceContainerLowest,
+          contentColor = MaterialTheme.colorScheme.onSurface,
+          shape = MaterialTheme.shapes.medium,
+          modifier = Modifier.fillMaxWidth(),
+        ) { CommandBlock(item.command.ifBlank { "(no command given)" }) }
+      } else {
+        Text(item.envVar, style = MaterialTheme.typography.titleMedium.merge(CodeStyle))
+        if (item.prompt.isNotBlank()) Text(item.prompt, style = MaterialTheme.typography.bodyMedium)
+        Text("Hermes saves it to its .env. The model never sees it.", style = MaterialTheme.typography.bodySmall)
+      }
+      if (!item.open) return@Column
+      when {
+        answer?.sending == true -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+          LoadingIndicator(Modifier.size(32.dp))
+          Text(if (answer.choice == "skip") "Skipping…" else "Sending…", style = MaterialTheme.typography.bodyMedium)
+        }
+        sent -> Text("Sent. Waiting for Hermes to go on…", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("value-sent"))
+        else -> {
+          answer?.error?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("value-error"))
+          }
+          OutlinedTextField(
+            value = value,
+            onValueChange = { value = it },
+            label = { Text(if (sudo) "Sudo password" else "Value") },
+            singleLine = true,
+            visualTransformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+            trailingIcon = {
+              IconButton(onClick = { shown = !shown }) {
+                Icon(painterResource(R.drawable.ic_visibility), if (shown) "Hide" else "Show")
+              }
+            },
+            modifier = Modifier.fillMaxWidth().testTag("value-field"),
+          )
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.align(Alignment.End)) {
+            TextButton(onClick = { onAnswer(null) }, modifier = Modifier.testTag("value-skip")) { Text("Skip") }
+            Button(
+              onClick = {
+                onAnswer(value)
+                value = ""
+              },
+              enabled = value.isNotEmpty(),
+              modifier = Modifier.testTag("value-send"),
+            ) { Text("Send") }
+          }
+          Text("You'll confirm with your biometrics. It goes to Hermes through your bridge, which doesn't keep it.", style = MaterialTheme.typography.bodySmall)
+        }
+      }
     }
   }
 }

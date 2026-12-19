@@ -329,6 +329,24 @@ func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen in
 			return
 		}
 	}
+	if strings.Contains(text, "/secret") {
+		// gateway/session_secret_prompt.py: the value goes to the profile's .env, never to the model.
+		res, ok := s.serverRequest(ctx, sess, "secret", map[string]any{
+			"env_var": "OPENWEATHER_API_KEY", "prompt": "The weather tool needs an OpenWeather API key.",
+		})
+		var v struct {
+			Value string `json:"value"`
+		}
+		_ = json.Unmarshal(res, &v)
+		msg := "The secret was skipped."
+		if ok && v.Value != "" {
+			msg = "Saved OPENWEATHER_API_KEY."
+		}
+		if !stream(msg) {
+			cancelled()
+			return
+		}
+	}
 	if strings.Contains(text, "/tool") || strings.Contains(text, "/approve") {
 		approved := true
 		if strings.Contains(text, "/approve") {

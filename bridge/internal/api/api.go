@@ -106,6 +106,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /v1/requests/{id}", authed(http.HandlerFunc(s.request)))
 	mux.Handle("POST /v1/requests/{id}/respond", authed(http.HandlerFunc(s.respond)))
 	mux.Handle("POST /v1/requests/{id}/answer", authed(http.HandlerFunc(s.answer)))
+	mux.Handle("POST /v1/requests/{id}/value", authed(http.HandlerFunc(s.provide)))
 	mux.Handle("PUT /v1/state", authed(http.HandlerFunc(s.putState)))
 	mux.Handle("GET /v1/sessions/{id}/summary", authed(http.HandlerFunc(s.threadSummary)))
 	mux.Handle("POST /v1/sessions/{id}/messages", authed(http.HandlerFunc(s.threadSend)))

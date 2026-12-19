@@ -89,4 +89,39 @@ class ApprovalsTest {
     val offline = approvals(fail = java.io.IOException("offline")).answer("s1", approval, "once") as ApprovalOutcome.Failed
     assertTrue(offline.message.contains("Nothing was approved"))
   }
+
+  @Test
+  fun aSudoPasswordIsSentOnlyAfterBiometricsAndASkipNeedsNone() = runTest {
+    val sudo = TranscriptItem.ValueRequest("r", "srq-1", TranscriptItem.ValueRequest.Kind.Sudo, command = "apt install cowsay")
+    val sent = mutableListOf<Pair<String, JsonObject>>()
+    val skipped = mutableListOf<String>()
+    val titles = mutableListOf<String>()
+    fun answers(unlock: Unlock? = null) = ValueAnswers(
+      credentials = { creds },
+      newSignature = ::locked,
+      unlock = { title, _, sig ->
+        titles += title
+        unlock ?: Unlock.Unlocked(sig)
+      },
+      send = { _, id, body, sign ->
+        sign("x".toByteArray())
+        sent += id to body
+      },
+      skip = { _, id, _ -> skipped += id },
+    )
+    assertEquals(ApprovalOutcome.Sent, answers().send("s1", sudo, "hunter2"))
+    assertEquals("srq-1", sent.single().first)
+    assertEquals("hunter2", sent.single().second.string("value"))
+    assertEquals(listOf("Send your sudo password?"), titles)
+
+    // Backing out of the prompt sends nothing.
+    assertEquals(ApprovalOutcome.Cancelled, answers(Unlock.Cancelled).send("s1", sudo, "hunter2"))
+    assertEquals(1, sent.size)
+    assertTrue(answers().send("s1", sudo, "") is ApprovalOutcome.Failed)
+
+    titles.clear()
+    assertEquals(ApprovalOutcome.Sent, answers().skip("s1", sudo))
+    assertEquals(listOf("srq-1"), skipped)
+    assertTrue(titles.isEmpty())
+  }
 }

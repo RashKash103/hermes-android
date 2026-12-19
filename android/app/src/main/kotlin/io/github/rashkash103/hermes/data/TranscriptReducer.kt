@@ -63,6 +63,7 @@ object TranscriptReducer {
       }
     }
     snapshot.objects("prompts").forEach { p -> promptItem(p)?.let(items::add) }
+    snapshot.objects("open_requests").forEach { r -> valueRequest(r.string("id"), r.string("method"), r.obj("params"))?.let(items::add) }
     snapshot.obj("pending_connection")?.let { connection(it, null) }?.let(items::add)
     val info = snapshot.obj("info")
     val todoState = snapshot.obj("todo_state")
@@ -188,6 +189,8 @@ object TranscriptReducer {
         if (t.items.any { it.key == item.key }) t else t.copy(items = finishThinking(t.items, now) + item)
       } ?: t
       "approval.settled", "clarify.settled" -> closePrompt(t, p.string("prompt_id") ?: return t)
+      // A sudo or secret request answered (here or elsewhere), timed out or interrupted.
+      "request.cancel" -> closeRequest(t, p.string("id") ?: return t)
       // Legacy sidecar broadcast about its own sessions; only ever ours if the id matches (events.md §2.14).
       "approval.cancelled" -> if (p.string("session_id") == t.sessionId || p.string("stored_session_id") == t.sessionId) {
         t.copy(items = t.items.map { if (it is TranscriptItem.Approval && it.open) it.copy(open = false) else it })
@@ -547,6 +550,33 @@ object TranscriptReducer {
       else -> null
     }
   }
+
+  /** A sudo or secret server request, as it arrives on the socket. Others are declined elsewhere. */
+  fun serverRequest(t: Transcript, id: String, method: String, params: JsonObject): Transcript {
+    if (params.string("session_id")?.let { it != t.sessionId } == true) return t
+    if (t.items.any { it is TranscriptItem.ValueRequest && it.requestId == id }) return t
+    val item = valueRequest(id, method, params) ?: return t
+    return t.copy(items = t.items + item)
+  }
+
+  /** The server requests the phone answers; the rest it declines. */
+  val VALUE_REQUESTS = setOf("sudo", "secret")
+
+  private fun valueRequest(id: String?, method: String?, params: JsonObject?): TranscriptItem.ValueRequest? {
+    if (id == null) return null
+    return when (method) {
+      "sudo" -> TranscriptItem.ValueRequest("request-$id", id, TranscriptItem.ValueRequest.Kind.Sudo, command = params?.string("command").orEmpty())
+      "secret" -> TranscriptItem.ValueRequest(
+        "request-$id", id, TranscriptItem.ValueRequest.Kind.Secret,
+        envVar = params?.string("env_var").orEmpty(), prompt = params?.string("prompt").orEmpty(),
+      )
+      else -> null
+    }
+  }
+
+  private fun closeRequest(t: Transcript, id: String) = t.copy(
+    items = t.items.map { if (it is TranscriptItem.ValueRequest && it.requestId == id) it.copy(open = false) else it },
+  )
 
   private fun closePrompt(t: Transcript, id: String) = t.copy(
     items = t.items.map {
