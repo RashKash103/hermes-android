@@ -1,5 +1,8 @@
 package io.github.rashkash103.hermes.ui
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.unit.dp
 import io.github.rashkash103.hermes.ui.threads.MoveToFolderContent
 import io.github.rashkash103.hermes.ui.threads.FolderDialog
 import io.github.rashkash103.hermes.data.Usage
@@ -56,6 +59,11 @@ import kotlin.time.Duration.Companion.seconds
 @Preview(name = "light", device = "spec:width=411dp,height=891dp", showSystemUi = false)
 @Preview(name = "dark", device = "spec:width=411dp,height=891dp", uiMode = UI_MODE_NIGHT_YES)
 annotation class PhonePreviews
+
+/** Light and dark, an unfolded foldable's inner screen. */
+@Preview(name = "light", device = "spec:width=841dp,height=701dp", showSystemUi = false)
+@Preview(name = "dark", device = "spec:width=841dp,height=701dp", uiMode = UI_MODE_NIGHT_YES)
+annotation class UnfoldedPreviews
 
 @Composable
 private fun Thread(state: ThreadUiState, text: String = "") = HermesTheme(dynamicColor = false) {
@@ -352,6 +360,37 @@ fun ThreadHermesColors() {
 @PhonePreviews
 @Composable
 fun ThreadList() = Threads(ThreadListUiState(sampleMain, sampleThreads, loading = false, connection = ConnectionState.Connected))
+
+/**
+ * Unfolded: the list beside the open thread, at the widths the list-detail scene gives them (a
+ * 360dp list pane and a 24dp spacer), with the open thread selected in the list.
+ */
+@PreviewTest
+@UnfoldedPreviews
+@Composable
+fun UnfoldedListDetail() = HermesTheme(dynamicColor = false) {
+  androidx.compose.material3.Surface { UnfoldedPanes() }
+}
+
+@Composable
+private fun UnfoldedPanes() {
+  androidx.compose.foundation.layout.Row(androidx.compose.ui.Modifier.fillMaxSize()) {
+    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.width(360.dp)) {
+      ThreadListScreen(
+        ThreadListUiState(sampleMain, sampleThreads, loading = false, connection = ConnectionState.Connected),
+        now, onQueryChange = {}, onRefresh = {}, onLoadMore = {}, onOpen = { _, _ -> }, onNewThread = {},
+        onDismissError = {}, onUnpair = {}, selectedId = "s1",
+      )
+    }
+    androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.width(24.dp))
+    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.weight(1f)) {
+      ThreadScreen(
+        ThreadUiState(SampleThreads.finished, ConnectionState.Connected),
+        onSend = {}, onStop = {}, onAnswer = { _, _, _ -> }, onNewThread = {}, onDismissError = {}, onUnpair = {}, onBack = {},
+      )
+    }
+  }
+}
 
 @PreviewTest
 @PhonePreviews

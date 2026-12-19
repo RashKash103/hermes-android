@@ -1,6 +1,24 @@
 package io.github.rashkash103.hermes.ui
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
+import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
+import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavKey
@@ -8,6 +26,7 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
+import io.github.rashkash103.hermes.R
 import io.github.rashkash103.hermes.ui.settings.DevicesRoute
 import io.github.rashkash103.hermes.ui.settings.SettingsRoute
 import io.github.rashkash103.hermes.ui.thread.SubagentRoute
@@ -32,36 +51,50 @@ data class ThreadKey(val sessionId: String?, val isMain: Boolean = false, val fo
 @Serializable
 data class SubagentKey(val sessionId: String, val subagentId: String, val goal: String) : NavKey
 
-/** Once paired: the thread list, and the threads opened from it. */
+/**
+ * Once paired: the thread list, and the threads opened from it. On a wide window (an unfolded
+ * foldable, a tablet) the list and the open thread sit side by side, and a subagent opens as a
+ * third pane; folded, the same back stack shows one pane at a time.
+ */
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
 fun PairedNavigation(onUnpair: () -> Unit, openSession: String? = null, onOpened: () -> Unit = {}) {
   val backStack = rememberNavBackStack(ThreadsKey)
   // Never pops the thread list: two back events in a row (a double tap on a top-bar arrow, a
   // gesture racing a tap) would otherwise empty the stack, and NavDisplay throws on that.
   val pop: () -> Unit = { if (backStack.size > 1) backStack.removeLastOrNull() }
+  // A thread opened from the list replaces the open one (and its subagent): side by side, the
+  // list is the way between threads, so they don't pile up behind the one shown.
+  val open: (ThreadKey) -> Unit = { key ->
+    while (backStack.size > 1 && backStack.last() !is ThreadsKey) backStack.removeLastOrNull()
+    backStack.add(key)
+  }
+  val panes = rememberListDetailSceneStrategy<NavKey>()
   // From a notification: the thread on top of the list, replacing a thread already open.
   LaunchedEffect(openSession) {
     if (openSession == null) return@LaunchedEffect
     while (backStack.size > 1) backStack.removeLastOrNull()
-    backStack.add(ThreadKey(openSession))
+    open(ThreadKey(openSession))
     onOpened()
   }
   NotificationPermission()
   NavDisplay(
     backStack = backStack,
     onBack = pop,
+    sceneStrategies = listOf(panes),
     entryDecorators = listOf(
       rememberSaveableStateHolderNavEntryDecorator(),
       // Each thread entry gets its own ThreadViewModel.
       rememberViewModelStoreNavEntryDecorator(),
     ),
     entryProvider = entryProvider {
-      entry<ThreadsKey> {
+      entry<ThreadsKey>(metadata = ListDetailSceneStrategy.listPane(detailPlaceholder = { NoThreadOpen() })) {
         ThreadListRoute(
-          onOpen = { thread, isMain -> backStack.add(ThreadKey(thread.id, isMain)) },
-          onNewThread = { folder -> backStack.add(ThreadKey(null, folderId = folder)) },
+          onOpen = { thread, isMain -> open(ThreadKey(thread.id, isMain)) },
+          onNewThread = { folder -> open(ThreadKey(null, folderId = folder)) },
           onUnpair = onUnpair,
           onSettings = { backStack.add(SettingsKey) },
+          selectedId = backStack.filterIsInstance<ThreadKey>().lastOrNull()?.sessionId,
         )
       }
       entry<SettingsKey> {
@@ -70,7 +103,7 @@ fun PairedNavigation(onUnpair: () -> Unit, openSession: String? = null, onOpened
       entry<DevicesKey> {
         DevicesRoute(onBack = pop)
       }
-      entry<ThreadKey> { key ->
+      entry<ThreadKey>(metadata = ListDetailSceneStrategy.detailPane()) { key ->
         ThreadRoute(
           sessionId = key.sessionId,
           isMain = key.isMain,
@@ -80,9 +113,24 @@ fun PairedNavigation(onUnpair: () -> Unit, openSession: String? = null, onOpened
           onOpenSubagent = { session, agent -> backStack.add(SubagentKey(session, agent.id, agent.goal)) },
         )
       }
-      entry<SubagentKey> { key ->
+      entry<SubagentKey>(metadata = ListDetailSceneStrategy.extraPane()) { key ->
         SubagentRoute(sessionId = key.sessionId, subagentId = key.subagentId, goal = key.goal, onBack = pop)
       }
     },
   )
+}
+
+/** Beside the list when no thread is open. */
+@Composable
+private fun NoThreadOpen() {
+  Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxSize().testTag("no-thread-open")) {
+    Column(
+      Modifier.fillMaxSize().padding(32.dp),
+      verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+      horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+      Icon(painterResource(R.drawable.ic_forum), null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
+      Text("Pick a thread, or start a new one.", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+    }
+  }
 }

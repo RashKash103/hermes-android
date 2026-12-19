@@ -67,6 +67,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -91,6 +92,8 @@ fun ThreadListRoute(
   onNewThread: (folderId: String?) -> Unit,
   onUnpair: () -> Unit,
   onSettings: () -> Unit = {},
+  /** The thread open beside the list, shown as selected. */
+  selectedId: String? = null,
   viewModel: ThreadListViewModel = hiltViewModel(),
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
@@ -107,6 +110,7 @@ fun ThreadListRoute(
     onDismissError = viewModel::dismissError,
     onUnpair = onUnpair,
     onSettings = onSettings,
+    selectedId = selectedId,
     onDismissSetup = viewModel::dismissSetupError,
     onDismissChallenge = viewModel::dismissChallenge,
     folderActions = FolderActions(
@@ -132,6 +136,7 @@ fun ThreadListScreen(
   onDismissError: () -> Unit,
   onUnpair: () -> Unit,
   onSettings: () -> Unit = {},
+  selectedId: String? = null,
   onDismissSetup: () -> Unit = {},
   onDismissChallenge: () -> Unit = {},
   folderActions: FolderActions = FolderActions(),
@@ -264,6 +269,7 @@ fun ThreadListScreen(
                   now = now,
                   thinking = state.global.thinking[thread.id],
                   shape = segmentShape(index, threads.size),
+                  selected = thread.id == selectedId,
                   onClick = { onOpen(thread, false) },
                   onMove = { moving = thread },
                   modifier = Modifier.animateItem(),
@@ -415,12 +421,14 @@ private fun ThreadRow(
   onClick: () -> Unit,
   onMove: () -> Unit,
   modifier: Modifier = Modifier,
+  selected: Boolean = false,
 ) {
   val colors = MaterialTheme.colorScheme
   Surface(
     shape = shape,
-    color = colors.surfaceContainer,
+    color = if (selected) colors.secondaryContainer else colors.surfaceContainer,
     modifier = modifier.fillMaxWidth()
+      .semantics { this.selected = selected }
       .combinedClickable(role = Role.Button, onLongClickLabel = "Move to folder", onLongClick = onMove, onClick = onClick)
       .semantics { customActions = listOf(CustomAccessibilityAction("Move to folder") { onMove(); true }) }
       .testTag("thread-${thread.id}"),

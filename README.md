@@ -29,6 +29,7 @@ and the small bridge that connects it to the agent's gateway.
 | M4 | Stop/steer, slash commands, models, usage | Done: Stop, Steer, slash commands and skills, models, usage, thinking, subagents (read, steer, stop) |
 | M5 | Share sheet, attachments, voice, widget, offline outbox | |
 | M6 | PR cards, routines, scheduled deliveries | |
+| — | Foldables and tablets | Done: list and thread side by side when unfolded (a subagent as a third pane), one pane folded; folding keeps the open thread and draft |
 
 ## Security model
 
