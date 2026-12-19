@@ -130,6 +130,80 @@ func (c *Client) Summary(ctx context.Context, sessionID string) (*Summary, error
 	return out, nil
 }
 
+// Recent is one row of the phone's widget: a thread and the start of Hermes's last reply.
+type Recent struct {
+	SessionID  string  `json:"session_id"`
+	Title      string  `json:"title,omitempty"`
+	Preview    string  `json:"preview,omitempty"`
+	LastActive float64 `json:"last_active_at,omitempty"`
+	Running    bool    `json:"running,omitempty"`
+}
+
+// MaxRecent bounds Recent's limit; MaxRecentPreview a row's preview, in runes.
+const (
+	MaxRecent        = 10
+	MaxRecentPreview = 200
+)
+
+// Recent lists the newest stored threads, as Hermes' own picker orders them (session.list
+// scope=stored), for a home-screen widget that can't keep the app's socket open.
+func (c *Client) Recent(ctx context.Context, limit int) ([]Recent, error) {
+	limit = max(1, min(limit, MaxRecent))
+	conn, err := c.Dialer.Dial(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.WS.Close(websocket.StatusNormalClosure, "listed")
+	raw, err := gateway.Call(ctx, conn.WS, 1, "session.list", map[string]any{"scope": "stored", "picker": true, "limit": limit})
+	if err != nil {
+		return nil, refused(err)
+	}
+	var page struct {
+		Sessions []struct {
+			SessionID  string   `json:"session_id"`
+			ID         string   `json:"id"`
+			Title      *string  `json:"title"`
+			Preview    string   `json:"preview"`
+			LastReply  string   `json:"last_reply"`
+			LastActive *float64 `json:"last_active_at"`
+			StartedAt  *float64 `json:"started_at"`
+			Running    bool     `json:"running"`
+		} `json:"sessions"`
+	}
+	if err := json.Unmarshal(raw, &page); err != nil {
+		return nil, err
+	}
+	out := []Recent{}
+	for _, s := range page.Sessions {
+		r := Recent{SessionID: s.SessionID, Running: s.Running}
+		if r.SessionID == "" {
+			r.SessionID = s.ID
+		}
+		if r.SessionID == "" {
+			continue
+		}
+		if s.Title != nil {
+			r.Title = clip(strings.TrimSpace(*s.Title), MaxRecentPreview)
+		}
+		preview := strings.TrimSpace(s.LastReply)
+		if preview == "" {
+			preview = strings.TrimSpace(s.Preview)
+		}
+		r.Preview = clip(strings.Join(strings.Fields(preview), " "), MaxRecentPreview)
+		switch {
+		case s.LastActive != nil:
+			r.LastActive = *s.LastActive
+		case s.StartedAt != nil:
+			r.LastActive = *s.StartedAt
+		}
+		out = append(out, r)
+		if len(out) == limit {
+			break
+		}
+	}
+	return out, nil
+}
+
 // MaxMessage bounds a message sent from a notification.
 const MaxMessage = 16 << 10
 

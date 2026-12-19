@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 
 	"github.com/RashKash103/hermes-android/bridge/internal/auth"
 	"github.com/RashKash103/hermes-android/bridge/internal/threads"
@@ -14,6 +15,30 @@ type ThreadClient interface {
 	Summary(ctx context.Context, sessionID string) (*threads.Summary, error)
 	Send(ctx context.Context, sessionID, text, submission string) error
 	Interrupt(ctx context.Context, sessionID string) error
+	Recent(ctx context.Context, limit int) ([]threads.Recent, error)
+}
+
+// threadsRecent is the newest threads for the home-screen widget: ?limit=1..10, default 5.
+func (s *Server) threadsRecent(w http.ResponseWriter, r *http.Request) {
+	if s.Threads == nil {
+		writeError(w, http.StatusServiceUnavailable, "threads_unavailable", "")
+		return
+	}
+	limit := 5
+	if v := r.URL.Query().Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > threads.MaxRecent {
+			writeError(w, http.StatusBadRequest, "invalid_request", "limit is 1 to 10")
+			return
+		}
+		limit = n
+	}
+	rows, err := s.Threads.Recent(r.Context(), limit)
+	if err != nil {
+		s.threadError(w, "recent", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"sessions": rows})
 }
 
 func (s *Server) threadID(w http.ResponseWriter, r *http.Request) (string, bool) {

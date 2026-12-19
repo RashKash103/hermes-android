@@ -113,6 +113,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /v1/memory/pending", authed(http.HandlerFunc(s.memoryPending)))
 	mux.Handle("POST /v1/memory/pending/{id}/approve", authed(http.HandlerFunc(s.memoryApprove)))
 	mux.Handle("POST /v1/memory/pending/{id}/reject", authed(http.HandlerFunc(s.memoryReject)))
+	mux.Handle("GET /v1/sessions/recent", authed(http.HandlerFunc(s.threadsRecent)))
 	mux.Handle("GET /v1/sessions/{id}/summary", authed(http.HandlerFunc(s.threadSummary)))
 	mux.Handle("POST /v1/sessions/{id}/messages", authed(http.HandlerFunc(s.threadSend)))
 	mux.Handle("POST /v1/sessions/{id}/interrupt", authed(http.HandlerFunc(s.threadInterrupt)))

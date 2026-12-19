@@ -134,6 +134,13 @@ func TestThreadFromANotification(t *testing.T) {
 	if resp.StatusCode != 200 || !strings.Contains(string(b), `"preview":"`) || !strings.Contains(string(b), `"session_id":"`+sid) {
 		t.Fatalf("summary: %d %s", resp.StatusCode, b)
 	}
+	resp, b = d.do("GET", "/v1/sessions/recent?limit=3", nil)
+	if resp.StatusCode != 200 || !strings.Contains(string(b), `"session_id":"`+sid) || !strings.Contains(string(b), `"preview":"`) {
+		t.Fatalf("recent: %d %s", resp.StatusCode, b)
+	}
+	if resp, b := d.do("GET", "/v1/sessions/recent?limit=50", nil); resp.StatusCode != 400 {
+		t.Fatalf("recent limit: %d %s", resp.StatusCode, b)
+	}
 	if resp, b := d.do("GET", "/v1/sessions/nope/summary", nil); resp.StatusCode != 404 {
 		t.Fatalf("unknown thread: %d %s", resp.StatusCode, b)
 	}
