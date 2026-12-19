@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"syscall"
 	"text/tabwriter"
@@ -200,6 +201,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 		Approvals:  &approvals.Responder{Dialer: dialer},
 		Threads:    &threads.Client{Dialer: dialer},
 		Memory:     &memwrites.Store{Home: cfg.HermesHome, Dialer: dialer},
+		Artifacts:  filepath.Join(cfg.HermesHome, "hermes-android", "artifacts"),
 		Inbox:      watcher,
 		Describer:  &inbox.Describer{Dialer: dialer},
 		Foreground: foreground,

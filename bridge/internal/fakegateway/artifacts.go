@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -155,8 +157,14 @@ func (s *Server) storeArtifact(id, title, kind, content string) int {
 	if old, ok := s.artifacts[id]; ok {
 		version = old["version"].(int) + 1
 	}
-	s.artifacts[id] = map[string]any{"id": id, "ref": artifactRef(id), "title": title, "kind": kind, "content": content,
+	record := map[string]any{"id": id, "ref": artifactRef(id), "title": title, "kind": kind, "content": content,
 		"version": version, "updated_at": float64(time.Now().Unix())}
+	s.artifacts[id] = record
+	// Where the plugin keeps it, so a bridge sharing this HERMES_HOME serves it (GET /v1/artifacts).
+	dir := filepath.Join(s.opts.Dir, "hermes-android", "artifacts")
+	if b, err := json.Marshal(record); err == nil && os.MkdirAll(dir, 0o700) == nil {
+		_ = os.WriteFile(filepath.Join(dir, id+".json"), b, 0o600)
+	}
 	return version
 }
 

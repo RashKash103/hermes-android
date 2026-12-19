@@ -73,6 +73,7 @@ class HermesWidget : GlanceAppWidget() {
   }
 
   companion object {
+    private const val PREVIEW_KEY = "preview_version_hermes_releases"
     val COMPACT = DpSize(180.dp, 56.dp)
     val MEDIUM = DpSize(250.dp, 150.dp)
 
@@ -93,11 +94,13 @@ class HermesWidget : GlanceAppWidget() {
     suspend fun offerPreview(context: Context) {
       val prefs = context.getSharedPreferences("widget", Context.MODE_PRIVATE)
       val version = context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
-      if (prefs.getLong("preview_version", -1) == version) return
-      val ok = runCatching {
-        androidx.glance.appwidget.GlanceAppWidgetManager(context).setWidgetPreviews(HermesWidgetReceiver::class)
-      }.getOrNull() == androidx.glance.appwidget.GlanceAppWidgetManager.SET_WIDGET_PREVIEWS_RESULT_SUCCESS
-      if (ok) prefs.edit().putLong("preview_version", version).apply()
+      // Keyed by the widgets offered too, so a new widget gets its preview without a version bump.
+      if (prefs.getLong(PREVIEW_KEY, -1) == version) return
+      val manager = androidx.glance.appwidget.GlanceAppWidgetManager(context)
+      val ok = listOf(HermesWidgetReceiver::class, ReleasesWidgetReceiver::class).all { receiver ->
+        runCatching { manager.setWidgetPreviews(receiver) }.getOrNull() == androidx.glance.appwidget.GlanceAppWidgetManager.SET_WIDGET_PREVIEWS_RESULT_SUCCESS
+      }
+      if (ok) prefs.edit().putLong(PREVIEW_KEY, version).apply()
     }
   }
 }
@@ -117,7 +120,7 @@ class HermesWidgetReceiver : GlanceAppWidgetReceiver() {
 
   override fun onDisabled(context: Context) {
     super.onDisabled(context)
-    WidgetRefresh.stopPeriodic(context)
+    WidgetRefresh.stopUnlessPlaced(context)
   }
 }
 

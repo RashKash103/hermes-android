@@ -59,20 +59,24 @@ class ArtifactImages(private val gateway: Gateway, private val dir: File) {
     return bitmap
   }
 
-  private fun file(url: String) = File(dir, MessageDigest.getInstance("SHA-256").digest(url.toByteArray()).joinToString("") { "%02x".format(it) })
+  private fun file(url: String) = cachedFile(dir, url)
 
   companion object {
     const val METHOD = "plugin.hermes-android.image"
     private const val MEMORY_BYTES = 24 * 1024 * 1024
     private const val MAX_SIDE = 720
 
-    /** Decodes at most [MAX_SIDE] pixels on the long side: a cover is never shown larger. */
-    internal fun decode(bytes: ByteArray): Bitmap? {
+    /** Where a picture fetched from [url] is kept in [dir]; the widget reads it from there. */
+    fun cachedFile(dir: File, url: String) =
+      File(dir, MessageDigest.getInstance("SHA-256").digest(url.toByteArray()).joinToString("") { "%02x".format(it) })
+
+    /** Decodes at most [maxSide] pixels on the long side: a cover is never shown larger. */
+    internal fun decode(bytes: ByteArray, maxSide: Int = MAX_SIDE): Bitmap? {
       val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
       BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
       if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
       var sample = 1
-      while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MAX_SIDE) sample *= 2
+      while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
       return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
     }
   }

@@ -143,6 +143,17 @@ data class ThreadSummary(
   val preview: String? = null,
 )
 
+/** An artifact as the hermes-android plugin keeps it (GET /v1/artifacts/{id}). */
+@Serializable
+data class StoredArtifact(
+  val id: String,
+  val title: String,
+  val kind: String,
+  val content: String,
+  val version: Int = 0,
+  @SerialName("updated_at") val updatedAt: Double? = null,
+)
+
 /** One of the newest threads (GET /v1/sessions/recent), for the home-screen widget. */
 @Serializable
 data class RecentThread(
@@ -269,6 +280,13 @@ class BridgeApi(
   /** A thread's title and the start of its last reply, for a notification. Null if it's gone. */
   suspend fun summary(creds: BridgeCredentials, sessionId: String): ThreadSummary? = try {
     GatewayJson.decodeFromString<ThreadSummary>(signed(creds, "GET", "/v1/sessions/${enc(sessionId)}/summary", null))
+  } catch (e: BridgeException) {
+    if (e.status == 404) null else throw e
+  }
+
+  /** The plugin's newest copy of an artifact (GET /v1/artifacts/{id}), for the widget. Null if none. */
+  suspend fun artifact(creds: BridgeCredentials, id: String): StoredArtifact? = try {
+    GatewayJson.decodeFromString<StoredArtifact>(signed(creds, "GET", "/v1/artifacts/${enc(id)}", null))
   } catch (e: BridgeException) {
     if (e.status == 404) null else throw e
   }

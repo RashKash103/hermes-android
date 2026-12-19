@@ -410,6 +410,35 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
+  /v1/artifacts/{id}:
+    get:
+      summary: The newest version the hermes-android plugin keeps of an artifact
+      description: >-
+        Read-only, from the plugin's file under HERMES_HOME, for the home-screen widget, which can't
+        hold the socket open (the app itself uses plugin.hermes-android.artifact). The bridge never
+        asks the gateway or fetches anything for it.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z0-9_-]{1,64}$" } }
+      responses:
+        "200":
+          description: The artifact
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, title, kind, content, version]
+                properties:
+                  id: { type: string }
+                  title: { type: string }
+                  kind: { type: string, description: "show_artifact's kinds: dashboard, markdown, html, mermaid, vega-lite, svg, csv" }
+                  content: { type: string }
+                  version: { type: integer }
+                  updated_at: { type: number, description: Unix seconds }
+        "400": { $ref: "#/components/responses/Error" }
+        "404":
+          description: The plugin keeps no artifact by that id (error `not_found`)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "503": { $ref: "#/components/responses/Error" }
   /v1/main:
     get:
       summary: Current session ID behind the Matrix DM

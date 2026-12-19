@@ -130,7 +130,10 @@ The plugin's `releases` tool is a release tracker built from these: the agent ad
 follows (looking up the date and cover art with its own web tools), changes and removes it, and the
 plugin keeps the list in `$HERMES_HOME/hermes-android/releases.json` and draws the "Releases"
 dashboard from it (covers counting down, what's just out, a calendar, and a "Track a release" form).
-The agent never writes that dashboard itself; `show_artifact` refuses its id. Ask Hermes to "track
+The agent never writes that dashboard itself; `show_artifact` refuses its id. The app's Releases
+home-screen widget reads it through the bridge (`GET /v1/artifacts/releases`, which reads the
+plugin's file under the shared HERMES_HOME and asks Hermes for nothing), with covers from the
+phone's own picture cache. Ask Hermes to "track
 the release of …" once, pin the card, and a scheduled job ("each Monday, check the dates of my
 tracked releases") keeps it current. The tool checks the input, names the artifact and keeps its newest
 version in `$HERMES_HOME/hermes-android/artifacts` (at most 200, oldest dropped first); it sends
