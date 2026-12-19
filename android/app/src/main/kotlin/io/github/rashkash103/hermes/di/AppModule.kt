@@ -11,12 +11,16 @@ import io.github.rashkash103.hermes.core.auth.KeystoreSecretBox
 import io.github.rashkash103.hermes.core.auth.OidcClient
 import io.github.rashkash103.hermes.core.auth.SignInManager
 import io.github.rashkash103.hermes.core.bridge.BridgeApi
+import io.github.rashkash103.hermes.core.bridge.BridgeCredentials
 import io.github.rashkash103.hermes.core.rpc.GatewayConnection
 import io.github.rashkash103.hermes.core.signing.BiometricGate
 import io.github.rashkash103.hermes.core.signing.KeystoreSigner
 import io.github.rashkash103.hermes.core.signing.RequestAuthenticator
 import io.github.rashkash103.hermes.core.signing.RequestSigner
 import io.github.rashkash103.hermes.data.Approvals
+import io.github.rashkash103.hermes.data.ForegroundReporter
+import io.github.rashkash103.hermes.data.Inbox
+import io.github.rashkash103.hermes.data.InboxRemote
 import io.github.rashkash103.hermes.data.ConnectionGateway
 import io.github.rashkash103.hermes.data.FolderRepository
 import io.github.rashkash103.hermes.data.Gateway
@@ -108,6 +112,23 @@ object AppModule {
   @Provides
   @Singleton
   fun globalEvents(gateway: Gateway, @AppScope scope: CoroutineScope, settings: SettingsStore) = GlobalEvents(gateway, scope, settings)
+
+  @Provides
+  @Singleton
+  fun inbox(bridge: BridgeApi, settings: SettingsStore, gateway: Gateway, @AppScope scope: CoroutineScope) = Inbox(
+    remote = object : InboxRemote {
+      override suspend fun inbox(creds: BridgeCredentials) = bridge.inbox(creds)
+      override suspend fun request(creds: BridgeCredentials, id: String) = bridge.request(creds, id)
+    },
+    credentials = { settings.currentCredentials() },
+    gateway = gateway,
+    scope = scope,
+  )
+
+  @Provides
+  @Singleton
+  fun foregroundReporter(bridge: BridgeApi, settings: SettingsStore, @AppScope scope: CoroutineScope) =
+    ForegroundReporter(send = { id -> settings.currentCredentials()?.let { bridge.setForeground(it, id) } }, scope = scope)
 
   @Provides
   @Singleton

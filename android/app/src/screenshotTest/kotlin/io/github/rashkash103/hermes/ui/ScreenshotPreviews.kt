@@ -19,6 +19,8 @@ import io.github.rashkash103.hermes.core.bridge.DeviceInvite
 import io.github.rashkash103.hermes.core.bridge.PairedDevice
 import io.github.rashkash103.hermes.ui.settings.DevicesActions
 import io.github.rashkash103.hermes.ui.thread.ApprovalAnswer
+import io.github.rashkash103.hermes.data.InboxItem
+import io.github.rashkash103.hermes.data.InboxState
 import io.github.rashkash103.hermes.data.TranscriptItem
 import io.github.rashkash103.hermes.ui.settings.DevicesScreen
 import io.github.rashkash103.hermes.ui.settings.DevicesUiState
@@ -194,6 +196,22 @@ private fun Threads(state: ThreadListUiState) = HermesTheme(dynamicColor = false
     onDismissError = {}, onUnpair = {},
   )
 }
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ThreadListInbox() = Threads(
+  ThreadListUiState(
+    sampleMain, sampleThreads, loading = false, connection = ConnectionState.Connected,
+    inbox = InboxState(
+      listOf(
+        InboxItem("p1", "s2", "approval", null, "Clean up the build cache", "rm -rf /var/cache/build/*"),
+        InboxItem("p2", "s3", "clarify", null, "Release notes", "Which branch should I tag?"),
+        InboxItem("srq-1", "s4", "sudo", null, "Upgrade packages"),
+      ),
+    ),
+  ),
+)
 
 @PreviewTest
 @PhonePreviews

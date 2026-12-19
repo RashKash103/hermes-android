@@ -49,6 +49,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -87,6 +88,10 @@ fun ThreadRoute(
   viewModel: ThreadViewModel = hiltViewModel(),
 ) {
   LaunchedEffect(Unit) { viewModel.start(sessionId, isMain, folderId) }
+  LifecycleResumeEffect(Unit) {
+    viewModel.setOnScreen(true)
+    onPauseOrDispose { viewModel.setOnScreen(false) }
+  }
   val state by viewModel.state.collectAsStateWithLifecycle()
   ThreadScreen(
     state = state,

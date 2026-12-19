@@ -8,6 +8,7 @@ import io.github.rashkash103.hermes.data.ApprovalOutcome
 import io.github.rashkash103.hermes.data.Approvals
 import io.github.rashkash103.hermes.data.TranscriptItem
 import io.github.rashkash103.hermes.data.Folder
+import io.github.rashkash103.hermes.data.ForegroundReporter
 import io.github.rashkash103.hermes.data.FolderRepository
 import io.github.rashkash103.hermes.data.ModelChoice
 import io.github.rashkash103.hermes.data.ModelOptions
@@ -68,7 +69,10 @@ class ThreadViewModel @Inject constructor(
   private val folderRepository: FolderRepository? = null,
   private val settings: SettingsStore? = null,
   private val approvalSender: Approvals? = null,
+  private val foreground: ForegroundReporter? = null,
 ) : ViewModel() {
+  private val onScreen = MutableStateFlow(false)
+  private var reported: String? = null
   private val approvals = MutableStateFlow<Map<String, ApprovalAnswer>>(emptyMap())
   private val filed = MutableStateFlow<Folder?>(null)
 
@@ -102,6 +106,25 @@ class ThreadViewModel @Inject constructor(
     viewModelScope.launch {
       merge(opened.map { }, repository.modelCatalogChanged).collect { loadModels() }
     }
+    // While the thread is on screen, the bridge sends this phone no push for it.
+    viewModelScope.launch {
+      combine(onScreen, repository.transcript.map { it?.sessionId }) { on, id -> id.takeIf { on } }
+        .distinctUntilChanged()
+        .collect { id ->
+          if (id != null) foreground?.show(id) else foreground?.hide(reported)
+          reported = id
+        }
+    }
+  }
+
+  /** The screen is resumed ([on]) or paused, the app going to the background included. */
+  fun setOnScreen(on: Boolean) {
+    onScreen.value = on
+  }
+
+  override fun onCleared() {
+    foreground?.hide(reported)
+    super.onCleared()
   }
 
   private suspend fun loadModels() {

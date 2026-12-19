@@ -7,6 +7,8 @@ import io.github.rashkash103.hermes.core.rpc.ConnectionState
 import io.github.rashkash103.hermes.core.rpc.RpcException
 import io.github.rashkash103.hermes.data.Folder
 import io.github.rashkash103.hermes.data.FolderRepository
+import io.github.rashkash103.hermes.data.Inbox
+import io.github.rashkash103.hermes.data.InboxState
 import io.github.rashkash103.hermes.data.Gateway
 import io.github.rashkash103.hermes.data.GlobalEvents
 import io.github.rashkash103.hermes.data.GlobalState
@@ -44,6 +46,8 @@ data class ThreadListUiState(
   val folderLoading: Boolean = false,
   /** A short note after a folder action, e.g. "Moved to Work". */
   val notice: String? = null,
+  /** Prompts waiting for the user in any thread. */
+  val inbox: InboxState = InboxState(),
 ) {
   val searching: Boolean get() = query.isNotBlank()
   val folder: Folder? get() = folders.firstOrNull { it.id == folderId }
@@ -65,6 +69,7 @@ class ThreadListViewModel @Inject constructor(
   private val gateway: Gateway,
   private val global: GlobalEvents? = null,
   private val folders: FolderRepository? = null,
+  private val inbox: Inbox? = null,
 ) : ViewModel() {
   private val _state = MutableStateFlow(ThreadListUiState())
   val state: StateFlow<ThreadListUiState> = _state.asStateFlow()
@@ -74,6 +79,7 @@ class ThreadListViewModel @Inject constructor(
   init {
     viewModelScope.launch { gateway.state.collect { c -> _state.update { it.copy(connection = c) } } }
     global?.let { g -> viewModelScope.launch { g.state.collect { s -> _state.update { it.copy(global = s) } } } }
+    inbox?.let { i -> viewModelScope.launch { i.state.collect { s -> _state.update { it.copy(inbox = s) } } } }
     // Each new socket: the list may have changed while the app was away.
     viewModelScope.launch { gateway.connectedCount.collect { if (it > 0) load(showRefresh = false) } }
     // Hermes broadcasts sessions.changed and projects.changed when state.db or projects.db moves,
@@ -87,7 +93,10 @@ class ThreadListViewModel @Inject constructor(
   }
 
   /** Reloads the first page; [showRefresh] shows the pull-to-refresh indicator. */
-  fun refresh() = load(showRefresh = true)
+  fun refresh() {
+    load(showRefresh = true)
+    inbox?.let { viewModelScope.launch { it.refresh() } }
+  }
 
   fun setQuery(query: String) {
     _state.update { it.copy(query = query) }

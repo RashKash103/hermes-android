@@ -80,6 +80,30 @@ data class PairedDevice(
   @SerialName("this_device") val thisDevice: Boolean = false,
 )
 
+/** A prompt open in some thread (GET /v1/inbox). */
+@Serializable
+data class PendingRequest(
+  val id: String,
+  val kind: String,
+  @SerialName("session_id") val sessionId: String,
+  @SerialName("execution_generation") val generation: Long = 0,
+  @SerialName("opened_at") val openedAt: String,
+)
+
+/** GET /v1/inbox. [state] is "watching" unless the list may be incomplete. */
+@Serializable
+data class InboxList(val requests: List<PendingRequest> = emptyList(), val state: String = "watching")
+
+/** One open prompt with Hermes' own payload for it (GET /v1/requests/{id}). */
+@Serializable
+data class RequestDetail(
+  val id: String,
+  val kind: String,
+  @SerialName("session_id") val sessionId: String,
+  val title: String? = null,
+  val payload: JsonObject = JsonObject(emptyMap()),
+)
+
 /** A pairing code one phone made for the next (POST /v1/pairing-codes). */
 @Serializable
 data class DeviceInvite(val code: String, val invite: String, @SerialName("expires_at") val expiresAt: String)
@@ -161,6 +185,17 @@ class BridgeApi(
   /** The Main thread, or null when the bridge has none (no Matrix DM yet, or not configured). */
   suspend fun main(creds: BridgeCredentials): MainThread? = try {
     GatewayJson.decodeFromString<MainThread>(signed(creds, "GET", "/v1/main", null))
+  } catch (e: BridgeException) {
+    if (e.status == 404) null else throw e
+  }
+
+  /** The prompts open across every thread, oldest first. */
+  suspend fun inbox(creds: BridgeCredentials): InboxList =
+    GatewayJson.decodeFromString(signed(creds, "GET", "/v1/inbox", null))
+
+  /** One open prompt's payload, or null once it is no longer open. */
+  suspend fun request(creds: BridgeCredentials, id: String): RequestDetail? = try {
+    GatewayJson.decodeFromString<RequestDetail>(signed(creds, "GET", "/v1/requests/${java.net.URLEncoder.encode(id, "UTF-8")}", null))
   } catch (e: BridgeException) {
     if (e.status == 404) null else throw e
   }

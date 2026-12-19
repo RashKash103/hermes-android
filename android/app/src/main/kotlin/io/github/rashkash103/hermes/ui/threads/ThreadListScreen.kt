@@ -225,6 +225,12 @@ fun ThreadListScreen(
             }
           }
           val threads = state.visibleThreads
+          val waiting = state.inbox.items
+          if (waiting.isNotEmpty() && folder == null && !state.searching) {
+            item(key = "inbox") {
+              InboxSection(waiting, onOpen = { onOpen(it.asThread(), it.sessionId == main?.id) }, Modifier.padding(bottom = 16.dp).animateItem())
+            }
+          }
           if (main != null && !state.searching) {
             item(key = "main") {
               MainCard(main, now, state.global.thinking[main.id], onClick = { onOpen(main, true) }, modifier = Modifier.padding(bottom = 16.dp).animateItem())
@@ -479,7 +485,7 @@ private fun EmptyNote(text: String) {
 }
 
 /** Expressive segmented list: the group is rounded at its ends, the rows between only slightly. */
-private fun segmentShape(index: Int, count: Int): Shape {
+internal fun segmentShape(index: Int, count: Int): Shape {
   val big = 20.dp
   val small = 4.dp
   return RoundedCornerShape(
@@ -503,3 +509,7 @@ internal fun relativeTime(seconds: Double, now: Instant, zone: ZoneId = ZoneId.s
       .replace(Regex(""",?\s*\d{4}$"""), "")
   }
 }
+
+/** Enough of a thread to open it from its inbox row. */
+private fun io.github.rashkash103.hermes.data.InboxItem.asThread() =
+  ThreadSummary(id = sessionId, title = threadTitle, preview = "", lastReply = "", lastActive = null, running = true, source = null)
