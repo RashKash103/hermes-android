@@ -2,6 +2,8 @@ package io.github.rashkash103.hermes.ui.thread
 
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.onClick
@@ -94,6 +96,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.rashkash103.hermes.R
 import io.github.rashkash103.hermes.core.rpc.ConnectionState
 import io.github.rashkash103.hermes.data.ModelChoice
+import io.github.rashkash103.hermes.data.ThreadFind
 import io.github.rashkash103.hermes.data.Transcript
 import io.github.rashkash103.hermes.data.TranscriptItem
 import io.github.rashkash103.hermes.data.SlashCommand
@@ -270,6 +273,8 @@ fun ThreadScreen(
   initialProcessesOpen: Boolean = false,
   initialText: String = "",
   dictate: Boolean = false,
+  /** Opens with find showing these words (previews). */
+  initialFind: String? = null,
 ) {
   var sheetOpen by rememberSaveable { mutableStateOf(initialSheetOpen) }
   var processesOpen by rememberSaveable { mutableStateOf(initialProcessesOpen) }
@@ -323,6 +328,26 @@ fun ThreadScreen(
     LaunchedEffect(Unit) { events.onRefreshProcesses() }
     ProcessesSheet(transcript.processes.values, onDismiss = { processesOpen = false }, onStop = events.onKillProcess)
   }
+  // Find in thread: the matching rows, the one shown, and scrolling to it.
+  var finding by rememberSaveable { mutableStateOf(initialFind != null) }
+  var findQuery by rememberSaveable { mutableStateOf(initialFind.orEmpty()) }
+  var findAt by rememberSaveable { mutableStateOf(-1) }
+  val found = remember(transcript?.items, findQuery, finding) {
+    if (finding && transcript != null) ThreadFind.matches(transcript.items, findQuery) else emptyList()
+  }
+  // A new search starts at the newest match, as a chat is read from the bottom.
+  LaunchedEffect(findQuery) { findAt = found.lastIndex }
+  val foundKey = found.getOrNull(findAt.coerceAtMost(found.lastIndex))
+  LaunchedEffect(foundKey) {
+    val key = foundKey ?: return@LaunchedEffect
+    val index = transcript?.items?.indexOfFirst { it.key == key } ?: -1
+    if (index >= 0) listState.animateScrollToItem(index)
+  }
+  fun closeFind() {
+    finding = false
+    findQuery = ""
+  }
+  androidx.activity.compose.BackHandler(enabled = finding) { closeFind() }
   val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
   val snackbar = remember { SnackbarHostState() }
   LaunchedEffect(state.error) {
@@ -360,7 +385,18 @@ fun ThreadScreen(
   Scaffold(
     modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
     topBar = {
-      ThreadTopBar(
+      if (finding) {
+        FindBar(
+          query = findQuery,
+          onQuery = { findQuery = it },
+          at = if (found.isEmpty()) -1 else findAt.coerceIn(0, found.lastIndex),
+          count = found.size,
+          onOlder = { if (findAt > 0) findAt-- },
+          onNewer = { if (findAt < found.lastIndex) findAt++ },
+          onClose = ::closeFind,
+        )
+      } else {
+        ThreadTopBar(
         state,
         scrollBehavior,
         onNewThread,
@@ -371,11 +407,14 @@ fun ThreadScreen(
           moving = true
         },
         onCheckpoints = events.onOpenCheckpoints,
-      )
+          onFind = { finding = true },
+        )
+      }
     },
     snackbarHost = { SnackbarHost(snackbar) },
     bottomBar = {
-      Composer(
+      // Finding has its own field: the keyboard is for it, not for the composer.
+      if (!finding) Composer(
         enabled = state.canSend || state.canQueue,
         running = state.transcript?.running == true,
         hint = if (state.isMain) "Hermes' reply also goes to your Matrix chat. Your message stays here." else null,
@@ -451,7 +490,7 @@ fun ThreadScreen(
           )
         }
         Box(Modifier.fillMaxSize()) {
-          TranscriptList(shown, actions, listState)
+          TranscriptList(shown, actions, listState, found = foundKey)
           FloatingHearts(transcript.vibes)
         }
       }
@@ -468,6 +507,7 @@ private fun ThreadTopBar(
   onBack: (() -> Unit)?,
   onMove: () -> Unit,
   onCheckpoints: () -> Unit = {},
+  onFind: () -> Unit = {},
 ) {
   var menu by remember { mutableStateOf(false) }
   TopAppBar(
@@ -513,6 +553,15 @@ private fun ThreadTopBar(
             )
           }
           if (state.transcript != null) {
+            DropdownMenuItem(
+              text = { Text("Find in thread") },
+              leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
+              onClick = {
+                menu = false
+                onFind()
+              },
+              modifier = Modifier.testTag("thread-find"),
+            )
             DropdownMenuItem(
               text = { Text("Checkpoints") },
               leadingIcon = { Icon(painterResource(R.drawable.ic_history), contentDescription = null) },
@@ -586,7 +635,7 @@ private fun EmptyThread() {
 }
 
 @Composable
-internal fun TranscriptList(transcript: Transcript, actions: TranscriptActions, listState: LazyListState) {
+internal fun TranscriptList(transcript: Transcript, actions: TranscriptActions, listState: LazyListState, found: String? = null) {
   // Stuck to the newest message until the reader scrolls away; scrolling back to the end sticks
   // again. Only the reader's own scrolling changes it: a tall new item or the keyboard opening
   // must not count as "scrolled away".
@@ -612,7 +661,7 @@ internal fun TranscriptList(transcript: Transcript, actions: TranscriptActions, 
     modifier = Modifier.fillMaxSize().testTag("transcript"),
   ) {
     items(transcript.items, key = { it.key }, contentType = { it::class }) { item ->
-      TranscriptRow(item, actions, Modifier.animateItem())
+      TranscriptRow(item, actions, Modifier.animateItem().foundHighlight(item.key == found))
     }
     if (transcript.running) {
       item(key = "working") {
@@ -1064,3 +1113,79 @@ private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.awa
   }
 }
 
+
+/** The row find is showing: a tonal wash behind it, a little wider than the row, fading in and out. */
+@Composable
+private fun Modifier.foundHighlight(on: Boolean): Modifier {
+  val color by androidx.compose.animation.animateColorAsState(
+    if (on) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0f),
+    MaterialTheme.motionScheme.defaultEffectsSpec(),
+    label = "found",
+  )
+  return this.drawBehind {
+    if (color.alpha == 0f) return@drawBehind
+    val dx = 8.dp.toPx()
+    val dy = 6.dp.toPx()
+    drawRoundRect(
+      color,
+      topLeft = androidx.compose.ui.geometry.Offset(-dx, -dy),
+      size = androidx.compose.ui.geometry.Size(size.width + 2 * dx, size.height + 2 * dy),
+      cornerRadius = androidx.compose.ui.geometry.CornerRadius(16.dp.toPx()),
+    )
+  }
+}
+
+/** The top bar while finding: the words, which match of how many, and older and newer. */
+@Composable
+internal fun FindBar(
+  query: String,
+  onQuery: (String) -> Unit,
+  at: Int,
+  count: Int,
+  onOlder: () -> Unit,
+  onNewer: () -> Unit,
+  onClose: () -> Unit,
+) {
+  val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+  LaunchedEffect(Unit) { focus.requestFocus() }
+  TopAppBar(
+    navigationIcon = {
+      IconButton(onClick = onClose, modifier = Modifier.testTag("find-close")) {
+        Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Close find")
+      }
+    },
+    title = {
+      TextField(
+        value = query,
+        onValueChange = onQuery,
+        placeholder = { Text("Find in thread") },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { onOlder() }),
+        colors = TextFieldDefaults.colors(
+          focusedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+          unfocusedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+          focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+          unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+        ),
+        modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("find-field"),
+      )
+    },
+    actions = {
+      if (query.isNotBlank()) {
+        Text(
+          if (count == 0) "None" else "${at + 1} of $count",
+          style = MaterialTheme.typography.labelLarge,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.padding(horizontal = 4.dp).testTag("find-count"),
+        )
+      }
+      IconButton(onClick = onOlder, enabled = at > 0, modifier = Modifier.testTag("find-older")) {
+        Icon(painterResource(R.drawable.ic_expand_less), contentDescription = "Earlier match")
+      }
+      IconButton(onClick = onNewer, enabled = at in 0 until count - 1, modifier = Modifier.testTag("find-newer")) {
+        Icon(painterResource(R.drawable.ic_expand_more), contentDescription = "Later match")
+      }
+    },
+  )
+}

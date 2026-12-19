@@ -8,6 +8,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
@@ -69,6 +71,26 @@ class ThreadScreenTest {
     compose.onNodeWithTag("composer-input").performTextInput("Try again with sudo")
     compose.onNodeWithTag("composer-send").assertIsEnabled().performClick()
     assertEquals(listOf("Try again with sudo"), sent)
+  }
+
+  @Test
+  fun findsInTheThreadFromTheNewestMatch() {
+    show(ThreadUiState(SampleThreads.finished, ConnectionState.Connected))
+    compose.onNodeWithContentDescription("More options").performClick()
+    compose.onNodeWithTag("thread-find").performClick()
+    // The keyboard is find's: no composer while finding.
+    compose.onNodeWithTag("composer-input").assertDoesNotExist()
+    compose.onNodeWithTag("find-field").performTextInput("CACHE")
+    compose.onNodeWithTag("find-count").assertTextEquals("2 of 2")
+    compose.onNodeWithTag("find-newer").assertIsNotEnabled()
+    compose.onNodeWithTag("find-older").performClick()
+    compose.onNodeWithTag("find-count").assertTextEquals("1 of 2")
+    compose.onNodeWithTag("find-older").assertIsNotEnabled()
+    compose.onNodeWithTag("find-field").performTextClearance()
+    compose.onNodeWithTag("find-field").performTextInput("nothing like this")
+    compose.onNodeWithTag("find-count").assertTextEquals("None")
+    compose.onNodeWithTag("find-close").performClick()
+    compose.onNodeWithTag("composer-input").assertIsDisplayed()
   }
 
   @Test

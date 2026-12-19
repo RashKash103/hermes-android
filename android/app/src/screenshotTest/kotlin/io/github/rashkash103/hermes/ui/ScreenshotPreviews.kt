@@ -68,10 +68,11 @@ annotation class PhonePreviews
 annotation class UnfoldedPreviews
 
 @Composable
-private fun Thread(state: ThreadUiState, text: String = "", attach: Boolean = false) = HermesTheme(dynamicColor = false) {
+private fun Thread(state: ThreadUiState, text: String = "", attach: Boolean = false, find: String? = null) = HermesTheme(dynamicColor = false) {
   ThreadScreen(
     state, onSend = {}, onStop = {}, onAnswer = { _, _, _ -> }, onNewThread = {}, onDismissError = {}, onUnpair = {}, onBack = {},
     initialText = text,
+    initialFind = find,
     events = if (attach) io.github.rashkash103.hermes.ui.thread.ThreadEventActions(onAttach = {}) else io.github.rashkash103.hermes.ui.thread.ThreadEventActions(),
   )
 }
@@ -90,6 +91,12 @@ fun ThreadRunning() = Thread(ThreadUiState(SampleThreads.running, ConnectionStat
 @PhonePreviews
 @Composable
 fun ThreadFinished() = Thread(ThreadUiState(SampleThreads.finished, ConnectionState.Connected))
+
+/** Find in thread, on the newest of two matches. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ThreadFind() = Thread(ThreadUiState(SampleThreads.finished, ConnectionState.Connected), find = "cache")
 
 @PreviewTest
 @PhonePreviews
