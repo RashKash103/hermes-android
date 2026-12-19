@@ -157,7 +157,13 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	}
 	var up *push.UnifiedPush
 	if cfg.UnifiedPushEnabled() {
-		up = &push.UnifiedPush{AllowedHosts: cfg.UnifiedPushAllowList()}
+		up = &push.UnifiedPush{AllowedHosts: cfg.UnifiedPushAllowList(), AllowHTTP: cfg.UnifiedPushHTTP}
+		if up.AllowedHosts == nil {
+			log.Warn("UNIFIEDPUSH_ALLOWED_HOSTS is *: a paired phone can make the bridge POST to any host, internal ones included; list your distributor's host instead")
+		}
+		if up.AllowHTTP {
+			log.Warn("UNIFIEDPUSH_ALLOW_HTTP=1: pushes may go over plain http; for local testing only")
+		}
 		senders["unifiedpush"] = up
 	}
 	fcmEnabled := senders["fcm"] != nil

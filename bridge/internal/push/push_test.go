@@ -132,7 +132,7 @@ func TestUnifiedPushSend(t *testing.T) {
 		w.WriteHeader(http.StatusCreated)
 	}))
 	defer srv.Close()
-	up := &UnifiedPush{}
+	up := &UnifiedPush{AllowHTTP: true}
 	ctx := context.Background()
 
 	if err := up.Send(ctx, srv.URL+"/upABC", Payload{V: 1, Kind: KindApproval, ID: "a", RequestID: "r"}); err != nil {
@@ -158,13 +158,32 @@ func TestUnifiedPushEndpointAllowList(t *testing.T) {
 	if err := up.CheckEndpoint("https://ntfy.home.example/upX?up=1"); err != nil {
 		t.Fatal(err)
 	}
-	for _, bad := range []string{"https://169.254.169.254/latest", "file:///etc/passwd", "not a url", "/relative"} {
+	for _, bad := range []string{"https://169.254.169.254/latest", "file:///etc/passwd", "not a url", "/relative", "http://ntfy.home.example/upX"} {
 		if err := up.CheckEndpoint(bad); err == nil {
 			t.Errorf("accepted %q", bad)
 		}
 	}
 	if err := up.Send(context.Background(), "https://evil.example/x", Payload{V: 1, Kind: KindDone, ID: "d", SessionID: "s"}); err == nil {
 		t.Fatal("sent to a host outside the allow list")
+	}
+}
+
+// An allowed host can't bounce the POST elsewhere (security audit, finding 9).
+func TestUnifiedPushFollowsNoRedirect(t *testing.T) {
+	inner := false
+	target := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { inner = true }))
+	defer target.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL, http.StatusTemporaryRedirect)
+	}))
+	defer srv.Close()
+	up := &UnifiedPush{AllowHTTP: true}
+	err := up.Send(context.Background(), srv.URL+"/up", Payload{V: 1, Kind: KindDone, ID: "d", SessionID: "s"})
+	if inner {
+		t.Fatal("followed the redirect")
+	}
+	if err == nil {
+		t.Fatal("a redirect counted as delivered")
 	}
 }
 

@@ -41,7 +41,7 @@ Add a container next to `hermes` in the Deployment (pin the image by digest):
     # - name: FCM_SERVICE_ACCOUNT_FILE
     #   value: /secrets/fcm/service-account.json
     # - name: UNIFIEDPUSH_ALLOWED_HOSTS
-    #   value: ntfy.example.com
+    #   value: ntfy.example.com   # your distributor's host; https only. "*" (any host) is for development
   securityContext:
     allowPrivilegeEscalation: false
     readOnlyRootFilesystem: true

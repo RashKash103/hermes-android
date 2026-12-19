@@ -140,7 +140,7 @@ func TestUnifiedPushSendsEncrypted(t *testing.T) {
 	}))
 	defer srv.Close()
 	host, _ := url.Parse(srv.URL)
-	up := &push.UnifiedPush{AllowedHosts: []string{host.Hostname()}}
+	up := &push.UnifiedPush{AllowedHosts: []string{host.Hostname()}, AllowHTTP: true}
 	target := push.UnifiedPushTarget{Endpoint: srv.URL + "/up", WebPushKeys: keysFor(t, ua, auth)}.Encode()
 	p := push.Payload{V: 1, Kind: push.KindApproval, ID: "prompt:p1", RequestID: "p1", SessionID: "s1"}
 	if err := up.Send(context.Background(), target, p); err != nil {

@@ -21,6 +21,15 @@ type UnifiedPush struct {
 	// AllowedHosts, if non-empty, restricts endpoints to these hosts so a
 	// device cannot make the bridge POST to arbitrary internal URLs.
 	AllowedHosts []string
+	// AllowHTTP accepts plain http endpoints, for a local test distributor. Off, only https.
+	AllowHTTP bool
+}
+
+// noRedirects is the UnifiedPush client: an allowed host can't bounce the bridge's POST to
+// another address.
+var noRedirects = &http.Client{
+	Timeout:       15 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
 // CheckEndpoint validates an endpoint before it is stored.
@@ -29,8 +38,8 @@ func (u *UnifiedPush) CheckEndpoint(endpoint string) error {
 	if err != nil || parsed.Host == "" {
 		return fmt.Errorf("endpoint is not an absolute URL")
 	}
-	if parsed.Scheme != "https" && parsed.Scheme != "http" {
-		return fmt.Errorf("endpoint must be http or https")
+	if parsed.Scheme != "https" && (parsed.Scheme != "http" || !u.AllowHTTP) {
+		return fmt.Errorf("endpoint must be https")
 	}
 	if len(u.AllowedHosts) == 0 {
 		return nil
@@ -81,7 +90,11 @@ func (u *UnifiedPush) Send(ctx context.Context, target string, p Payload) error 
 	} else {
 		req.Header.Set("Urgency", "normal")
 	}
-	resp, err := client(u.Client).Do(req)
+	c := u.Client
+	if c == nil {
+		c = noRedirects
+	}
+	resp, err := c.Do(req)
 	if err != nil {
 		return fmt.Errorf("unifiedpush: %w", err)
 	}

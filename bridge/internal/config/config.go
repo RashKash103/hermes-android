@@ -33,8 +33,12 @@ type Config struct {
 	// FCMServiceAccountFile enables FCM. FCM_SERVICE_ACCOUNT_FILE.
 	FCMServiceAccountFile string
 	// UnifiedPushHosts enables UnifiedPush and restricts endpoints to these hosts.
-	// UNIFIEDPUSH_ALLOWED_HOSTS, comma separated. "*" allows any host.
+	// UNIFIEDPUSH_ALLOWED_HOSTS, comma separated. "*" allows any host, cluster-internal ones
+	// included: only for development.
 	UnifiedPushHosts []string
+	// UnifiedPushHTTP accepts plain http endpoints, for a local test distributor.
+	// UNIFIEDPUSH_ALLOW_HTTP=1; off by default, so only https.
+	UnifiedPushHTTP bool
 	// LogFormat is "json" or "text". HERMES_BRIDGE_LOG_FORMAT, default json.
 	LogFormat string
 	// Auth is the sign-in the app must present besides its device signature: none, oidc, token
@@ -87,6 +91,7 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 		return nil, fmt.Errorf("HERMES_BRIDGE_PAIRING_TTL must be a duration up to 1h")
 	}
 	c.PairingTTL = ttl
+	c.UnifiedPushHTTP = get("UNIFIEDPUSH_ALLOW_HTTP", "") == "1"
 	for h := range strings.SplitSeq(get("UNIFIEDPUSH_ALLOWED_HOSTS", ""), ",") {
 		if h = strings.TrimSpace(h); h != "" {
 			c.UnifiedPushHosts = append(c.UnifiedPushHosts, h)
