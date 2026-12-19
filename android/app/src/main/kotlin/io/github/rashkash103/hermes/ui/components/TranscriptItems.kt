@@ -103,6 +103,7 @@ fun TranscriptRow(
     is TranscriptItem.Tool -> ToolCard(item, modifier)
     is TranscriptItem.Question -> QuestionCard(item, actions.onAnswer, modifier)
     is TranscriptItem.Approval -> ApprovalCard(item, actions.approvals[item.promptId], { actions.onApprove(item, it) }, modifier)
+    is TranscriptItem.CommandResult -> CommandResultCard(item, modifier)
     is TranscriptItem.ValueRequest -> ValueRequestCard(item, actions.approvals[item.requestId], { actions.onValue(item, it) }, modifier)
     is TranscriptItem.ScheduledDelivery -> DeliveryCard(item, modifier)
     is TranscriptItem.Notice -> NoticeRow(item, modifier)
@@ -692,6 +693,30 @@ fun ValueRequestCard(
           }
           Text("You'll confirm with your biometrics. It goes to Hermes through your bridge, which doesn't keep it.", style = MaterialTheme.typography.bodySmall)
         }
+      }
+    }
+  }
+}
+
+/** What a slash command printed: its name, then the text as Hermes wrote it. */
+@Composable
+fun CommandResultCard(item: TranscriptItem.CommandResult, modifier: Modifier = Modifier) {
+  Surface(
+    color = if (item.isError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainer,
+    contentColor = if (item.isError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface,
+    shape = MaterialTheme.shapes.large,
+    modifier = modifier.fillMaxWidth().testTag("command-result"),
+  ) {
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(painterResource(if (item.isError) R.drawable.ic_error else R.drawable.ic_terminal), null, Modifier.size(18.dp))
+        Text(item.command, style = MaterialTheme.typography.labelLarge.merge(CodeStyle), maxLines = 1, overflow = TextOverflow.Ellipsis)
+      }
+      SelectionContainer {
+        Text(
+          item.output.take(MAX_OUTPUT),
+          style = if (item.isError) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall.merge(CodeStyle),
+        )
       }
     }
   }

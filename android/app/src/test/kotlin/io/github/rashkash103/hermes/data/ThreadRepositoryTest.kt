@@ -285,4 +285,89 @@ class ThreadRepositoryTest {
     runCurrent()
     assertEquals("s1", r.transcript.value?.sessionId)
   }
+
+  private fun runningSnapshot() = json(
+    """{"session_id":"s1","messages":[],"running":true,"execution_generation":4,"last_sequence":1,"replay_epoch":"e1"}""",
+  )
+
+  @Test
+  fun steeringAddsToTheRunningTurn() = runTest(UnconfinedTestDispatcher()) {
+    val gw = FakeGateway()
+    gw.handlers["session.resume"] = { runningSnapshot() }
+    gw.handlers["session.steer"] = { json("""{"status":"queued","text":"use tabs","execution_generation":4}""") }
+    val r = repo(gw)
+    r.open("s1")
+    runCurrent()
+    r.steer("use tabs")
+    runCurrent()
+    val (method, params) = gw.calls.last()
+    assertEquals("session.steer", method)
+    assertEquals("use tabs", params.string("text"))
+    assertEquals("4", params["execution_generation"].toString())
+    val row = r.transcript.value!!.items.single() as TranscriptItem.User
+    assertTrue(row.steer)
+    assertFalse(row.pending)
+  }
+
+  @Test
+  fun aSteerNoAgentCouldTakeGoesAsTheNextMessage() = runTest(UnconfinedTestDispatcher()) {
+    val gw = FakeGateway()
+    gw.handlers["session.resume"] = { runningSnapshot() }
+    gw.handlers["session.steer"] = { json("""{"status":"rejected","text":"x","delivered":false}""") }
+    gw.handlers["prompt.submit"] = { json("""{"status":"queued"}""") }
+    val r = repo(gw)
+    r.open("s1")
+    runCurrent()
+    r.steer("use tabs")
+    runCurrent()
+    assertEquals(listOf("session.resume", "session.steer", "prompt.submit"), gw.calls.map { it.first }.filter { it != "config.set" })
+    val row = r.transcript.value!!.items.single() as TranscriptItem.User
+    assertFalse(row.steer)
+    assertEquals("use tabs", row.text)
+
+    // Rejected after delivery: never sent twice, the user is told.
+    gw.handlers["session.steer"] = { json("""{"status":"rejected","text":"x"}""") }
+    r.steer("again")
+    runCurrent()
+    assertEquals("prompt.submit", gw.calls.filter { it.first == "prompt.submit" }.single().first)
+    assertTrue(r.error.value!!.contains("didn't take"))
+  }
+
+  @Test
+  fun commandsPrintOrSendWhatHermesExpands() = runTest(UnconfinedTestDispatcher()) {
+    val gw = FakeGateway()
+    gw.handlers["session.resume"] = { snapshot(0) }
+    gw.handlers["prompt.submit"] = { json("""{"status":"queued"}""") }
+    gw.handlers["slash.exec"] = { p ->
+      when (p.string("command")) {
+        "/status" -> json("""{"type":"exec","output":"Model: fake"}""")
+        "/release-notes 1.4" -> json("""{"type":"skill","name":"release-notes","message":"[IMPORTANT: skill body]","display":"/release-notes 1.4"}""")
+        "/plan x" -> json("""{"type":"send","message":"Plan: x","display":"/plan x","notice":"Planning first"}""")
+        "/draft" -> json("""{"type":"prefill","message":"Dear team,"}""")
+        else -> throw RpcException(4003, "command_not_allowed", json("""{"reason":"command_not_allowed"}""").jsonObject)
+      }
+    }
+    val r = repo(gw)
+    r.open("s1")
+    runCurrent()
+
+    assertEquals(CommandOutcome.Output("Model: fake"), r.runCommand("/status"))
+    assertEquals(TranscriptItem.CommandResult::class, r.transcript.value!!.items.last()::class)
+
+    assertEquals(CommandOutcome.Sent("/release-notes 1.4", null), r.runCommand("/release-notes 1.4"))
+    runCurrent()
+    // The expanded body goes to Hermes; the thread shows what was typed.
+    assertEquals("[IMPORTANT: skill body]", gw.calls.last { it.first == "prompt.submit" }.second.string("text"))
+    assertEquals("/release-notes 1.4", (r.transcript.value!!.items.last() as TranscriptItem.User).text)
+
+    r.runCommand("/plan x")
+    val items = r.transcript.value!!.items
+    assertEquals("Planning first", (items[items.size - 2] as TranscriptItem.Notice).text)
+
+    assertEquals(CommandOutcome.Prefill("Dear team,"), r.runCommand("/draft"))
+    val refused = r.runCommand("/yolo")
+    assertTrue(refused is CommandOutcome.Failed)
+    assertTrue((r.transcript.value!!.items.last() as TranscriptItem.CommandResult).isError)
+  }
 }
+

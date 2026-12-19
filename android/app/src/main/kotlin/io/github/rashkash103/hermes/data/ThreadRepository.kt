@@ -7,6 +7,7 @@ import io.github.rashkash103.hermes.core.rpc.GatewayEvent
 import io.github.rashkash103.hermes.core.rpc.RpcException
 import io.github.rashkash103.hermes.core.rpc.ServerRequest
 import io.github.rashkash103.hermes.core.rpc.bool
+import kotlinx.coroutines.CancellationException
 import io.github.rashkash103.hermes.core.rpc.long
 import io.github.rashkash103.hermes.core.rpc.obj
 import io.github.rashkash103.hermes.core.rpc.objects
@@ -74,6 +75,9 @@ class ThreadRepository(
   val error: StateFlow<String?> = _error.asStateFlow()
 
   val connection: StateFlow<ConnectionState> get() = gateway.state
+
+  /** Fires when Hermes' skills change, so the command palette reloads. */
+  val commandCatalogChanged: Flow<Unit> get() = gateway.events.filter { it.type == "skills.changed" }.map { }
 
   /** Fires when Hermes' model catalog changes, so an open picker reloads. */
   val modelCatalogChanged: Flow<Unit> get() = gateway.events.filter { it.type == "model_catalog.changed" }.map { }
@@ -224,11 +228,14 @@ class ThreadRepository(
     }
   }
 
-  /** Sends a prompt. The message shows immediately and is marked sent when the turn starts. */
-  fun submit(text: String) {
+  /**
+   * Sends a prompt. The message shows immediately (as [display], when a command expanded into
+   * [text]) and is marked sent when the turn starts.
+   */
+  fun submit(text: String, display: String = text) {
     val t = _transcript.value ?: return
     val submissionId = "app-" + UUID.randomUUID()
-    _transcript.value = TranscriptReducer.localSubmit(t, submissionId, text)
+    _transcript.value = TranscriptReducer.localSubmit(t, submissionId, display)
     scope.launch {
       try {
         gateway.call(
@@ -243,6 +250,122 @@ class ThreadRepository(
         _transcript.update { it?.let { cur -> TranscriptReducer.submitFailed(cur, submissionId, (e as? RpcException)?.describe() ?: "offline") } }
       }
     }
+  }
+
+  /**
+   * Adds [text] to the running turn (session.steer). If no agent can take it, Hermes says so with
+   * delivered=false, and it goes as the next message instead; any other refusal is shown.
+   */
+  fun steer(text: String) {
+    val t = _transcript.value ?: return
+    val key = "steer-" + UUID.randomUUID()
+    _transcript.update { it?.copy(items = it.items + TranscriptItem.User(key, text, pending = true, steer = true)) }
+    fun drop() = _transcript.update { cur -> cur?.copy(items = cur.items.filterNot { it.key == key }) }
+    fun sent() = _transcript.update { cur ->
+      cur?.copy(items = cur.items.map { if (it.key == key && it is TranscriptItem.User) it.copy(pending = false) else it })
+    }
+    scope.launch {
+      val result = try {
+        gateway.call(
+          "session.steer",
+          buildJsonObject {
+            put("session_id", t.sessionId)
+            put("execution_generation", t.executionGeneration)
+            put("text", text)
+          },
+        ).jsonObject
+      } catch (e: RpcException) {
+        drop()
+        if (e.reason in RUN_GONE) submit(text) else _error.value = e.describe()
+        return@launch
+      } catch (_: Exception) {
+        drop()
+        _error.value = "Couldn't reach Hermes."
+        return@launch
+      }
+      when {
+        result.string("status") == "queued" || result.string("status") == "redirected" -> sent()
+        result.bool("delivered") == false -> {
+          drop()
+          submit(text)
+        }
+        else -> {
+          drop()
+          _error.value = "Hermes didn't take that in. Send it again when the run ends."
+        }
+      }
+    }
+  }
+
+  /** The palette for this thread: the app's commands, Hermes' allowed ones and its skills. */
+  suspend fun commandCatalog(): List<SlashCommand>? {
+    val t = _transcript.value ?: return null
+    return try {
+      SlashCommands.fromCatalog(gateway.call("commands.catalog", buildJsonObject { put("session_id", t.sessionId) }).jsonObject)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Exception) {
+      null
+    }
+  }
+
+  /**
+   * Runs a Hermes command or skill with slash.exec. Its printed output goes into the thread; a
+   * command Hermes expands into a message (a skill, /plan) is sent with its short form shown.
+   */
+  suspend fun runCommand(text: String, hops: Int = 0): CommandOutcome {
+    val t = _transcript.value ?: return CommandOutcome.Failed("Not connected to Hermes.")
+    val command = text.trim()
+    val outcome = try {
+      val r = gateway.call(
+        "slash.exec",
+        buildJsonObject {
+          put("session_id", t.sessionId)
+          put("command", command)
+        },
+      ).jsonObject
+      val message = r.string("message")
+      when (r.string("type")) {
+        "exec" -> CommandOutcome.Output(r.string("output").orEmpty())
+        "send", "skill" -> if (message.isNullOrBlank()) {
+          CommandOutcome.Failed("Hermes sent nothing to run.")
+        } else {
+          val display = r.string("display")?.takeIf { it.isNotBlank() } ?: command
+          submit(message, display)
+          CommandOutcome.Sent(display, r.string("notice")?.takeIf { it.isNotBlank() })
+        }
+        "prefill" -> CommandOutcome.Prefill(message.orEmpty())
+        "alias" -> {
+          val target = r.string("target")
+          val args = SlashCommands.parse(command)?.second.orEmpty()
+          if (target.isNullOrBlank() || hops >= MAX_ALIAS_HOPS) {
+            CommandOutcome.Failed("That alias goes nowhere.")
+          } else {
+            return runCommand("/" + target.trimStart('/') + if (args.isEmpty()) "" else " $args", hops + 1)
+          }
+        }
+        else -> CommandOutcome.Failed("Hermes answered in a way this app doesn't know yet.")
+      }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: RpcException) {
+      CommandOutcome.Failed(e.describe())
+    } catch (_: Exception) {
+      CommandOutcome.Failed("Couldn't reach Hermes.")
+    }
+    val shown = when (outcome) {
+      is CommandOutcome.Output -> TranscriptItem.CommandResult("cmd-" + UUID.randomUUID(), command, outcome.text.ifBlank { "Done." })
+      is CommandOutcome.Failed -> TranscriptItem.CommandResult("cmd-" + UUID.randomUUID(), command, outcome.message, isError = true)
+      is CommandOutcome.Sent -> outcome.notice?.let { TranscriptItem.Notice("cmd-" + UUID.randomUUID(), it, isError = false) }
+      is CommandOutcome.Prefill -> null
+    }
+    if (shown != null) {
+      _transcript.update { cur ->
+        // A sent command's notice goes above its message, as the desktop prints it.
+        cur?.copy(items = if (outcome is CommandOutcome.Sent) cur.items.dropLast(1) + shown + cur.items.last() else cur.items + shown)
+      }
+    }
+    return outcome
   }
 
   /** Stops the running turn. */
@@ -482,3 +605,8 @@ internal fun resumeParams(sessionId: String) = buildJsonObject {
   put("session_id", sessionId)
   put("display_projection", true)
 }
+
+/** Steer refusals that mean the run it was for is gone: the words go as the next message instead. */
+private val RUN_GONE = setOf("steer_unavailable", "stale_generation", "unknown_execution", "execution_not_ready")
+
+private const val MAX_ALIAS_HOPS = 3

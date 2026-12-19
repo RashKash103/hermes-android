@@ -64,7 +64,9 @@ class RpcException(val code: Int, override val message: String, val data: JsonOb
     "runtime_draining", "runtime_retired" -> "Hermes is restarting. Try again in a moment."
     "permission_denied" -> "Hermes refused that request."
     "approval_requires_signature" -> "Answer the approval on its card. It needs your biometrics."
-    "commands_not_allowed" -> "Slash commands can't be sent as messages yet."
+    "commands_not_allowed" -> "Type a command on its own to run it."
+    "command_not_allowed" -> "That command can't run from the phone."
+    "unsupported_command" -> data?.string("detail") ?: "Hermes can't run that command in this thread."
     "method_not_allowed", "setting_not_allowed", "operation_not_allowed", "credentials_not_allowed" ->
       "Your bridge doesn't allow that."
     else -> if (code == UNKNOWN_METHOD) "This Hermes version doesn't support that yet." else message

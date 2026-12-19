@@ -435,6 +435,13 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 			return nil, unknownMethod(method)
 		}
 		return s.pluginPrompts(), nil
+	case "commands.catalog":
+		if e := decode(params, []string{"session_id", "profile"}, nil); e != nil {
+			return nil, e
+		}
+		return fakeCatalog(), nil
+	case "slash.exec":
+		return s.slashExec(params)
 	case "model.options":
 		var p struct {
 			SessionID string `json:"session_id"`

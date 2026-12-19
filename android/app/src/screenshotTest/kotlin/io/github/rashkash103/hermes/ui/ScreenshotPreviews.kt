@@ -21,6 +21,8 @@ import io.github.rashkash103.hermes.ui.settings.DevicesActions
 import io.github.rashkash103.hermes.ui.thread.ApprovalAnswer
 import io.github.rashkash103.hermes.data.InboxItem
 import io.github.rashkash103.hermes.data.InboxState
+import io.github.rashkash103.hermes.data.SlashCommand
+import io.github.rashkash103.hermes.data.SlashCommands
 import io.github.rashkash103.hermes.data.TranscriptItem
 import io.github.rashkash103.hermes.ui.settings.DevicesScreen
 import io.github.rashkash103.hermes.ui.settings.DevicesUiState
@@ -56,8 +58,8 @@ import kotlin.time.Duration.Companion.seconds
 annotation class PhonePreviews
 
 @Composable
-private fun Thread(state: ThreadUiState) = HermesTheme(dynamicColor = false) {
-  ThreadScreen(state, onSend = {}, onStop = {}, onAnswer = { _, _, _ -> }, onNewThread = {}, onDismissError = {}, onUnpair = {}, onBack = {})
+private fun Thread(state: ThreadUiState, text: String = "") = HermesTheme(dynamicColor = false) {
+  ThreadScreen(state, onSend = {}, onStop = {}, onAnswer = { _, _, _ -> }, onNewThread = {}, onDismissError = {}, onUnpair = {}, onBack = {}, initialText = text)
 }
 
 @Composable
@@ -132,6 +134,43 @@ fun ThreadSecret() = Thread(
         "r1", "srq-1", TranscriptItem.ValueRequest.Kind.Secret,
         envVar = "OPENWEATHER_API_KEY", prompt = "The weather tool needs an OpenWeather API key.",
       ),
+    ),
+    ConnectionState.Connected,
+  ),
+)
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ThreadSteer() = Thread(ThreadUiState(SampleThreads.running, ConnectionState.Connected), text = "Keep the last two days of cache")
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ThreadCommandPalette() = Thread(
+  ThreadUiState(
+    SampleThreads.finished,
+    ConnectionState.Connected,
+    commands = SlashCommands.APP + listOf(
+      SlashCommand("status", "Show session info: model, tokens, working folder", SlashCommand.Kind.Hermes),
+      SlashCommand("suggestions", "Ideas for jobs to schedule", SlashCommand.Kind.Hermes),
+      SlashCommand("skills", "List skills", SlashCommand.Kind.Hermes),
+      SlashCommand("ship-checklist", "Run the release checklist for a version", SlashCommand.Kind.Skill),
+    ),
+  ),
+  text = "/s",
+)
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ThreadCommandResult() = Thread(
+  ThreadUiState(
+    SampleThreads.finished.copy(
+      items = SampleThreads.finished.items + TranscriptItem.CommandResult(
+        "r1", "/status",
+        "Session: 20261219_025244_c360e5ff\nModel: deepseek-chat (DeepSeek)\nTokens: 18,402 in · 2,113 out\nFolder: /srv/build",
+      ) + TranscriptItem.CommandResult("r2", "/yolo", "That command can't run from the phone.", isError = true),
     ),
     ConnectionState.Connected,
   ),

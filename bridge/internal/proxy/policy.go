@@ -67,7 +67,8 @@ var allowed = map[string]check{
 	"projects.archive":          nil,
 	"projects.delete":           nil,
 	// The command catalog is read-only; running commands is not enabled yet.
-	"commands.catalog": nil,
+	"commands.catalog": commandsCatalog,
+	"slash.exec":       slashExec, // only the commands in commands.go
 	// One stateless completion with no tools (agent/oneshot.py run_oneshot: a system and a user
 	// message to call_llm, text back), used to pick a new thread's folder. It touches no session
 	// state and no approval.
@@ -160,10 +161,15 @@ type connState struct {
 	mu        sync.Mutex
 	open      map[string]map[string]bool // session id -> open approval prompt ids
 	snapshots map[string]bool            // ids of session.create / session.resume requests
+	catalogs  map[string]*catalog        // session id -> its last commands.catalog reply
+	asked     map[string]string          // commands.catalog request id -> session id
 }
 
 func newConnState() *connState {
-	return &connState{open: map[string]map[string]bool{}, snapshots: map[string]bool{}}
+	return &connState{
+		open: map[string]map[string]bool{}, snapshots: map[string]bool{},
+		catalogs: map[string]*catalog{}, asked: map[string]string{},
+	}
 }
 
 func (c *connState) approvalOpen(sessionID string) bool {
@@ -200,9 +206,18 @@ func (c *connState) fromApp(raw []byte) (reply []byte, ok bool) {
 		return nil, r == nil
 	}
 	if r == nil {
-		if f.Method == "session.create" || f.Method == "session.resume" {
+		switch f.Method {
+		case "session.create", "session.resume":
 			c.mu.Lock()
 			c.snapshots[string(f.ID)] = true
+			c.mu.Unlock()
+		case "commands.catalog":
+			var p struct {
+				SessionID string `json:"session_id"`
+			}
+			_ = json.Unmarshal(f.Params, &p)
+			c.mu.Lock()
+			c.asked[string(f.ID)] = p.SessionID
 			c.mu.Unlock()
 		}
 		return nil, true
@@ -223,7 +238,7 @@ func (c *connState) fromApp(raw []byte) (reply []byte, ok bool) {
 func (c *connState) fromGateway(raw []byte) {
 	// Cheap test first: most frames are deltas.
 	s := string(raw)
-	if !strings.Contains(s, "approval") && !strings.Contains(s, `"prompts"`) {
+	if !strings.Contains(s, "approval") && !strings.Contains(s, `"prompts"`) && !strings.Contains(s, `"skills"`) {
 		return
 	}
 	var f gateway.Frame
@@ -250,6 +265,13 @@ func (c *connState) fromGateway(raw []byte) {
 			for _, ids := range c.open {
 				delete(ids, e.Payload.PromptID)
 			}
+		}
+		return
+	}
+	if sessionID, ok := c.asked[string(f.ID)]; ok && len(f.ID) > 0 {
+		delete(c.asked, string(f.ID))
+		if cat := parseCatalog(f.Result); cat != nil {
+			c.catalogs[sessionID] = cat
 		}
 		return
 	}

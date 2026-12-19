@@ -2,6 +2,8 @@ package proxy
 
 import (
 	"encoding/json"
+	"os"
+	"reflect"
 	"testing"
 )
 
@@ -58,7 +60,7 @@ func TestPolicy(t *testing.T) {
 		{`{"jsonrpc":"2.0","id":10,"method":"approval.respond","params":{}}`, "approval_requires_signature"},
 		{`{"jsonrpc":"2.0","id":"x","method":"approval.respond","params":{}}`, "approval_requires_signature"},
 		{`{"jsonrpc":"2.0","method":"approval.respond","params":{}}`, "dropped"},
-		{`{"jsonrpc":"2.0","id":11,"method":"slash.exec","params":{"command":"/approve always"}}`, "method_not_allowed"},
+		{`{"jsonrpc":"2.0","id":11,"method":"slash.exec","params":{"session_id":"s1","command":"/approve always"}}`, "command_not_allowed"},
 		{`{"jsonrpc":"2.0","id":12,"method":"command.dispatch","params":{"name":"yolo"}}`, "method_not_allowed"},
 		{`{"jsonrpc":"2.0","id":13,"method":"config.set","params":{"key":"approvals.mode","value":"off"}}`, "setting_not_allowed"},
 		{`{"jsonrpc":"2.0","id":14,"method":"config.set","params":{"key":"yolo","value":"on","scope":"session"}}`, "setting_not_allowed"},
@@ -145,5 +147,118 @@ func TestApprovalOpenFromSnapshot(t *testing.T) {
 	c.fromGateway([]byte(`{"jsonrpc":"2.0","id":"r2","result":{"session_id":"s1","prompts":[]}}`))
 	if got := reasonOf(t, c, yes); got != "" {
 		t.Fatalf("after clean snapshot: got %q", got)
+	}
+}
+
+func exec(command string) string {
+	b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 9, "method": "slash.exec",
+		"params": map[string]any{"session_id": "s1", "command": command}})
+	return string(b)
+}
+
+// Slash commands: reviewed registry commands by name; nothing that answers or turns off an approval,
+// however it is spelled; read forms only where a command's other forms write.
+func TestSlashCommands(t *testing.T) {
+	allowed := []string{
+		"/status", "/STATUS", "  /help  ", "//context", "/ctx", "/v", "/usage", "/skills", "/skills pending",
+		"/memory", "/cron list", "/title Groceries", "/plan move the db", "/bp nightly report", "/reasoning high",
+		"/busy steer", "/goal ship 1.4", "/kanban list",
+	}
+	for _, cmd := range allowed {
+		if got := reasonOf(t, newConnState(), exec(cmd)); got != "" {
+			t.Errorf("%q: got %q, want it forwarded", cmd, got)
+		}
+	}
+	refused := []string{
+		"/approve", "/approve always", "/APPROVE", "/deny", "/yolo", "/yolo on", "/approvals off", "/Approvals_off",
+		"/usage reset", "/suggestions accept 1", "/skills approve x", "/skills approval off", "/memory approve all",
+		"/memory mode auto", "/cron add daily x", "/cron remove 1", "/login", "/debug", "/pause", "/voice tts",
+		"/model gpt", "/new", "/stop", "/", "", "/some-alias", "/my-skill",
+	}
+	for _, cmd := range refused {
+		if got := reasonOf(t, newConnState(), exec(cmd)); got != "command_not_allowed" {
+			t.Errorf("%q: got %q, want command_not_allowed", cmd, got)
+		}
+	}
+	for _, frame := range []string{
+		`{"jsonrpc":"2.0","id":1,"method":"slash.exec","params":{"session_id":"s1","command":"/status","profile":"p"}}`,
+		`{"jsonrpc":"2.0","id":1,"method":"slash.exec","params":{"session_id":"s1","command":"/review","attachments":[]}}`,
+		`{"jsonrpc":"2.0","id":1,"method":"slash.exec","params":{"session_id":"s1","command":"/status","ask_owner":"x"}}`,
+		`{"jsonrpc":"2.0","id":1,"method":"slash.exec","params":"x"}`,
+		`{"jsonrpc":"2.0","id":1,"method":"commands.catalog","params":{}}`,
+	} {
+		if got := reasonOf(t, newConnState(), frame); got != "invalid_params" {
+			t.Errorf("%s: got %q, want invalid_params", frame, got)
+		}
+	}
+}
+
+// A skill runs only once this socket's catalog for the session lists it as a skill, and only if no
+// quick command, plugin command or registry name shares its name: Hermes resolves those first, and a
+// quick command may be an alias of /approve.
+func TestSkillsNeedTheCatalog(t *testing.T) {
+	c := newConnState()
+	if got := reasonOf(t, c, exec("/release-notes 1.4")); got != "command_not_allowed" {
+		t.Fatalf("before the catalog: %q", got)
+	}
+	if got := reasonOf(t, c, `{"jsonrpc":"2.0","id":"cat","method":"commands.catalog","params":{"session_id":"s1"}}`); got != "" {
+		t.Fatalf("catalog: %q", got)
+	}
+	c.fromGateway([]byte(`{"jsonrpc":"2.0","id":"cat","result":{
+		"pairs":[["/help","Show help"],["/release-notes","Draft notes"],["/ship","Shadowed"],["/ok","alias"],["/hello","Plugin"],["/deploy_now","Skill"]],
+		"canon":{"/help":"/help","/ok":"/ok","/hello":"/hello"},
+		"commands":{"/approve":{"slash_exec":true},"/help":{"slash_exec":true}},
+		"categories":[{"name":"User commands","pairs":[["/ok","alias → /approve"],["/ship","alias → /yolo"]]}],
+		"skills":{"/release-notes":{},"/ship":{},"/hello":{},"/approve":{},"/deploy-now":{}},
+		"plugin_commands":{"hello":"Say hello"}}}`))
+	for cmd, want := range map[string]string{
+		"/release-notes 1.4": "",
+		"/Release_Notes":     "",
+		"/deploy-now":        "",
+		"/deploy_now":        "",
+		"/ship":              "command_not_allowed", // a quick alias of /yolo shares the name
+		"/hello":             "command_not_allowed", // a plugin command
+		"/ok":                "command_not_allowed", // a quick alias, not a skill
+		"/approve":           "command_not_allowed",
+	} {
+		if got := reasonOf(t, c, exec(cmd)); got != want {
+			t.Errorf("%q: got %q, want %q", cmd, got, want)
+		}
+	}
+	// Another session's catalog says nothing about this one.
+	other, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 9, "method": "slash.exec",
+		"params": map[string]any{"session_id": "s2", "command": "/release-notes"}})
+	if got := reasonOf(t, c, string(other)); got != "command_not_allowed" {
+		t.Errorf("other session: %q", got)
+	}
+}
+
+// The app offers what contract/slash-commands.json lists; the bridge must allow exactly that.
+func TestSlashCommandsMatchTheContract(t *testing.T) {
+	raw, err := os.ReadFile("../../../contract/slash-commands.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Commands []string          `json:"commands"`
+		Aliases  map[string]string `json:"aliases"`
+	}
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	listed := map[string]bool{}
+	for _, name := range fixture.Commands {
+		listed[name] = true
+		if commandRules[name] == nil {
+			t.Errorf("contract lists /%s, which the bridge refuses", name)
+		}
+	}
+	for name := range commandRules {
+		if !listed[name] {
+			t.Errorf("the bridge allows /%s, which the contract doesn't list", name)
+		}
+	}
+	if !reflect.DeepEqual(fixture.Aliases, commandAliases) {
+		t.Errorf("aliases: contract %v, bridge %v", fixture.Aliases, commandAliases)
 	}
 }

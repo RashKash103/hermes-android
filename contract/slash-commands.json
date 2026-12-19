@@ -1,0 +1,11 @@
+{
+  "description": "Hermes registry commands the app offers and the bridge lets through slash.exec (bridge/internal/proxy/commands.go). Reviewed against Hermes v1.0.7: none answers or turns off an approval. Some take only their read forms; the bridge checks the arguments. Skills run too, when the session's commands.catalog lists them as skills and nothing else shares the name.",
+  "hermes": "v1.0.7",
+  "commands": [
+    "billing", "blueprint", "bundles", "busy", "context", "cron", "diff", "fast", "goal", "help",
+    "init", "insights", "kanban", "learn", "loop", "memory", "moa", "personality", "plan", "platforms",
+    "profile", "reasoning", "refine", "review", "skills", "status", "suggestions", "title", "toolsets",
+    "usage", "verbose", "version", "whoami"
+  ],
+  "aliases": {"bp": "blueprint", "ctx": "context", "suggest": "suggestions", "v": "version"}
+}

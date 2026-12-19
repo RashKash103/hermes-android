@@ -395,17 +395,19 @@ func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen in
 		// Long enough to stop part-way through.
 		body += strings.Repeat(" Still writing, one careful word at a time.", 6)
 	}
-	s.mu.Lock()
-	steers := sess.steers
-	sess.steers = nil
-	s.mu.Unlock()
-	if len(steers) > 0 {
-		body += " (steered: " + strings.Join(steers, "; ") + ")"
-	}
 	if reply.Len() > 0 {
 		body = " " + body
 	}
 	if !stream(body) {
+		cancelled()
+		return
+	}
+	// Words steered in while the reply streamed reach the agent before it finishes.
+	s.mu.Lock()
+	steers := sess.steers
+	sess.steers = nil
+	s.mu.Unlock()
+	if len(steers) > 0 && !stream(" (steered: "+strings.Join(steers, "; ")+")") {
 		cancelled()
 		return
 	}

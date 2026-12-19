@@ -403,6 +403,12 @@ it; decline unknown server requests with `-32601`. Clear cards on `*.settled` an
    The AGENTS.md rule "approvals go only through the signed REST endpoint" needs the bridge to refuse these
    too. Alias resolution means a name denylist on `slash.exec` is not airtight; safest is an allowlist of
    commands the app may send, or refusing `quick_commands` aliases (UNCONFIRMED whether the bridge can read them).
+   **Resolved** (bridge `internal/proxy/commands.go`, `contract/slash-commands.json`): `slash.exec` passes
+   only reviewed registry names and their registry aliases, which Hermes resolves before any quick command
+   (`execute_command` → `_resolve_alias` runs only while `resolve_command(name) is None`), with read-only
+   argument forms where a command's other forms write. A skill passes only when that socket's last
+   `commands.catalog` for the session lists it under `skills` and no category, `canon`, `commands` or
+   `plugin_commands` entry shares its normalized name. `command.dispatch` stays refused.
 2. Credential methods `model.save_key`/`model.disconnect` and `api_key` params pass the proxy today (§1.3).
 3. Commands do not run on Matrix sessions (`permission_denied`); only local sessions (`session_commands.py:549-550`).
 4. Projects and their CRUD ride the legacy fallback, which depends on the ticket's full interactive grant and

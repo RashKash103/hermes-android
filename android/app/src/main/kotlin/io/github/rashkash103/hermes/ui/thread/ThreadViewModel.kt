@@ -10,6 +10,9 @@ import io.github.rashkash103.hermes.data.TranscriptItem
 import io.github.rashkash103.hermes.data.Folder
 import io.github.rashkash103.hermes.data.ForegroundReporter
 import io.github.rashkash103.hermes.data.ValueAnswers
+import io.github.rashkash103.hermes.data.SlashCommand
+import io.github.rashkash103.hermes.data.SlashCommands
+import io.github.rashkash103.hermes.data.CommandOutcome
 import io.github.rashkash103.hermes.push.RunBoard
 import io.github.rashkash103.hermes.data.FolderRepository
 import io.github.rashkash103.hermes.data.ModelChoice
@@ -58,6 +61,10 @@ data class ThreadUiState(
   val filed: Folder? = null,
   /** Answers given to approvals on this screen, by prompt id. */
   val approvals: Map<String, ApprovalAnswer> = emptyMap(),
+  /** The slash command palette: the app's own commands, then Hermes' and its skills. */
+  val commands: List<SlashCommand> = SlashCommands.APP,
+  /** Text a command asked to put in the composer, once. */
+  val prefill: String? = null,
 ) {
   val canSend: Boolean get() = transcript != null && connection == ConnectionState.Connected
 
@@ -88,6 +95,8 @@ class ThreadViewModel @Inject constructor(
   private val mainSession = MutableStateFlow<String?>(null)
   private val models = MutableStateFlow(ModelPickerState())
   private val notice = MutableStateFlow<String?>(null)
+  private val commands = MutableStateFlow(SlashCommands.APP)
+  private val prefill = MutableStateFlow<String?>(null)
 
   val state: StateFlow<ThreadUiState> =
     combine(
@@ -99,6 +108,7 @@ class ThreadViewModel @Inject constructor(
       folders,
       filed,
     ) { s, main, m, f, done -> s.copy(isMain = main != null && s.transcript?.sessionId == main, models = m, folders = f, filed = done) }
+      .combine(combine(commands, prefill) { c, p -> c to p }) { s, (c, p) -> s.copy(commands = c, prefill = p) }
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ThreadUiState())
 
   private var started = false
@@ -110,6 +120,14 @@ class ThreadViewModel @Inject constructor(
     }.distinctUntilChanged()
     viewModelScope.launch {
       merge(opened.map { }, repository.modelCatalogChanged).collect { loadModels() }
+    }
+    // Hermes runs commands only in its own threads, not the Matrix chat (session_commands.py:549).
+    viewModelScope.launch {
+      merge(opened.map { }, repository.commandCatalogChanged).collect {
+        if (repository.transcript.value?.sessionId != mainSession.value) {
+          repository.commandCatalog()?.let { commands.value = it }
+        }
+      }
     }
     // While the thread is on screen, the bridge sends this phone no push for it.
     viewModelScope.launch {
@@ -240,13 +258,41 @@ class ThreadViewModel @Inject constructor(
     }
   }
 
+  /**
+   * Sends what the user typed: a slash command runs; while Hermes works, words steer the run;
+   * otherwise it is a message.
+   */
   fun send(text: String) {
     if (text.isBlank()) return
     val message = text.trim()
+    if (SlashCommands.parse(message) != null) {
+      runCommand(message)
+      return
+    }
+    if (repository.transcript.value?.running == true) {
+      repository.steer(message)
+      return
+    }
     val first = unsent
     unsent = false
     repository.submit(message)
     if (first && folderId == null && mainSession.value == null) fileNewThread(message)
+  }
+
+  private fun runCommand(text: String) {
+    when (SlashCommands.parse(text)?.first?.let(SlashCommands::key)) {
+      "stop" -> stop()
+      // /new and /model are the screen's: it opens a thread or the picker before calling here.
+      "new", "model" -> Unit
+      else -> viewModelScope.launch {
+        val outcome = repository.runCommand(text)
+        if (outcome is CommandOutcome.Prefill) prefill.value = outcome.text
+      }
+    }
+  }
+
+  fun prefillUsed() {
+    prefill.value = null
   }
 
   /**

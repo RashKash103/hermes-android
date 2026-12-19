@@ -1,5 +1,9 @@
 package io.github.rashkash103.hermes.ui.thread
 
+import androidx.compose.runtime.snapshotFlow
+import io.github.rashkash103.hermes.ui.theme.CodeStyle
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
 import io.github.rashkash103.hermes.ui.threads.MoveToFolderSheet
 import io.github.rashkash103.hermes.ui.threads.FolderDialog
 import androidx.compose.animation.AnimatedContent
@@ -50,7 +54,6 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,6 +78,8 @@ import io.github.rashkash103.hermes.core.rpc.ConnectionState
 import io.github.rashkash103.hermes.data.ModelChoice
 import io.github.rashkash103.hermes.data.Transcript
 import io.github.rashkash103.hermes.data.TranscriptItem
+import io.github.rashkash103.hermes.data.SlashCommand
+import io.github.rashkash103.hermes.data.SlashCommands
 import io.github.rashkash103.hermes.ui.components.TranscriptActions
 import io.github.rashkash103.hermes.ui.components.TranscriptRow
 
@@ -116,6 +121,7 @@ fun ThreadRoute(
       onRevealed = viewModel::revealed,
       onApprove = viewModel::approve,
       onValue = viewModel::answerValue,
+      onPrefillUsed = viewModel::prefillUsed,
     ),
     folders = ThreadFolderActions(viewModel::loadFolders, viewModel::moveToFolder, viewModel::createFolderAndMove, viewModel::undoFiling, viewModel::filedShown),
   )
@@ -138,6 +144,8 @@ data class ThreadEventActions(
   val onRevealed: () -> Unit = {},
   val onApprove: (TranscriptItem.Approval, String) -> Unit = { _, _ -> },
   val onValue: (TranscriptItem.ValueRequest, String?) -> Unit = { _, _ -> },
+  /** The composer took the text a command asked for. */
+  val onPrefillUsed: () -> Unit = {},
 )
 
 /** What the model picker can do. */
@@ -164,6 +172,7 @@ fun ThreadScreen(
   folders: ThreadFolderActions = ThreadFolderActions(),
   initialSheetOpen: Boolean = false,
   initialProcessesOpen: Boolean = false,
+  initialText: String = "",
 ) {
   var sheetOpen by rememberSaveable { mutableStateOf(initialSheetOpen) }
   var processesOpen by rememberSaveable { mutableStateOf(initialProcessesOpen) }
@@ -255,8 +264,19 @@ fun ThreadScreen(
         enabled = state.canSend,
         running = state.transcript?.running == true,
         hint = if (state.isMain) "Hermes' reply also goes to your Matrix chat. Your message stays here." else null,
-        onSend = onSend,
+        onSend = { text ->
+          // The app's own commands act here; the rest go to the view model.
+          when (SlashCommands.parse(text)?.first?.let(SlashCommands::key)) {
+            "new" -> onNewThread()
+            "model" -> if (state.canPickModel) sheetOpen = true
+            else -> onSend(text)
+          }
+        },
         onStop = onStop,
+        commands = state.commands,
+        prefill = state.prefill,
+        onPrefillUsed = events.onPrefillUsed,
+        initialText = initialText,
         suggestion = transcript?.liveSuggestion?.text,
         status = transcript?.takeIf(::hasStatus)?.let { t -> { ThreadStatusStrip(t, onProcesses = { processesOpen = true }) } },
         accessory = if ((state.canPickModel && route != null) || transcript?.usage?.contextPercent != null) {
@@ -414,20 +434,23 @@ private fun EmptyThread() {
 
 @Composable
 private fun TranscriptList(transcript: Transcript, actions: TranscriptActions, listState: LazyListState) {
-  val atBottom by remember {
-    derivedStateOf {
-      val info = listState.layoutInfo
-      val last = info.visibleItemsInfo.lastOrNull() ?: return@derivedStateOf true
-      last.index >= info.totalItemsCount - 2
-    }
+  // Stuck to the newest message until the reader scrolls away; scrolling back to the end sticks
+  // again. Only the reader's own scrolling changes it: a tall new item or the keyboard opening
+  // must not count as "scrolled away".
+  var stuck by remember { mutableStateOf(true) }
+  LaunchedEffect(listState) {
+    snapshotFlow { listState.isScrollInProgress to listState.canScrollForward }
+      .collect { (scrolling, more) -> if (scrolling) stuck = !more }
   }
   val lastItem = transcript.items.lastOrNull()
   val followKey = Triple(transcript.items.size, (lastItem as? TranscriptItem.Assistant)?.text?.length, transcript.running)
-  // Follow the stream while the reader is at the bottom; leave them alone if they scrolled up.
-  LaunchedEffect(followKey) {
-    val count = listState.layoutInfo.totalItemsCount
-    // A large offset lands on the end of the last item, which may be taller than the screen.
-    if (atBottom && count > 0) listState.scrollToItem(count - 1, scrollOffset = 100_000)
+  // The reader's own new message always brings them to the end.
+  val mine = (lastItem as? TranscriptItem.User)?.takeIf { it.pending }?.key
+  LaunchedEffect(mine) { if (mine != null) stuck = true }
+  LaunchedEffect(followKey, stuck) { if (stuck) listState.scrollToEnd() }
+  // The keyboard or the composer growing shrinks the list: keep the end in view.
+  LaunchedEffect(listState) {
+    snapshotFlow { listState.layoutInfo.viewportSize.height }.collect { if (stuck) listState.scrollToEnd() }
   }
   LazyColumn(
     state = listState,
@@ -456,8 +479,25 @@ fun Composer(
   suggestion: String? = null,
   status: (@Composable () -> Unit)? = null,
   accessory: (@Composable () -> Unit)? = null,
+  commands: List<SlashCommand> = emptyList(),
+  prefill: String? = null,
+  onPrefillUsed: () -> Unit = {},
+  initialText: String = "",
 ) {
-  var text by rememberSaveable { mutableStateOf("") }
+  var text by rememberSaveable { mutableStateOf(initialText) }
+  LaunchedEffect(prefill) {
+    if (prefill != null) {
+      text = prefill
+      onPrefillUsed()
+    }
+  }
+  val palette = remember(commands, text) { SlashCommands.matches(commands, text) }
+  // While Hermes works: Stop, or Steer with words for the running turn. A command still runs.
+  val action = when {
+    running && text.isBlank() -> ComposerAction.Stop
+    running && SlashCommands.parse(text) == null -> ComposerAction.Steer
+    else -> ComposerAction.Send
+  }
   Surface(
     color = MaterialTheme.colorScheme.surface,
     modifier = Modifier.fillMaxWidth(),
@@ -473,6 +513,17 @@ fun Composer(
       }
       if (status != null) {
         Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) { status() }
+      }
+      AnimatedVisibility(action == ComposerAction.Steer, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+        Text(
+          "Hermes reads this as it works, without stopping",
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp).testTag("steer-hint"),
+        )
+      }
+      AnimatedVisibility(palette.isNotEmpty(), enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+        CommandPalette(palette, onPick = { text = "/${it.name} " })
       }
       if (accessory != null || (suggestion != null && text.isBlank())) {
         Row(
@@ -506,28 +557,86 @@ fun Composer(
           keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
           modifier = Modifier.weight(1f).widthIn(min = 0.dp).testTag("composer-input"),
         )
-        val showStop = running && text.isBlank()
-        AnimatedContent(targetState = showStop, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "send-stop") { stop ->
+        AnimatedContent(targetState = action, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "send-stop") { a ->
           FilledIconButton(
             onClick = {
-              if (stop) {
+              if (a == ComposerAction.Stop) {
                 onStop()
               } else {
                 onSend(text)
                 text = ""
               }
             },
-            enabled = enabled && (stop || text.isNotBlank()),
+            enabled = enabled && (a == ComposerAction.Stop || text.isNotBlank()),
             shapes = IconButtonDefaults.shapes(),
-            modifier = Modifier.size(56.dp).testTag(if (stop) "composer-stop" else "composer-send"),
+            modifier = Modifier.size(56.dp).testTag("composer-" + a.name.lowercase()),
           ) {
-            Icon(
-              painterResource(if (stop) R.drawable.ic_stop_filled else R.drawable.ic_arrow_upward),
-              contentDescription = if (stop) "Stop" else "Send",
-            )
+            Icon(painterResource(a.icon), contentDescription = a.name)
           }
         }
       }
     }
   }
 }
+
+private enum class ComposerAction(val icon: Int) {
+  Send(R.drawable.ic_arrow_upward),
+  Steer(R.drawable.ic_alt_route),
+  Stop(R.drawable.ic_stop_filled),
+}
+
+/** Commands matching what the user typed after "/": tap one to fill it in. */
+@Composable
+private fun CommandPalette(commands: List<SlashCommand>, onPick: (SlashCommand) -> Unit) {
+  Surface(
+    color = MaterialTheme.colorScheme.surfaceContainer,
+    shape = MaterialTheme.shapes.extraLarge,
+    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp).fillMaxWidth().testTag("command-palette"),
+  ) {
+    LazyColumn(Modifier.heightIn(max = 280.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+      items(commands, key = { it.kind.name + it.name }) { c ->
+        Row(
+          Modifier
+            .fillMaxWidth()
+            .clickable { onPick(c) }
+            .padding(horizontal = 20.dp, vertical = 10.dp)
+            .testTag("command-${c.name}"),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          Icon(
+            painterResource(
+              when (c.kind) {
+                SlashCommand.Kind.App -> R.drawable.ic_bolt
+                SlashCommand.Kind.Hermes -> R.drawable.ic_terminal
+                SlashCommand.Kind.Skill -> R.drawable.ic_extension
+              },
+            ),
+            null,
+            Modifier.size(20.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Column(Modifier.weight(1f)) {
+            Text("/" + c.name, style = MaterialTheme.typography.bodyLarge.merge(CodeStyle))
+            if (c.description.isNotBlank()) {
+              Text(
+                c.description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+/** To the end of the last item, which may be taller than the screen. */
+private suspend fun LazyListState.scrollToEnd() {
+  val count = layoutInfo.totalItemsCount
+  if (count > 0) scrollToItem(count - 1, scrollOffset = 100_000)
+}
+

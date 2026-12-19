@@ -699,3 +699,49 @@ func TestModelPickThroughBridge(t *testing.T) {
 		}
 	}
 }
+
+// Slash commands from the phone, through the proxy to the fake: reviewed commands and catalog
+// skills run; /approve, /yolo and a quick alias of /approve never reach the gateway.
+func TestSlashCommandsThroughTheProxy(t *testing.T) {
+	e := newEnv(t)
+	d := e.pair("phone")
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	ws, _, err := d.dialWS(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	c := &rpc{t: t, ws: ws}
+	c.read(ctx)
+	sid := c.call(ctx, "session.create", map[string]any{"source": "gui"})["result"].(map[string]any)["session_id"].(string)
+	run := func(command string) map[string]any {
+		return c.call(ctx, "slash.exec", map[string]any{"session_id": sid, "command": command})
+	}
+	reason := func(m map[string]any) string {
+		if e, ok := m["error"].(map[string]any); ok {
+			return fmt.Sprint(e["message"])
+		}
+		return ""
+	}
+
+	if r := run("/status"); reason(r) != "" || !strings.Contains(fmt.Sprint(r["result"]), "fake-model") {
+		t.Fatalf("/status: %v", r)
+	}
+	// A skill needs the catalog first.
+	if r := run("/release-notes"); reason(r) != "command_not_allowed" {
+		t.Fatalf("skill before the catalog: %v", r)
+	}
+	if r := c.call(ctx, "commands.catalog", map[string]any{"session_id": sid}); reason(r) != "" {
+		t.Fatalf("catalog: %v", r)
+	}
+	r := run("/release-notes since 1.3")
+	if reason(r) != "" || r["result"].(map[string]any)["type"] != "skill" {
+		t.Fatalf("skill: %v", r)
+	}
+	for _, cmd := range []string{"/approve", "/ok", "/yolo", "/hello"} {
+		if r := run(cmd); reason(r) != "command_not_allowed" {
+			t.Errorf("%s: %v", cmd, r)
+		}
+	}
+}

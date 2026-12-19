@@ -32,6 +32,26 @@ type toolCall struct {
 	} `json:"function"`
 }
 
+// skillInvocation is a skill turn as the user typed it, "/name instruction", the way Hermes shows
+// one in history (session_rules/turns.py describe_skill_invocation).
+func skillInvocation(m message) (string, bool) {
+	const prefix = `[IMPORTANT: The user has invoked the "`
+	const instruction = "The user has provided the following instruction alongside the skill invocation: "
+	if m.Role != "user" || !strings.HasPrefix(m.Content, prefix) {
+		return "", false
+	}
+	rest := m.Content[len(prefix):]
+	end := strings.IndexByte(rest, '"')
+	if end < 0 {
+		return "", false
+	}
+	out := "/" + rest[:end]
+	if i := strings.Index(m.Content, instruction); i >= 0 {
+		out += " " + strings.TrimSpace(m.Content[i+len(instruction):])
+	}
+	return out, true
+}
+
 // displayMessages projects stored rows the way Hermes' TUI does for display_projection
 // (tui_gateway/session_history.py _history_to_messages): tool rows become {name, context, args}
 // without their output, assistant rows keep their reasoning, and empty rows are dropped.
@@ -66,6 +86,9 @@ func displayMessages(msgs []message) []map[string]any {
 				continue
 			}
 			row := map[string]any{"role": m.Role, "text": m.Content, "timestamp": m.Timestamp}
+			if invocation, ok := skillInvocation(m); ok {
+				row["text"], row["display_kind"] = invocation, "skill_invocation"
+			}
 			if m.Reasoning != "" {
 				row["reasoning"] = m.Reasoning
 			}

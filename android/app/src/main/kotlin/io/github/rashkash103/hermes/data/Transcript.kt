@@ -103,6 +103,14 @@ sealed interface TranscriptItem {
     enum class Kind { Sudo, Secret }
   }
 
+  /** What a slash command printed, e.g. /status. Shown only on this phone, as on the desktop. */
+  data class CommandResult(
+    override val key: String,
+    val command: String,
+    val output: String,
+    val isError: Boolean = false,
+  ) : TranscriptItem
+
   /** A scheduled job's output mirrored into the thread ("[Cron delivery: <job>]"). */
   data class ScheduledDelivery(override val key: String, val jobName: String, val text: String) : TranscriptItem
 

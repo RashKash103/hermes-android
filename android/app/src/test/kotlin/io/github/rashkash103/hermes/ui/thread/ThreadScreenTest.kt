@@ -1,6 +1,7 @@
 package io.github.rashkash103.hermes.ui.thread
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -12,6 +13,8 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.rashkash103.hermes.core.rpc.ConnectionState
+import io.github.rashkash103.hermes.data.SlashCommand
+import io.github.rashkash103.hermes.data.SlashCommands
 import io.github.rashkash103.hermes.data.Transcript
 import io.github.rashkash103.hermes.ui.preview.SampleThreads
 import io.github.rashkash103.hermes.ui.theme.HermesTheme
@@ -73,10 +76,29 @@ class ThreadScreenTest {
   }
 
   @Test
-  fun typingWhileRunningOffersSend() {
+  fun typingWhileRunningOffersSteer() {
     show(ThreadUiState(SampleThreads.running, ConnectionState.Connected))
     compose.onNodeWithTag("composer-input").performTextInput("also check /tmp")
+    compose.onNodeWithTag("composer-steer").assertIsDisplayed().performClick()
+    assertEquals(listOf("also check /tmp"), sent)
+  }
+
+  @Test
+  fun aCommandWhileRunningStillRuns() {
+    show(ThreadUiState(SampleThreads.running, ConnectionState.Connected))
+    compose.onNodeWithTag("composer-input").performTextInput("/status")
     compose.onNodeWithTag("composer-send").assertIsDisplayed()
+  }
+
+  @Test
+  fun typingASlashOffersCommands() {
+    val commands = SlashCommands.APP + SlashCommand("status", "Session status", SlashCommand.Kind.Hermes) +
+      SlashCommand("release-notes", "Draft release notes", SlashCommand.Kind.Skill)
+    show(ThreadUiState(SampleThreads.finished, ConnectionState.Connected, commands = commands))
+    compose.onNodeWithTag("composer-input").performTextInput("/re")
+    compose.onNodeWithTag("command-release-notes").assertIsDisplayed().performClick()
+    compose.onNodeWithTag("composer-input").assertTextEquals("/release-notes ")
+    compose.onNodeWithTag("command-palette").assertDoesNotExist()
   }
 
   @Test
