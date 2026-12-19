@@ -15,6 +15,8 @@
 //	/sudo     send a sudo server request
 //	/think    stream reasoning first
 //	/slow     slow down streaming (for interrupt tests)
+//	/vanish   start the turn, then drop it without a reply (a restart mid-turn); sent
+//	          again, it's answered
 //	/fail     end the turn with an error
 package fakegateway
 
@@ -54,8 +56,9 @@ type Options struct {
 // Server is a running fake gateway.
 type Server struct {
 	procCount  int
-	added      []release // releases added through the "/releases" dashboard's form
-	restores   []string  // rollback.restore calls that went through: "session hash file"
+	vanished   map[string]bool // session and text of each "/vanish" turn dropped once
+	added      []release       // releases added through the "/releases" dashboard's form
+	restores   []string        // rollback.restore calls that went through: "session hash file"
 	opts       Options
 	InstanceID string
 	ProfileID  string

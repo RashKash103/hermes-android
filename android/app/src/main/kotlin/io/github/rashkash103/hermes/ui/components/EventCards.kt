@@ -90,6 +90,12 @@ data class TranscriptActions(
   val artifactVersions: Map<String, Int> = emptyMap(),
   /** Keys of the replies that end a turn: they get Copy, Regenerate and Branch. */
   val turnEnds: Set<String> = emptySet(),
+  /** The user's last message, when the thread stopped without answering it. */
+  val unanswered: String? = null,
+  /** Reads the thread again, in case the reply came while this phone wasn't looking. */
+  val onCheck: (() -> Unit)? = null,
+  /** Sends an unanswered message again in place of itself. */
+  val onResend: ((TranscriptItem.User) -> Unit)? = null,
   /** Stop a running subagent from its row; null where that can't be done. */
   val onStopSubagent: ((Subagent) -> Unit)? = null,
   /** Open the memory writes waiting for review; null where that can't be done. */

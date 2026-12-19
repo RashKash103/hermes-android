@@ -339,9 +339,13 @@ class ThreadRepository(
       adopt(snapshot)
       return
     }
+    val events = since.objects("events").mapNotNull { GatewayEvent.parse(it) }
     _transcript.update { current ->
-      val base = current ?: t
-      since.objects("events").mapNotNull { GatewayEvent.parse(it) }.fold(base) { acc, e -> TranscriptReducer.apply(acc, e) }
+      val caught = events.fold(current ?: t) { acc, e -> TranscriptReducer.apply(acc, e) }
+      // A turn that died while the phone was away (Hermes restarted, say) sends no end: trust the
+      // snapshot's "not running", unless a turn started after it was taken (replayed or live).
+      val sameTurn = caught.turnId == t.turnId && events.none { it.type == "message.start" }
+      if (snapshot.bool("running") == false && sameTurn) TranscriptReducer.idle(caught) else caught
     }
   }
 

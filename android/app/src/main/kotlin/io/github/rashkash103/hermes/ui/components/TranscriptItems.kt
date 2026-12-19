@@ -107,6 +107,7 @@ fun TranscriptRow(
       modifier,
       onQueued = actions.onQueued,
       onEdit = actions.onEdit?.takeIf { item.rowId != null && !item.steer && !item.pending }?.let { edit -> { edit(item) } },
+      noReply = if (item.key == actions.unanswered) NoReply(actions.onCheck, actions.onResend?.takeIf { item.rowId != null }?.let { r -> { r(item) } }) else null,
     )
     is TranscriptItem.Assistant -> AssistantMessage(
       item,
@@ -148,6 +149,7 @@ fun UserMessage(
   modifier: Modifier = Modifier,
   onQueued: (key: String, retry: Boolean) -> Unit = { _, _ -> },
   onEdit: (() -> Unit)? = null,
+  noReply: NoReply? = null,
 ) {
   Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
     if (item.steer) {
@@ -172,6 +174,7 @@ fun UserMessage(
       }
     }
     if (item.queued) QueuedNote(item, onQueued)
+    noReply?.let { NoReplyNote(it) }
     Reactions(item.reactions, alignEnd = true)
     if (onEdit != null) {
       Row {
@@ -180,6 +183,30 @@ fun UserMessage(
       }
     }
   }
+}
+
+/** What to offer under a message the thread stopped without answering. */
+class NoReply(val onCheck: (() -> Unit)?, val onResend: (() -> Unit)?)
+
+/** The thread went quiet after this message (a restart mid-turn, say): look again or send it again. */
+@Composable
+private fun NoReplyNote(noReply: NoReply) {
+  val colors = MaterialTheme.colorScheme
+  Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp, end = 8.dp).testTag("no-reply")) {
+    Icon(painterResource(R.drawable.ic_error), null, Modifier.size(14.dp), tint = colors.onSurfaceVariant)
+    Text("  No reply", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+  }
+  Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    noReply.onCheck?.let { TextButton(onClick = it, modifier = Modifier.testTag("no-reply-check")) { Text("Check") } }
+    noReply.onResend?.let { TextButton(onClick = it, modifier = Modifier.testTag("no-reply-resend")) { Text("Send again") } }
+  }
+}
+
+/** The key of the user's last message when the thread stopped without a word after it. */
+fun unanswered(items: List<TranscriptItem>, running: Boolean): String? {
+  if (running) return null
+  val last = items.lastOrNull() as? TranscriptItem.User ?: return null
+  return last.key.takeIf { !last.pending && !last.queued && !last.steer }
 }
 
 /** Reads replies aloud on the phone; null where that isn't offered (previews, tests). */

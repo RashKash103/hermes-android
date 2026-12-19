@@ -180,6 +180,8 @@ fun ThreadRoute(
         onApprove = viewModel::approve,
         onValue = viewModel::answerValue,
         onPrefillUsed = viewModel::prefillUsed,
+        onCheck = viewModel::checkReply,
+        onResend = viewModel::resend,
         onOpenSubagent = onOpenSubagent,
         onStopSubagent = viewModel::stopSubagent,
         onRefreshProcesses = viewModel::refreshProcesses,
@@ -255,6 +257,8 @@ data class ThreadEventActions(
   val onValue: (TranscriptItem.ValueRequest, String?) -> Unit = { _, _ -> },
   /** The composer took the text a command asked for. */
   val onPrefillUsed: () -> Unit = {},
+  val onCheck: () -> Unit = {},
+  val onResend: (TranscriptItem.User) -> Unit = {},
 )
 
 /** What the model picker can do. */
@@ -502,6 +506,9 @@ fun ThreadScreen(
           onRegenerate = events.onRegenerate.takeIf { !transcript.running && state.canSend },
           onBranch = events.onBranch.takeIf { !transcript.running && state.canSend },
           turnEnds = io.github.rashkash103.hermes.ui.components.turnEnds(transcript.items, transcript.running),
+          unanswered = io.github.rashkash103.hermes.ui.components.unanswered(transcript.items, transcript.running),
+          onCheck = events.onCheck,
+          onResend = events.onResend.takeIf { state.canSend },
           artifactVersions = io.github.rashkash103.hermes.ui.artifacts.ToolArtifacts.versions(transcript.items),
           supersededArtifacts = io.github.rashkash103.hermes.ui.artifacts.ToolArtifacts.superseded(transcript.items),
         )

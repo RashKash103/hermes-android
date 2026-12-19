@@ -270,6 +270,20 @@ fun ThreadEmpty() = Thread(ThreadUiState(Transcript("s1"), ConnectionState.Conne
 @PreviewTest
 @PhonePreviews
 @Composable
+fun ThreadNoReply() = Thread(
+  ThreadUiState(
+    Transcript(
+      "s1",
+      title = "Plan the garden",
+      items = listOf(io.github.rashkash103.hermes.data.TranscriptItem.User("u1", "What should I plant in March?", rowId = 1)),
+    ),
+    ConnectionState.Connected,
+  ),
+)
+
+@PreviewTest
+@PhonePreviews
+@Composable
 fun PairingManual() = Pairing(PairingUiState())
 
 @PreviewTest

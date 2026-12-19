@@ -163,6 +163,41 @@ class ThreadRepositoryTest {
   }
 
   @Test
+  fun reconnectEndsATurnHermesNoLongerRuns() = runTest(UnconfinedTestDispatcher()) {
+    val gw = FakeGateway()
+    gw.handlers["session.resume"] = { snapshot(5) }
+    val r = repo(gw)
+    r.open("s1")
+    runCurrent()
+    gw.events.emit(event("message.start", """{"turn_id":"t"}""", 6))
+    assertTrue(r.transcript.value!!.running)
+
+    // Hermes restarted mid-turn: nothing to replay, and the thread is idle.
+    gw.handlers["session.events.since"] = { json("""{"events":[],"snapshot_required":false,"truncated":false}""") }
+    gw.reconnect()
+    runCurrent()
+    assertFalse(r.transcript.value!!.running)
+  }
+
+  @Test
+  fun reconnectKeepsATurnThatStartedSinceTheSnapshot() = runTest(UnconfinedTestDispatcher()) {
+    val gw = FakeGateway()
+    gw.handlers["session.resume"] = { snapshot(5) }
+    val r = repo(gw)
+    r.open("s1")
+    runCurrent()
+    gw.handlers["session.events.since"] = {
+      json(
+        """{"events":[{"type":"message.start","session_id":"s1","payload":{"turn_id":"t2"},"replay_epoch":"e1","seq":6}],
+        "snapshot_required":false,"truncated":false}""",
+      )
+    }
+    gw.reconnect()
+    runCurrent()
+    assertTrue(r.transcript.value!!.running)
+  }
+
+  @Test
   fun reconnectWithSnapshotRequiredAdoptsSnapshot() = runTest(UnconfinedTestDispatcher()) {
     val gw = FakeGateway()
     gw.handlers["session.resume"] = { snapshot(5) }

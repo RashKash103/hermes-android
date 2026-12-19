@@ -268,6 +268,22 @@ func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen in
 	phrase := s.skin.phrase(s.calls)
 	s.mu.Unlock()
 	s.publish(sess, "message.start", map[string]any{"turn_id": turnID})
+	s.mu.Lock()
+	vanish := strings.Contains(text, "/vanish") && !s.vanished[sess.id+"\x00"+text]
+	s.mu.Unlock()
+	if vanish {
+		// A turn that dies without a word, as when Hermes restarts mid-turn: the user's row
+		// stays and nothing follows it. The app sees it once it reads the thread again.
+		s.mu.Lock()
+		if s.vanished == nil {
+			s.vanished = map[string]bool{}
+		}
+		s.vanished[sess.id+"\x00"+text] = true
+		sess.running = false
+		sess.cancelTurn = nil
+		s.mu.Unlock()
+		return
+	}
 	// Hermes' thinking phrase for the model call; cleared when the call returns (agent/turn_api_call.py).
 	s.publish(sess, "thinking.delta", map[string]any{"text": phrase})
 	var reply strings.Builder

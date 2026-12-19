@@ -153,6 +153,27 @@ object TranscriptReducer {
     running = false,
   )
 
+  /** Ends a turn Hermes no longer runs but never closed: what streamed so far stays as it is. */
+  fun idle(t: Transcript): Transcript = if (!t.running) {
+    t
+  } else {
+    t.copy(
+      items = t.items.map {
+        when {
+          it is TranscriptItem.Assistant && it.streaming -> it.copy(streaming = false)
+          it is TranscriptItem.Thinking && it.streaming -> it.copy(streaming = false)
+          else -> it
+        }
+      },
+      running = false,
+      turnComplete = true,
+      compacting = false,
+      status = null,
+      thinking = null,
+      step = null,
+    )
+  }
+
   /** The screen showed the pane Hermes asked for. */
   fun revealed(t: Transcript): Transcript = t.copy(reveal = null)
 

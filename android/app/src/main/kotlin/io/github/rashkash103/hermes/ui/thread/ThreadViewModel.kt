@@ -476,6 +476,21 @@ class ThreadViewModel @Inject constructor(
     rewind(rowId, prompt.text)
   }
 
+  /** Reads the thread again: a reply may have come while the phone was away. */
+  fun checkReply() {
+    viewModelScope.launch {
+      repository.reload()
+      val t = repository.transcript.value ?: return@launch
+      if (io.github.rashkash103.hermes.ui.components.unanswered(t.items, t.running) != null) notice.value = "Still no reply. Send it again, or edit it."
+    }
+  }
+
+  /** Sends a message that got no reply again, in its own place rather than as a copy. */
+  fun resend(item: TranscriptItem.User) {
+    val rowId = item.rowId ?: return
+    rewind(rowId, item.text)
+  }
+
   private fun rewind(rowId: Long, text: String) {
     viewModelScope.launch { repository.rewind(rowId, text)?.let { notice.value = it } }
   }
