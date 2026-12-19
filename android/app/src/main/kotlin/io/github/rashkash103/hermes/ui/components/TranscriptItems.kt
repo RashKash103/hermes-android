@@ -97,7 +97,7 @@ fun TranscriptRow(
   modifier: Modifier = Modifier,
 ) {
   when (item) {
-    is TranscriptItem.User -> UserMessage(item, modifier)
+    is TranscriptItem.User -> UserMessage(item, modifier, onQueued = actions.onQueued)
     is TranscriptItem.Assistant -> AssistantMessage(item, modifier)
     is TranscriptItem.Thinking -> ThinkingBlock(item, modifier)
     is TranscriptItem.Tool -> ToolCard(item, modifier, onReviewMemory = actions.onReviewMemory)
@@ -119,7 +119,7 @@ fun TranscriptRow(
 }
 
 @Composable
-fun UserMessage(item: TranscriptItem.User, modifier: Modifier = Modifier) {
+fun UserMessage(item: TranscriptItem.User, modifier: Modifier = Modifier, onQueued: (key: String, retry: Boolean) -> Unit = { _, _ -> }) {
   Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
     if (item.steer) {
       Text("Steered the run", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 2.dp, end = 8.dp))
@@ -131,7 +131,7 @@ fun UserMessage(item: TranscriptItem.User, modifier: Modifier = Modifier) {
       modifier = Modifier
         .widthIn(max = 520.dp)
         .padding(start = 48.dp)
-        .semantics { if (item.pending) stateDescription = "Sending" },
+        .semantics { if (item.pending) stateDescription = if (item.queued) "Waiting to send" else "Sending" },
     ) {
       SelectionContainer {
         Text(
@@ -142,7 +142,37 @@ fun UserMessage(item: TranscriptItem.User, modifier: Modifier = Modifier) {
         )
       }
     }
+    if (item.queued) QueuedNote(item, onQueued)
     Reactions(item.reactions, alignEnd = true)
+  }
+}
+
+/** Under an outbox message: that it waits for the phone to be online, or why it was refused. */
+@Composable
+private fun QueuedNote(item: TranscriptItem.User, onQueued: (key: String, retry: Boolean) -> Unit) {
+  val colors = MaterialTheme.colorScheme
+  val error = item.queuedError
+  Row(
+    verticalAlignment = Alignment.CenterVertically,
+    modifier = Modifier.padding(top = 4.dp, end = 8.dp).testTag("queued-note"),
+  ) {
+    Icon(
+      painterResource(if (error == null) R.drawable.ic_schedule else R.drawable.ic_error),
+      null,
+      Modifier.size(14.dp),
+      tint = if (error == null) colors.onSurfaceVariant else colors.error,
+    )
+    Text(
+      if (error == null) "  Sends when you're back online" else "  Not sent: $error",
+      style = MaterialTheme.typography.labelSmall,
+      color = if (error == null) colors.onSurfaceVariant else colors.error,
+    )
+  }
+  if (error != null) {
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+      androidx.compose.material3.TextButton(onClick = { onQueued(item.key, false) }, modifier = Modifier.testTag("queued-drop")) { Text("Remove") }
+      androidx.compose.material3.TextButton(onClick = { onQueued(item.key, true) }, modifier = Modifier.testTag("queued-retry")) { Text("Try again") }
+    }
   }
 }
 

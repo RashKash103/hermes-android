@@ -12,7 +12,7 @@ import (
 // ThreadClient is threads.Client.
 type ThreadClient interface {
 	Summary(ctx context.Context, sessionID string) (*threads.Summary, error)
-	Send(ctx context.Context, sessionID, text string) error
+	Send(ctx context.Context, sessionID, text, submission string) error
 	Interrupt(ctx context.Context, sessionID string) error
 }
 
@@ -53,12 +53,14 @@ func (s *Server) threadSend(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		Text string `json:"text"`
+		// SubmissionID makes a retry the same message (the app's outbox).
+		SubmissionID string `json:"submission_id"`
 	}
 	if err := decodeStrict(r.Body, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
-	if err := s.Threads.Send(r.Context(), id, req.Text); err != nil {
+	if err := s.Threads.Send(r.Context(), id, req.Text, req.SubmissionID); err != nil {
 		s.threadError(w, "send", err)
 		return
 	}

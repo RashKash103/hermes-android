@@ -261,8 +261,11 @@ class BridgeApi(
   }
 
   /** Sends [text] to a thread as the user, e.g. a reply from a notification. */
-  suspend fun sendMessage(creds: BridgeCredentials, sessionId: String, text: String) {
-    signed(creds, "POST", "/v1/sessions/${enc(sessionId)}/messages", buildJsonObject { put("text", text) })
+  suspend fun sendMessage(creds: BridgeCredentials, sessionId: String, text: String, submissionId: String? = null) {
+    signed(creds, "POST", "/v1/sessions/${enc(sessionId)}/messages", buildJsonObject {
+      put("text", text)
+      submissionId?.let { put("submission_id", it) }
+    })
   }
 
   /** Stops a thread's running turn. */

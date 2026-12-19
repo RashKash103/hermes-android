@@ -10,6 +10,8 @@ import io.github.rashkash103.hermes.data.TranscriptItem
 import io.github.rashkash103.hermes.data.Folder
 import io.github.rashkash103.hermes.data.ForegroundReporter
 import io.github.rashkash103.hermes.data.ValueAnswers
+import io.github.rashkash103.hermes.data.OutboxItem
+import io.github.rashkash103.hermes.data.Outbox
 import io.github.rashkash103.hermes.core.rpc.string
 import io.github.rashkash103.hermes.core.rpc.RpcException
 import io.github.rashkash103.hermes.data.FileTooLarge
@@ -73,8 +75,13 @@ data class ThreadUiState(
   val prefill: String? = null,
   /** Files on their way into the next message. */
   val attachments: List<Attachment> = emptyList(),
+  /** This thread's messages in the outbox, oldest first. */
+  val outbox: List<OutboxItem> = emptyList(),
 ) {
   val canSend: Boolean get() = transcript != null && connection == ConnectionState.Connected
+
+  /** Offline in a thread that's already open: a message goes to the outbox. */
+  val canQueue: Boolean get() = transcript != null && connection != ConnectionState.Connected
 
   /** The picker shows only when Hermes has more than one model to offer. */
   val canPickModel: Boolean get() = models.options?.hasChoice == true && transcript?.model != null
@@ -90,6 +97,7 @@ class ThreadViewModel @Inject constructor(
   private val runs: RunBoard? = null,
   private val valueSender: ValueAnswers? = null,
   private val files: FileReader? = null,
+  private val outbox: Outbox? = null,
 ) : ViewModel() {
   private val onScreen = MutableStateFlow(false)
   private var reported: String? = null
@@ -121,11 +129,16 @@ class ThreadViewModel @Inject constructor(
       .combine(combine(commands, prefill, attachments) { c, p, a -> Triple(c, p, a) }) { s, (c, p, a) ->
         s.copy(commands = c, prefill = p, attachments = a)
       }
+      .combine(outbox?.items ?: kotlinx.coroutines.flow.flowOf(emptyList())) { s, queued ->
+        s.copy(outbox = queued.filter { it.sessionId == s.transcript?.sessionId })
+      }
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ThreadUiState())
 
   private var started = false
 
   init {
+    // The bridge is back: send the outbox now rather than after the worker's backoff.
+    outbox?.let { box -> viewModelScope.launch { repository.connection.collect { if (it == ConnectionState.Connected) box.kick() } } }
     // Reload the catalog when a thread opens, after a reconnect, and when Hermes says it changed.
     val opened = combine(repository.transcript.map { it?.sessionId }, repository.connection) { id, c ->
       id.takeIf { c == ConnectionState.Connected }
@@ -275,6 +288,10 @@ class ThreadViewModel @Inject constructor(
    * otherwise it is a message.
    */
   fun send(text: String) {
+    if (repository.connection.value != ConnectionState.Connected) {
+      queue(text)
+      return
+    }
     val files = attachments.value
     if (files.any { it.state == Attachment.State.Uploading }) return
     if (files.any { it.state == Attachment.State.Ready } && repository.transcript.value?.running != true &&
@@ -314,6 +331,31 @@ class ThreadViewModel @Inject constructor(
         if (outcome is CommandOutcome.Prefill) prefill.value = outcome.text
       }
     }
+  }
+
+  /** Offline: a plain message for an open thread goes to the outbox; anything else waits. */
+  private fun queue(text: String) {
+    val message = text.trim()
+    val sessionId = repository.transcript.value?.sessionId
+    val box = outbox
+    notice.value = when {
+      message.isEmpty() -> return
+      box == null || sessionId == null -> "You're offline. Try again once Hermes is back."
+      SlashCommands.parse(message) != null -> "Commands need Hermes online. Try again once it's back."
+      attachments.value.isNotEmpty() -> "Files need Hermes online. Try again once it's back."
+      !Outbox.fits(message) -> "That's too long to send offline."
+      else -> {
+        viewModelScope.launch { box.add(sessionId, message) }
+        return
+      }
+    }
+  }
+
+  /** A refused outbox message: send it again, or drop it. */
+  fun queued(key: String, retry: Boolean) {
+    val box = outbox ?: return
+    val id = key.removePrefix(QUEUED_KEY)
+    viewModelScope.launch { if (retry) box.retry(id) else box.drop(id) }
   }
 
   /** Reads and queues each picked or shared file (content:// URIs) for the next message. */
@@ -466,3 +508,6 @@ private const val FILE_WAIT_MS = 30_000L
 
 /** How long an attachment waits for a new thread to open before trying anyway. */
 private const val OPEN_WAIT_MS = 15_000L
+
+/** The transcript key of an outbox message's bubble. */
+internal const val QUEUED_KEY = "outbox-"

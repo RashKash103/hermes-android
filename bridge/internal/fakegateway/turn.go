@@ -24,7 +24,17 @@ func (s *Server) submit(c *conn, id, text, submissionID string) (any, *rpcError)
 		s.mu.Unlock()
 		return nil, refusal("invalid_params", map[string]any{"fields": []string{"submission_id"}})
 	}
+	// Hermes keys an admission on its submission id: the same id again is the same turn.
+	if adm, ok := sess.submissions[submissionID]; ok {
+		s.mu.Unlock()
+		return map[string]any{"admission_id": adm, "ref": map[string]any{"profile_id": s.ProfileID, "session_id": id},
+			"sequence": sess.seq, "status": "queued", "outcome": nil, "authority_epoch": 3, "execution_generation": nil}, nil
+	}
+	if sess.submissions == nil {
+		sess.submissions = map[string]string{}
+	}
 	if sess.running {
+		sess.submissions[submissionID] = fmtID("adm")
 		// Busy sessions steer by default.
 		sess.steers = append(sess.steers, text)
 		s.mu.Unlock()
@@ -34,6 +44,7 @@ func (s *Server) submit(c *conn, id, text, submissionID string) (any, *rpcError)
 	sess.generation++
 	sess.running = true
 	sess.admission = fmtID("adm")
+	sess.submissions[submissionID] = sess.admission
 	ctx, cancel := context.WithCancel(context.Background())
 	sess.cancelTurn = cancel
 	sess.appendMessage("user", text)

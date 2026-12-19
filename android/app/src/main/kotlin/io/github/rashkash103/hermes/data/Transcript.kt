@@ -20,6 +20,10 @@ sealed interface TranscriptItem {
     val rowId: Long? = null,
     val reactions: List<Reaction> = emptyList(),
     val steer: Boolean = false,
+    /** In the outbox: written offline, sent once the phone is back online. */
+    val queued: Boolean = false,
+    /** Why the bridge refused a queued message. */
+    val queuedError: String? = null,
   ) : TranscriptItem
 
   /** A run of the reply, one segment between tool calls. */

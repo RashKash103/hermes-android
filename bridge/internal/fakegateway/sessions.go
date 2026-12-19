@@ -141,10 +141,12 @@ type session struct {
 	steers     []string
 	children   map[string]*child // delegated children by subagent_id
 	attached   []string          // files queued for the next turn
-	prompts    map[string]*prompt
-	srqs       map[string]*serverRequest
-	subs       map[*conn]string // conn -> subscription id
-	deleted    bool
+	// submissions maps each submission id to its admission: a repeat is the same turn.
+	submissions map[string]string
+	prompts     map[string]*prompt
+	srqs        map[string]*serverRequest
+	subs        map[*conn]string // conn -> subscription id
+	deleted     bool
 	// projectID is the row's project_id: nil infers from folders, "" is detached (Home).
 	projectID *string
 }

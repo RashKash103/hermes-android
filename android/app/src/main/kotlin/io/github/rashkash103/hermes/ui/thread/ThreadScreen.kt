@@ -146,6 +146,7 @@ fun ThreadRoute(
       onPrefillUsed = viewModel::prefillUsed,
       onOpenSubagent = onOpenSubagent,
       onReviewMemory = onReviewMemory,
+      onQueued = viewModel::queued,
       onAttach = viewModel::attach,
       onRemoveAttachment = viewModel::removeAttachment,
     ),
@@ -171,6 +172,7 @@ data class ThreadEventActions(
   val onOpenSubagent: (sessionId: String, Subagent) -> Unit = { _, _ -> },
   /** Open the memory writes waiting for review. */
   val onReviewMemory: (() -> Unit)? = null,
+  val onQueued: (key: String, retry: Boolean) -> Unit = { _, _ -> },
   val onConnection: (opId: String, skip: List<String>, finish: Boolean) -> Unit = { _, _, _ -> },
   val onSwitchModel: (model: String, provider: String?) -> Unit = { _, _ -> },
   val onDismissNotification: (String) -> Unit = {},
@@ -294,7 +296,7 @@ fun ThreadScreen(
     snackbarHost = { SnackbarHost(snackbar) },
     bottomBar = {
       Composer(
-        enabled = state.canSend,
+        enabled = state.canSend || state.canQueue,
         running = state.transcript?.running == true,
         hint = if (state.isMain) "Hermes' reply also goes to your Matrix chat. Your message stays here." else null,
         onSend = { text ->
@@ -346,9 +348,19 @@ fun ThreadScreen(
           onValue = events.onValue,
           onOpenSubagent = { agent -> events.onOpenSubagent(transcript.sessionId, agent) },
           onReviewMemory = events.onReviewMemory,
+          onQueued = events.onQueued,
         )
+        val shown = if (state.outbox.isEmpty()) {
+          transcript
+        } else {
+          transcript.copy(
+            items = transcript.items + state.outbox.map {
+              TranscriptItem.User(QUEUED_KEY + it.id, it.text, pending = it.error == null, queued = true, queuedError = it.error)
+            },
+          )
+        }
         Box(Modifier.fillMaxSize()) {
-          TranscriptList(transcript, actions, listState)
+          TranscriptList(shown, actions, listState)
           FloatingHearts(transcript.vibes)
         }
       }

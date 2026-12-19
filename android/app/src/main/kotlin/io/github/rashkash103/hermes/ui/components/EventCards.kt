@@ -78,6 +78,8 @@ data class TranscriptActions(
   val onOpenSubagent: ((Subagent) -> Unit)? = null,
   /** Open the memory writes waiting for review; null where that can't be done. */
   val onReviewMemory: (() -> Unit)? = null,
+  /** A refused outbox message: send it again, or drop it. */
+  val onQueued: (key: String, retry: Boolean) -> Unit = { _, _ -> },
 )
 
 /** A small label row: icon and text, used as the header of every card here. */

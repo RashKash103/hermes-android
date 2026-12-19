@@ -578,3 +578,17 @@ fun MemoryReviewEmpty() = HermesTheme(dynamicColor = false) {
     onBack = {}, onRefresh = {}, onRemember = {}, onDiscard = {}, now = now,
   )
 }
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ThreadOutbox() = Thread(
+  ThreadUiState(
+    SampleThreads.finished,
+    ConnectionState.Waiting(kotlin.time.Duration.parse("8s"), "disconnected"),
+    outbox = listOf(
+      io.github.rashkash103.hermes.data.OutboxItem("out_a1", SampleThreads.finished.sessionId, "Try again with sudo, please", 1, error = "Hermes refused it"),
+      io.github.rashkash103.hermes.data.OutboxItem("out_b2", SampleThreads.finished.sessionId, "And clear the npm cache too", 2),
+    ),
+  ),
+)

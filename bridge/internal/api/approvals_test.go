@@ -162,6 +162,28 @@ func TestThreadFromANotification(t *testing.T) {
 		t.Fatalf("reply: %d %s", resp.StatusCode, b)
 	}
 	c.waitEvent(ctx, "message.complete")
+
+	// The outbox names its message, so a retry after a lost reply doesn't send it twice.
+	queued := map[string]any{"text": "sent from the outbox", "submission_id": "out_7d1c9a2b"}
+	for range 2 {
+		if resp, b := d.do("POST", "/v1/sessions/"+sid+"/messages", queued); resp.StatusCode != 202 {
+			t.Fatalf("outbox send: %d %s", resp.StatusCode, b)
+		}
+	}
+	c.waitEvent(ctx, "message.complete")
+	if resp, b := d.do("POST", "/v1/sessions/"+sid+"/messages", map[string]any{"text": "x", "submission_id": "bad id!"}); resp.StatusCode != 400 {
+		t.Fatalf("bad submission id: %d %s", resp.StatusCode, b)
+	}
+	snap := c.call(ctx, "session.resume", map[string]any{"session_id": sid})["result"].(map[string]any)
+	n := 0
+	for _, m := range snap["messages"].([]any) {
+		if row := m.(map[string]any); row["role"] == "user" && row["content"] == "sent from the outbox" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("the outbox message is in the thread %d times", n)
+	}
 }
 
 // A sudo password from the phone: only through REST with the approval key, never on the socket,

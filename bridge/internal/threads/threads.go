@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -134,7 +135,19 @@ const MaxMessage = 16 << 10
 
 // Send sends text to the thread as the user, through the same check the app socket's
 // prompt.submit goes through (proxy.MessageRefusal).
-func (c *Client) Send(ctx context.Context, sessionID, text string) error {
+// submissionPattern bounds a caller's submission id.
+var submissionPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{8,64}$`)
+
+// ValidSubmission reports whether id can be a caller's submission id.
+func ValidSubmission(id string) bool { return submissionPattern.MatchString(id) }
+
+// Send submits text as the user's next message. A non-empty submission names the message: Hermes
+// keys its turn on it, so sending it again (a retry after a lost reply) is the same message, not a
+// second one.
+func (c *Client) Send(ctx context.Context, sessionID, text, submission string) error {
+	if submission != "" && !ValidSubmission(submission) {
+		return &RefusedError{"invalid_request", "submission_id is 8 to 64 letters, digits, _ or -"}
+	}
 	if strings.TrimSpace(text) == "" || len(text) > MaxMessage || !utf8.ValidString(text) {
 		return &RefusedError{"invalid_request", "text is required, at most 16 KiB"}
 	}
@@ -150,10 +163,13 @@ func (c *Client) Send(ctx context.Context, sessionID, text string) error {
 	if code, msg := proxy.MessageRefusal(text, snap.Approval); code != "" {
 		return &RefusedError{code, msg}
 	}
-	id := make([]byte, 8)
-	_, _ = rand.Read(id)
+	if submission == "" {
+		id := make([]byte, 8)
+		_, _ = rand.Read(id)
+		submission = hex.EncodeToString(id)
+	}
 	_, err = gateway.Call(ctx, conn.WS, 2, "prompt.submit", map[string]any{
-		"session_id": sessionID, "text": text, "submission_id": "bridge-" + hex.EncodeToString(id),
+		"session_id": sessionID, "text": text, "submission_id": "bridge-" + submission,
 	})
 	return refused(err)
 }

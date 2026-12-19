@@ -206,6 +206,13 @@ object AppModule {
 
   @Provides
   @Singleton
+  fun outbox(@ApplicationContext context: Context) = io.github.rashkash103.hermes.data.Outbox(
+    file = java.io.File(context.filesDir, "outbox.json"),
+    schedule = { io.github.rashkash103.hermes.capture.OutboxWorker.schedule(context) },
+  )
+
+  @Provides
+  @Singleton
   fun fileReader(@ApplicationContext context: Context): io.github.rashkash103.hermes.data.FileReader =
     io.github.rashkash103.hermes.data.AndroidFileReader(context.contentResolver)
 
