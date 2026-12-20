@@ -179,6 +179,19 @@ wait_for 'text="Search threads"' 30
 # Waiting on the user, so under "Needs you"; and pinned, so on the list too.
 wait_for "Needs you" 30
 wait_for 'text="Ship the fix"' 30
+# Back in, unpin it and finish it: it folds into a card, and leaves the list as it was for what
+# follows (on a short screen, the rows below would be pushed out of reach).
+tap "Which branch should it go to?"
+wait_for "Message Hermes" 30
+tap "Which branch should it go to?"
+tap "Unpin"
+wait_for 'text="Pin"' 30
+adb shell input keyevent KEYCODE_BACK
+sleep 1
+tap "Message Hermes"
+adb shell input text "7734%s/progress%sdone"
+tap "Send"
+wait_for "Merged and deployed" 60
 
 echo "== A routine's runs as one timeline"
 hide_keyboard
