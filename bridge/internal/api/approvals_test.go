@@ -214,12 +214,7 @@ func TestSudoAnsweredWithTheApprovalKey(t *testing.T) {
 	c.read(ctx)
 	sid := c.call(ctx, "session.create", map[string]any{"source": "gui"})["result"].(map[string]any)["session_id"].(string)
 	c.call(ctx, "prompt.submit", map[string]any{"session_id": sid, "text": "install it /sudo", "submission_id": "a"})
-	var srq string
-	for srq == "" {
-		if m := c.read(ctx); m["method"] == "sudo" {
-			srq = m["id"].(string)
-		}
-	}
+	srq := c.waitRequest(ctx, "sudo")
 	// Answering on the socket is dropped: the request stays open.
 	raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": srq, "result": map[string]any{"value": "from-the-socket"}})
 	if err := ws.Write(ctx, websocket.MessageText, raw); err != nil {
@@ -272,12 +267,7 @@ func TestSecretSkippedWithTheDeviceKey(t *testing.T) {
 	c.read(ctx)
 	sid := c.call(ctx, "session.create", map[string]any{"source": "gui"})["result"].(map[string]any)["session_id"].(string)
 	c.call(ctx, "prompt.submit", map[string]any{"session_id": sid, "text": "weather /secret", "submission_id": "a"})
-	var srq string
-	for srq == "" {
-		if m := c.read(ctx); m["method"] == "secret" {
-			srq = m["id"].(string)
-		}
-	}
+	srq := c.waitRequest(ctx, "secret")
 	if resp, b := d.do("POST", "/v1/requests/"+srq+"/value", map[string]any{"session_id": sid, "value": ""}); resp.StatusCode != 204 {
 		t.Fatalf("skip: %d %s", resp.StatusCode, b)
 	}

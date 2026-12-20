@@ -196,6 +196,9 @@ type rpc struct {
 	ws     *websocket.Conn
 	nextID int
 	events []map[string]any
+	// requests are the gateway's own requests (sudo, secret) seen while waiting for something
+	// else: one can arrive before the response to the call that caused it.
+	requests []map[string]any
 }
 
 func (c *rpc) read(ctx context.Context) map[string]any {
@@ -226,8 +229,32 @@ func (c *rpc) call(ctx context.Context, method string, params any) map[string]an
 			c.events = append(c.events, m["params"].(map[string]any))
 			continue
 		}
+		if _, isRequest := m["method"].(string); isRequest {
+			c.requests = append(c.requests, m)
+			continue
+		}
 		if v, ok := m["id"].(float64); ok && int(v) == id {
 			return m
+		}
+	}
+}
+
+// waitRequest returns the id of the gateway's next request with the given method.
+func (c *rpc) waitRequest(ctx context.Context, method string) string {
+	c.t.Helper()
+	for i, m := range c.requests {
+		if m["method"] == method {
+			c.requests = append(c.requests[:i:i], c.requests[i+1:]...)
+			return m["id"].(string)
+		}
+	}
+	for {
+		m := c.read(ctx)
+		switch {
+		case m["method"] == method:
+			return m["id"].(string)
+		case m["method"] == "event":
+			c.events = append(c.events, m["params"].(map[string]any))
 		}
 	}
 }
