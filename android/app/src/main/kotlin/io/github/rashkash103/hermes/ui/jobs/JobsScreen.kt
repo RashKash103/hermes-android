@@ -197,9 +197,10 @@ fun JobsScreen(
   val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
   val snackbar = remember { SnackbarHostState() }
   LaunchedEffect(state.notice) {
+    // Show, then clear: clearing first changes the key and cancels this effect, snackbar and all.
     state.notice?.let {
-      onNoticeShown()
       snackbar.showSnackbar(it)
+      onNoticeShown()
     }
   }
   var removing by rememberSaveable { mutableStateOf<String?>(null) }
@@ -246,9 +247,7 @@ fun JobsScreen(
   ) { padding ->
     PullToRefreshBox(state.refreshing, onRefresh, Modifier.fillMaxSize().padding(padding)) {
       when {
-        jobs == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-          LoadingIndicator(Modifier.size(48.dp).testTag("jobs-loading"))
-        }
+        jobs == null -> io.github.rashkash103.hermes.ui.components.SyncBar(true, tag = "jobs-loading")
         jobs.isEmpty() -> NoJobs(state.error)
         else -> LazyColumn(
           contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
@@ -333,18 +332,13 @@ private fun JobCard(
       Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
           Text(job.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-          Text(
-            listOfNotNull(
-              job.schedule.ifBlank { null },
-              when {
-                job.state == "completed" -> "Done"
-                job.paused -> "Paused"
-                else -> job.nextRun?.let { "runs ${moment(it, now, zone)}" }
-              },
-            ).joinToString(" · "),
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (job.paused) colors.onSurfaceVariant else colors.primary,
-          )
+          val tint = if (job.paused) colors.onSurfaceVariant else colors.primary
+          if (job.schedule.isNotBlank()) ScheduleText(job.schedule, MaterialTheme.typography.bodyMedium, tint)
+          when {
+            job.state == "completed" -> "Done"
+            job.paused -> "Paused"
+            else -> job.nextRun?.let { "Next run ${moment(it, now, zone)}" }
+          }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant) }
         }
         if (busy) LoadingIndicator(Modifier.size(32.dp).testTag("job-busy"))
         Switch(

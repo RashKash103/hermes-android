@@ -150,6 +150,7 @@ dependencies {
   androidTestImplementation(composeBom)
 
   implementation(libs.androidx.biometric)
+  implementation(libs.cron.descriptor)
   implementation(libs.androidx.work.runtime)
   implementation(libs.androidx.glance.appwidget)
   implementation(libs.androidx.glance.material3)

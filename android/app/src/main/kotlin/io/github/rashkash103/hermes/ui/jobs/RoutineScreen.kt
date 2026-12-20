@@ -199,7 +199,7 @@ fun RoutineScreen(
           Column {
             Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge)
             if (schedule.isNotBlank()) {
-              Text(schedule, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+              ScheduleText(schedule, MaterialTheme.typography.labelMedium, MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
             }
           }
         },
@@ -209,9 +209,7 @@ fun RoutineScreen(
     val runs = state.runs
     PullToRefreshBox(state.refreshing, onRefresh, Modifier.fillMaxSize().padding(padding)) {
       when {
-        runs == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-          LoadingIndicator(Modifier.size(48.dp).testTag("routine-loading"))
-        }
+        runs == null -> io.github.rashkash103.hermes.ui.components.SyncBar(true, tag = "routine-loading")
         runs.isEmpty() -> LazyColumn(Modifier.fillMaxSize().testTag("routine-empty"), verticalArrangement = Arrangement.Center) {
           item {
             Text(
