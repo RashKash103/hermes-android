@@ -1,0 +1,103 @@
+# Builds the signed release APKs for a version tag (v1.2.3) and publishes them as a GitHub
+# release, with their SHA-256 sums. Tag a commit whose checks (android, e2e) passed on main.
+#
+# Signing uses repository secrets: HERMES_RELEASE_KEYSTORE (the PKCS12 keystore, base64),
+# HERMES_RELEASE_STORE_PASSWORD and HERMES_RELEASE_KEY_ALIAS. They reach only the build step.
+# The APKs are checked against the signing certificate below, so a changed key fails the
+# release instead of shipping an update that phones would refuse to install.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  # SHA-256 of the release signing certificate.
+  SIGNING_CERT_SHA256: a997b52d60872465857fddb9941b531ac37895edb587f7451a631b41aa0a272f
+
+jobs:
+  apks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb  # v6.5.0
+        with:
+          cache-read-only: true
+
+      - name: Download Gradle
+        run: |
+          for attempt in 1 2 3 4 5; do
+            ./gradlew --version --console=plain && exit 0
+            echo "::warning::Gradle download failed (attempt $attempt), retrying"
+            sleep $((attempt * 10))
+          done
+          exit 1
+
+      - name: Build the signed APKs
+        env:
+          HERMES_VERSION: ${{ github.ref_name }}
+          KEYSTORE_BASE64: ${{ secrets.HERMES_RELEASE_KEYSTORE }}
+          HERMES_RELEASE_STORE_PASSWORD: ${{ secrets.HERMES_RELEASE_STORE_PASSWORD }}
+          HERMES_RELEASE_KEY_ALIAS: ${{ secrets.HERMES_RELEASE_KEY_ALIAS }}
+          HERMES_FIREBASE_PROJECT_ID: ${{ secrets.HERMES_FIREBASE_PROJECT_ID }}
+          HERMES_FIREBASE_APP_ID: ${{ secrets.HERMES_FIREBASE_APP_ID }}
+          HERMES_FIREBASE_API_KEY: ${{ secrets.HERMES_FIREBASE_API_KEY }}
+          HERMES_FIREBASE_SENDER_ID: ${{ secrets.HERMES_FIREBASE_SENDER_ID }}
+        run: |
+          [[ "$HERMES_VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "::error::not a version tag: $HERMES_VERSION"; exit 1; }
+          [ -n "$KEYSTORE_BASE64" ] || { echo "::error::HERMES_RELEASE_KEYSTORE is not set"; exit 1; }
+          export HERMES_RELEASE_KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
+          trap 'rm -f "$HERMES_RELEASE_KEYSTORE_FILE"' EXIT
+          (umask 077 && printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$HERMES_RELEASE_KEYSTORE_FILE")
+          ./gradlew --console=plain --no-daemon assembleFossRelease assembleFcmRelease
+
+      - name: Check the signatures and name the files
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          apksigner=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 | sort -V | tail -1)/apksigner
+          mkdir -p "$RUNNER_TEMP/dist"
+          for flavor in foss fcm; do
+            apk=app/build/outputs/apk/$flavor/release/app-$flavor-release.apk
+            "$apksigner" verify --print-certs "$apk" > "$RUNNER_TEMP/certs.txt"
+            grep -q "certificate SHA-256 digest: $SIGNING_CERT_SHA256" "$RUNNER_TEMP/certs.txt" \
+              || { echo "::error::$flavor APK isn't signed with the release key"; cat "$RUNNER_TEMP/certs.txt"; exit 1; }
+            cp "$apk" "$RUNNER_TEMP/dist/hermes-${TAG#v}-$flavor.apk"
+          done
+          cd "$RUNNER_TEMP/dist" && sha256sum -- *.apk > SHA256SUMS && cat SHA256SUMS
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd "$RUNNER_TEMP/dist"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber ./*.apk SHA256SUMS
+          else
+            prerelease=()
+            [[ "$TAG" == *-* ]] && prerelease=(--prerelease)
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
+              --title "Hermes $TAG" "${prerelease[@]}" ./*.apk SHA256SUMS
+          fi

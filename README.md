@@ -15,8 +15,8 @@ and the small bridge that connects it to the agent's gateway.
   relays the gateway's JSON-RPC WebSocket, and sends push notifications.
 - **`contract/`**: what the two share: the bridge's OpenAPI description, the push payload
   schema, signing test vectors, and the vendored upstream Hermes gateway contract.
-- **`docs/`**: [spike findings](docs/spikes/README.md), [deployment](docs/deploy.md) and
-  [testing](docs/testing.md).
+- **`docs/`**: [spike findings](docs/spikes/README.md), [deployment](docs/deploy.md),
+  [testing](docs/testing.md) and [releasing](docs/releasing.md).
 
 ## Status
 

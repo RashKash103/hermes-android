@@ -16,6 +16,18 @@ fun firebaseValue(name: String): String =
     ?: providers.environmentVariable("HERMES_FIREBASE_${name.uppercase()}").orNull
     ?: "")
 
+// Releases take their version from the tag (v1.2.3 → versionName 1.2.3, versionCode 1002003);
+// other builds are 0.1.0-dev.
+val releaseVersion: String? = providers.environmentVariable("HERMES_VERSION").orNull?.removePrefix("v")
+fun versionCodeOf(version: String): Int {
+  val (major, minor, patch) = version.substringBefore('-').split('.').map { it.toInt() } + listOf(0, 0, 0)
+  return major * 1_000_000 + minor * 1_000 + patch
+}
+
+// Release signing comes from the environment (CI secrets), never from the repository. Without it
+// a release build is unsigned, as on any machine but CI.
+val releaseKeystore: String? = providers.environmentVariable("HERMES_RELEASE_KEYSTORE_FILE").orNull
+
 android {
   namespace = "io.github.rashkash103.hermes"
   compileSdk {
@@ -26,8 +38,8 @@ android {
     applicationId = "io.github.rashkash103.hermes"
     minSdk = 36
     targetSdk = 37
-    versionCode = 1
-    versionName = "0.1.0"
+    versionCode = releaseVersion?.let(::versionCodeOf) ?: 1
+    versionName = releaseVersion ?: "0.1.0-dev"
     testInstrumentationRunner = "io.github.rashkash103.hermes.HiltTestRunner"
   }
 
@@ -46,6 +58,18 @@ android {
     }
   }
 
+  signingConfigs {
+    if (releaseKeystore != null) {
+      create("release") {
+        storeFile = file(releaseKeystore)
+        storePassword = providers.environmentVariable("HERMES_RELEASE_STORE_PASSWORD").get()
+        keyAlias = providers.environmentVariable("HERMES_RELEASE_KEY_ALIAS").get()
+        // A PKCS12 keystore's key shares the store's password.
+        keyPassword = providers.environmentVariable("HERMES_RELEASE_STORE_PASSWORD").get()
+      }
+    }
+  }
+
   buildTypes {
     debug {
       applicationIdSuffix = ".debug"
@@ -55,6 +79,15 @@ android {
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+      if (releaseKeystore != null) signingConfig = signingConfigs.getByName("release")
+    }
+    // The release build as R8 and resource shrinking leave it, debug-signed and allowed plain HTTP
+    // to the emulator's host, so the end-to-end test can run against what ships.
+    create("minified") {
+      initWith(getByName("release"))
+      applicationIdSuffix = ".minified"
+      signingConfig = signingConfigs.getByName("debug")
+      matchingFallbacks += "release"
     }
   }
 

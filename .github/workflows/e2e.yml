@@ -1,6 +1,7 @@
-# End to end: the debug app on an Android 16 emulator against the real bridge and the fake
-# Hermes gateway (scripts/e2e.sh): pairing, a streamed reply, and an approval answered with
-# biometrics through the signed endpoint. No model and no credentials are involved.
+# End to end: the debug app, then the minified build (the release as R8 shrinks it), on an
+# Android 16 emulator against the real bridge and the fake Hermes gateway (scripts/e2e.sh):
+# pairing, a streamed reply, and an approval answered with biometrics through the signed
+# endpoint. No model and no credentials are involved.
 name: e2e
 
 on:
@@ -43,7 +44,7 @@ jobs:
 
       - name: Build the app
         working-directory: android
-        run: ./gradlew --console=plain assembleFossDebug
+        run: ./gradlew --console=plain assembleFossDebug assembleFossMinified
 
       # Hardware acceleration for the emulator.
       - name: Enable KVM
@@ -63,7 +64,9 @@ jobs:
           profile: pixel_7
           disable-animations: true
           emulator-options: -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect
-          script: bash scripts/enroll-fingerprint.sh && bash scripts/e2e.sh
+          script: |
+            bash scripts/enroll-fingerprint.sh && bash scripts/e2e.sh
+            E2E_PACKAGE=io.github.rashkash103.hermes.foss.minified bash scripts/e2e.sh android/app/build/outputs/apk/foss/minified/app-foss-minified.apk
 
       - name: Upload what the emulator showed
         if: failure()

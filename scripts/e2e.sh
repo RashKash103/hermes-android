@@ -2,6 +2,7 @@
 # End to end: the app on an emulator against the real bridge and the fake Hermes gateway.
 #
 #   scripts/e2e.sh [app.apk]
+#   E2E_PACKAGE=io.github.rashkash103.hermes.foss.minified scripts/e2e.sh app-foss-minified.apk
 #
 # Needs a booted emulator with a fingerprint enrolled (scripts/enroll-fingerprint.sh), Go, and
 # adb; set ANDROID_SERIAL to pick the emulator. The APK defaults to the foss debug build. It
@@ -15,7 +16,7 @@ apk=${1:-$root/android/app/build/outputs/apk/foss/debug/app-foss-debug.apk}
 out=${E2E_OUT:-$(mktemp -d)}
 work=$(mktemp -d)
 port=${E2E_PORT:-18090}
-package=io.github.rashkash103.hermes.foss.debug
+package=${E2E_PACKAGE:-io.github.rashkash103.hermes.foss.debug}
 pids=()
 
 cleanup() {
