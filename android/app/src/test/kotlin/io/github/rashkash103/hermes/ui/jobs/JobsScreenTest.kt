@@ -55,6 +55,51 @@ class JobsScreenTest {
   }
 
   @Test
+  fun aRoutineOpensItsRunsAndChangeAsksHermes() {
+    val opened = mutableListOf<String>()
+    val changed = mutableListOf<String>()
+    compose.setContent {
+      HermesTheme(dynamicColor = false) {
+        JobsScreen(
+          JobsUiState(jobs = listOf(brief)), onBack = {}, onRefresh = {}, onPause = { _, _ -> }, onRemove = {},
+          onOpen = { opened += it.id }, onChange = { changed += it.id },
+        )
+      }
+    }
+    compose.onNodeWithText("Routines").assertExists()
+    compose.onNodeWithTag("job-change-m1").performClick()
+    assertEquals(listOf("m1"), changed)
+    assertEquals(emptyList<String>(), opened)
+    compose.onNodeWithTag("job-m1").performClick()
+    assertEquals(listOf("m1"), opened)
+  }
+
+  @Test
+  fun theTimelineShowsWhatEachRunSaidAndOpensIt() {
+    val opened = mutableListOf<String>()
+    compose.setContent {
+      HermesTheme(dynamicColor = false) {
+        RoutineScreen(
+          "Morning brief", "every day at 08:00",
+          RoutineUiState(
+            runs = listOf(
+              io.github.rashkash103.hermes.data.RoutineRun("r2", Instant.parse("2026-12-19T13:00:00Z"), "Rain after **4pm**."),
+              io.github.rashkash103.hermes.data.RoutineRun("r1", Instant.parse("2026-12-18T13:00:00Z"), "[SILENT]"),
+            ),
+          ),
+          onBack = {}, onOpenRun = { opened += it },
+          now = now, zone = ZoneId.of("America/New_York"),
+        )
+      }
+    }
+    compose.onNodeWithTag("run-r2").assertExists()
+    compose.onNodeWithText("Yesterday", substring = true).assertExists()
+    compose.onNodeWithText("nothing new", substring = true).assertExists()
+    compose.onNodeWithText("Open").performClick()
+    assertEquals(listOf("r1"), opened)
+  }
+
+  @Test
   fun noJobsSaysHowToMakeOne() {
     compose.setContent {
       HermesTheme(dynamicColor = false) {

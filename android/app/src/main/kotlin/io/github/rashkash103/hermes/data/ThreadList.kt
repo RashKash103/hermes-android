@@ -30,11 +30,16 @@ data class ThreadSummary(
   val label: String get() = title?.takeIf { it.isNotBlank() } ?: preview.lineSequence().firstOrNull()?.takeIf { it.isNotBlank() } ?: "Untitled thread"
 }
 
-/** A page of the thread list. [main] is set on the first page when not searching. */
+/**
+ * A page of the thread list. [main] is set on the first page when not searching, and so is
+ * [routine]: the newest scheduled run with something to say (or, failing that, the newest run), for
+ * the Routines row. Runs of scheduled jobs live under Routines, not in [threads], except in a search.
+ */
 data class ThreadPage(
   val main: ThreadSummary?,
   val threads: List<ThreadSummary>,
   val nextCursor: String?,
+  val routine: ThreadSummary? = null,
 )
 
 /**
@@ -52,7 +57,7 @@ class ThreadListRepository(
     // A page of nothing but silent runs would end the list early: read on to one with something.
     var more = 0
     while (page.threads.isEmpty() && page.main == null && page.nextCursor != null && more++ < MAX_SKIPPED_PAGES) {
-      page = loadPage(q, page.nextCursor)
+      page = loadPage(q, page.nextCursor).copy(routine = page.routine)
     }
     return page
   }
@@ -69,13 +74,18 @@ class ThreadListRepository(
       },
     ).jsonObject
     val next = result.string("next_cursor")
-    if (q != null || cursor != null) return ThreadPage(null, parse(result).filterNot { it.silentRun }, next)
-    val rows = merge(parse(result), treeRows()).filterNot { it.silentRun }
+    val listed = parse(result)
+    if (q != null) return ThreadPage(null, listed.filterNot { it.silentRun }, next)
+    val all = if (cursor != null) listed else merge(listed, treeRows())
+    val rows = all.filterNot { it.source == ROUTINE_SOURCE || it.silentRun }
+    if (cursor != null) return ThreadPage(null, rows, next)
+    val runs = all.filter { it.source == ROUTINE_SOURCE }
+    val routine = runs.firstOrNull { !it.silentRun } ?: runs.firstOrNull()
     val mainId = runCatching { mainSessionId() }.getOrNull()
-      ?: return ThreadPage(null, rows, next)
+      ?: return ThreadPage(null, rows, next, routine)
     val main = rows.firstOrNull { it.id == mainId }
       ?: ThreadSummary(mainId, null, "", "", null, running = false, source = "matrix")
-    return ThreadPage(main, rows.filterNot { it.id == mainId }, next)
+    return ThreadPage(main, rows.filterNot { it.id == mainId }, next, routine)
   }
 
   /**
@@ -121,5 +131,8 @@ class ThreadListRepository(
   }
 }
 
+/** A run of a scheduled job (cron/scheduler.py runs it with platform "cron"). */
+internal const val ROUTINE_SOURCE = "cron"
+
 /** Hermes sessions started by its scheduler or a webhook route, not by a person. */
-internal val AUTOMATED_SOURCES = setOf("cron", "webhook")
+internal val AUTOMATED_SOURCES = setOf(ROUTINE_SOURCE, "webhook")

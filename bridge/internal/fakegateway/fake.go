@@ -92,6 +92,8 @@ type Server struct {
 	artifacts map[string]map[string]any
 	// cron is the profile's scheduled jobs (cron.manage); nil until first read.
 	cron []map[string]any
+	// cronRuns are each job's run sessions, oldest first (plugin.hermes-android.cron_runs).
+	cronRuns map[string][]string
 }
 
 // Start launches the control socket and the WebSocket listener.

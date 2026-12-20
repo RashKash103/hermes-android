@@ -52,6 +52,8 @@ data class ThreadListUiState(
   val memoryPending: Int = 0,
   /** Artifacts the user pinned, newest pin first. */
   val pins: List<io.github.rashkash103.hermes.data.PinnedArtifact> = emptyList(),
+  /** The newest scheduled run worth a look, for the Routines row; runs aren't listed as threads. */
+  val routine: ThreadSummary? = null,
 ) {
   val searching: Boolean get() = query.isNotBlank()
   val folder: Folder? get() = folders.firstOrNull { it.id == folderId }
@@ -263,6 +265,7 @@ class ThreadListViewModel @Inject constructor(
             val older = if (keepLoaded && it.threads.size > page.threads.size) it.threads.drop(page.threads.size).filterNot { t -> t.id in fresh } else emptyList()
             it.copy(
               main = page.main,
+              routine = if (query.isBlank()) page.routine else it.routine,
               threads = page.threads + older,
               nextCursor = if (older.isEmpty()) page.nextCursor else it.nextCursor,
               loading = false,

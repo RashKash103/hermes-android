@@ -141,6 +141,11 @@ temporary file it deletes after, and returns only the text, which the app then s
 Without the plugin, or with no `stt` provider, the app says so and dictation (tap the mic) still
 works, since it runs on the phone.
 
+Routines (scheduled jobs) read the same way: Hermes keeps each run as its own session, and
+`plugin.hermes-android.cron_runs` lists one job's runs (session IDs and start times, read-only from
+Hermes' state database), so the app shows them as one timeline and keeps them out of the thread
+list. Without the plugin the Routines page still lists, pauses and removes jobs.
+
 It also gives the agent a `show_artifact` tool (toolset `hermes-android`, on by default only for
 the CLI's toolsets, which gateway sessions use; messaging platforms don't get it). The agent hands
 over a dashboard, document, web page, diagram, chart, image or table, and the app draws the call as

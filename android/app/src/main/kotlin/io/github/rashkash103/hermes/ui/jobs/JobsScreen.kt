@@ -157,11 +157,18 @@ class JobsViewModel @Inject constructor(
 }
 
 @Composable
-fun JobsRoute(onBack: () -> Unit, viewModel: JobsViewModel = hiltViewModel()) {
+fun JobsRoute(
+  onBack: () -> Unit,
+  onOpen: (ScheduledJob) -> Unit = {},
+  onChange: (ScheduledJob) -> Unit = {},
+  viewModel: JobsViewModel = hiltViewModel(),
+) {
   val state by viewModel.state.collectAsStateWithLifecycle()
   JobsScreen(
     state,
     onBack = onBack,
+    onOpen = onOpen,
+    onChange = onChange,
     onRefresh = viewModel::refresh,
     onPause = viewModel::setPaused,
     onRemove = viewModel::remove,
@@ -169,7 +176,10 @@ fun JobsRoute(onBack: () -> Unit, viewModel: JobsViewModel = hiltViewModel()) {
   )
 }
 
-/** Hermes' scheduled jobs: when each runs next, how its last run went, and pause or remove it. */
+/**
+ * Routines: Hermes' scheduled jobs. When each runs next, how its last run went; pause or remove
+ * one, ask Hermes to change it, or open its runs as one timeline.
+ */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun JobsScreen(
@@ -179,6 +189,8 @@ fun JobsScreen(
   onPause: (ScheduledJob, Boolean) -> Unit,
   onRemove: (ScheduledJob) -> Unit,
   onNoticeShown: () -> Unit = {},
+  onOpen: (ScheduledJob) -> Unit = {},
+  onChange: (ScheduledJob) -> Unit = {},
   now: Instant = Instant.now(),
   zone: ZoneId = ZoneId.systemDefault(),
 ) {
@@ -211,7 +223,7 @@ fun JobsScreen(
     snackbarHost = { SnackbarHost(snackbar) },
     topBar = {
       LargeFlexibleTopAppBar(
-        title = { Text("Scheduled jobs") },
+        title = { Text("Routines") },
         subtitle = {
           Text(
             when {
@@ -252,12 +264,14 @@ fun JobsScreen(
               zone = zone,
               onPause = { onPause(job, it) },
               onRemove = { removing = job.id },
+              onOpen = { onOpen(job) },
+              onChange = { onChange(job) },
               modifier = Modifier.animateItem(),
             )
           }
           item(key = "how") {
             Text(
-              "To schedule something new, ask Hermes in a thread: \"every weekday at 8, brief me on…\".",
+              "To make a new routine, ask Hermes in a thread: \"every weekday at 8, brief me on…\".",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
               modifier = Modifier.padding(horizontal = 4.dp),
@@ -283,7 +297,7 @@ private fun NoJobs(error: String?) {
       }
       Spacer(Modifier.size(24.dp))
       Text(
-        error ?: "No scheduled jobs. Ask Hermes to do something on a schedule, and it shows up here.",
+        error ?: "No routines. Ask Hermes to do something on a schedule, and it shows up here.",
         style = MaterialTheme.typography.bodyLarge,
         color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
@@ -302,10 +316,13 @@ private fun JobCard(
   zone: ZoneId,
   onPause: (Boolean) -> Unit,
   onRemove: () -> Unit,
+  onOpen: () -> Unit,
+  onChange: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val colors = MaterialTheme.colorScheme
   Surface(
+    onClick = onOpen,
     color = colors.surfaceContainer,
     shape = MaterialTheme.shapes.extraLarge,
     modifier = modifier.fillMaxWidth().animateContentSize().testTag("job-${job.id}"),
@@ -361,6 +378,7 @@ private fun JobCard(
           overflow = TextOverflow.Ellipsis,
           modifier = Modifier.weight(1f).testTag("job-last-${job.id}"),
         )
+        TextButton(onClick = onChange, enabled = !busy, modifier = Modifier.testTag("job-change-${job.id}")) { Text("Change") }
         TextButton(onClick = onRemove, enabled = !busy, modifier = Modifier.testTag("job-remove-${job.id}")) { Text("Remove") }
       }
     }

@@ -92,8 +92,29 @@ class ThreadListRepositoryTest {
       }
     }
     val result = ThreadListRepository(g) { null }.load()
-    // A person's thread that says [SILENT] is just a reply.
-    assertEquals(listOf("c2", "u1", "t1"), result.threads.map { it.id })
+    // Scheduled runs go under Routines; a person's thread that says [SILENT] is just a reply.
+    assertEquals(listOf("u1", "t1"), result.threads.map { it.id })
+    // The Routines row shows the newest run with something to say.
+    assertEquals("c2", result.routine?.id)
+    // A search finds runs too, but not the silent ones.
+    val found = ThreadListRepository(g) { null }.load(query = "x").threads.map { it.id }
+    assertEquals(listOf("c2", "u1"), found)
+  }
+
+  @Test
+  fun withOnlySilentRunsTheRoutinesRowShowsTheNewest() = runTest {
+    val g = ThreadRepositoryTest.FakeGateway().apply {
+      handlers["session.list"] = {
+        GatewayJson.parseToJsonElement(
+          """{"sessions":[{"session_id":"c1","source":"cron","last_reply":"[SILENT]","last_active_at":9.0},
+            {"session_id":"c0","source":"cron","last_reply":"NO_REPLY","last_active_at":8.0},
+            {"session_id":"m","source":"gui","title":"Mine","last_reply":"ok","last_active_at":7.0}]}""",
+        )
+      }
+    }
+    val page = ThreadListRepository(g) { null }.load()
+    assertEquals("c1", page.routine?.id)
+    assertEquals(listOf("m"), page.threads.map { it.id })
   }
 
   @Test

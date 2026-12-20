@@ -375,6 +375,17 @@ fun ThreadListInbox() = Threads(
 @PreviewTest
 @PhonePreviews
 @Composable
+fun ThreadListRoutines() = Threads(
+  ThreadListUiState(
+    sampleMain, sampleThreads, loading = false, connection = ConnectionState.Connected,
+    routine = ThreadSummary("c1", "Nightly early-meetings heads-up", "check tomorrow's calendar",
+      "Early meetings tomorrow: 08:30 Design review, 09:00 Standup.", ago(60 * 3), running = false, source = "cron"),
+  ),
+)
+
+@PreviewTest
+@PhonePreviews
+@Composable
 fun ThreadListBanners() = Threads(
   ThreadListUiState(
     sampleMain, sampleThreads, loading = false, connection = ConnectionState.Connected,
@@ -858,6 +869,29 @@ fun ContextBreakdownSheet() = HermesTheme(dynamicColor = false) {
 }
 
 /** Scheduled jobs: one running, one whose last run failed, one paused. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun RoutineTimeline() = HermesTheme(dynamicColor = false) {
+  val now = java.time.Instant.parse("2026-12-19T17:00:00Z")
+  fun run(id: String, at: String, reply: String?) =
+    io.github.rashkash103.hermes.data.RoutineRun(id, java.time.Instant.parse(at), reply)
+  io.github.rashkash103.hermes.ui.jobs.RoutineScreen(
+    name = "Nightly early-meetings heads-up",
+    schedule = "every day at 21:00",
+    state = io.github.rashkash103.hermes.ui.jobs.RoutineUiState(
+      runs = listOf(
+        run("r4", "2026-12-19T02:00:00Z", "**Early meetings tomorrow (Fri Dec 19)**\n\n- **08:30** Design review\n- **09:00** Standup\n\nSet an alarm for 07:30."),
+        run("r3", "2026-12-18T02:00:00Z", "[SILENT]"),
+        run("r2", "2026-12-17T02:00:00Z", "[SILENT]"),
+        run("r1", "2026-12-16T02:00:00Z", "**Early meeting tomorrow (Wed Dec 16)**\n\n- **08:00** Vendor call (moved from 10:00)"),
+      ),
+    ),
+    onBack = {}, onOpenRun = {},
+    now = now, zone = java.time.ZoneId.of("America/New_York"),
+  )
+}
+
 @PreviewTest
 @PhonePreviews
 @Composable

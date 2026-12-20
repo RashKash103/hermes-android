@@ -50,6 +50,10 @@ data object DevicesKey : NavKey
 @Serializable
 data object JobsKey : NavKey
 
+/** One routine's runs as a timeline. */
+@Serializable
+data class RoutineKey(val jobId: String, val name: String, val schedule: String) : NavKey
+
 /** A thread; [sessionId] null starts a new one. */
 @Serializable
 data class ThreadKey(
@@ -163,7 +167,21 @@ private fun PairedNavigationContent(
         io.github.rashkash103.hermes.ui.memory.MemoryRoute(onBack = pop)
       }
       entry<JobsKey>(metadata = ListDetailSceneStrategy.detailPane()) {
-        io.github.rashkash103.hermes.ui.jobs.JobsRoute(onBack = pop)
+        io.github.rashkash103.hermes.ui.jobs.JobsRoute(
+          onBack = pop,
+          onOpen = { job -> backStack.add(RoutineKey(job.id, job.name, job.schedule)) },
+          // Hermes has no edit for a client to call: the person tells Hermes what to change, in a thread.
+          onChange = { job -> backStack.add(ThreadKey(null, draft = changeRoutineDraft(job), shareId = System.nanoTime())) },
+        )
+      }
+      entry<RoutineKey>(metadata = ListDetailSceneStrategy.detailPane()) { key ->
+        io.github.rashkash103.hermes.ui.jobs.RoutineRoute(
+          jobId = key.jobId,
+          name = key.name,
+          schedule = key.schedule,
+          onBack = pop,
+          onOpenRun = { backStack.add(ThreadKey(it)) },
+        )
       }
       entry<DevicesKey> {
         DevicesRoute(onBack = pop)
@@ -204,3 +222,7 @@ private fun NoThreadOpen() {
     }
   }
 }
+
+/** The start of a message asking Hermes to change a routine; the person finishes it. */
+internal fun changeRoutineDraft(job: io.github.rashkash103.hermes.data.ScheduledJob): String =
+  "Change my routine \"${job.name}\" (job ${job.id}): "

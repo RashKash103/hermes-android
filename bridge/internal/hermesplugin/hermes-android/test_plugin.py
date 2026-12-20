@@ -59,7 +59,7 @@ class PluginTest(unittest.TestCase):
 
     def test_registers_hooks_and_rpc(self):
         self.assertEqual(set(self.ctx.hooks), {"on_session_prompt", "on_session_prompt_settled", "on_session_end"})
-        self.assertEqual(set(self.ctx.rpcs), {"prompts", "transcribe", "artifact", "image"})
+        self.assertEqual(set(self.ctx.rpcs), {"prompts", "transcribe", "artifact", "image", "cron_runs"})
         toolset, schema, _, kw = self.ctx.tools["show_artifact"]
         self.assertEqual(schema["name"], "show_artifact")
         # Only on the surface that can show it, never on messaging platforms.
@@ -249,3 +249,75 @@ class ShowArtifactTest(unittest.TestCase):
     def test_says_nothing_but_the_id_back(self):
         out = self.call(title="t", kind="html", content="<p>secret plans</p>")
         self.assertNotIn("secret plans", json.dumps(out))
+
+
+class CronRunsTest(unittest.TestCase):
+    """cron_runs reads Hermes' store through its own reader; here a fake one stands in."""
+
+    def setUp(self):
+        self.mod = load()
+        self.asked = []
+        test = self
+
+        class Window:
+            def __init__(self, limit, offset=0):
+                self.limit, self.offset = limit, offset
+
+        class Reader:
+            class sessions:
+                @staticmethod
+                def list_cron_job_runs(job_id, window):
+                    test.asked.append((job_id, window.limit, window.offset))
+                    rows = [types.SimpleNamespace(
+                        entry=types.SimpleNamespace(session=types.SimpleNamespace(
+                            session_id=f"local-{i}", started_at=1000.0 - i, ended_at=None if i == 0 else 1001.0 - i)),
+                        cron_execution_id=f"x{i}") for i in range(3)]
+                    return tuple(rows[window.offset:window.offset + window.limit])
+
+        class Open:
+            def __init__(self, home):
+                test.home = home
+
+            def __enter__(self):
+                if getattr(test, "broken", False):
+                    raise OSError("state.db is locked")
+                return Reader
+
+            def __exit__(self, *exc):
+                return False
+
+        modules = {
+            "hermes_constants": types.SimpleNamespace(get_hermes_home=lambda: "/home/h"),
+            "persistence": types.ModuleType("persistence"),
+            "persistence.conversation": types.ModuleType("persistence.conversation"),
+            "persistence.conversation.sessions": types.SimpleNamespace(SessionWindow=Window),
+            "persistence_assembly": types.SimpleNamespace(open_persistence_reader=Open),
+        }
+        for name, m in modules.items():
+            sys.modules[name] = m
+            self.addCleanup(sys.modules.pop, name, None)
+
+    def test_lists_a_jobs_runs_newest_first_by_id(self):
+        out = self.mod.cron_runs({"job_id": "a1b2c3d4e5f6", "limit": 2})
+        self.assertEqual(out["runs"], [
+            {"session_id": "local-0", "started_at": 1000.0, "ended_at": None, "execution_id": "x0"},
+            {"session_id": "local-1", "started_at": 999.0, "ended_at": 1000.0, "execution_id": "x1"},
+        ])
+        self.assertTrue(out["more"])
+        # One extra row, to tell whether there are more.
+        self.assertEqual(self.asked, [("a1b2c3d4e5f6", 3, 0)])
+        self.assertEqual(self.home, "/home/h")
+        out = self.mod.cron_runs({"job_id": "a1b2c3d4e5f6", "offset": 2})
+        self.assertEqual([r["session_id"] for r in out["runs"]], ["local-2"])
+        self.assertFalse(out["more"])
+
+    def test_refuses_bad_input_without_reading(self):
+        for params in (None, {}, {"job_id": ""}, {"job_id": "../x"}, {"job_id": 5}, {"job_id": "a" * 65},
+                       {"job_id": "abc", "limit": 0}, {"job_id": "abc", "limit": 51}, {"job_id": "abc", "limit": True},
+                       {"job_id": "abc", "limit": "5"}, {"job_id": "abc", "offset": -1}):
+            self.assertIn("error", self.mod.cron_runs(params), params)
+        self.assertEqual(self.asked, [])
+
+    def test_an_unreadable_store_is_an_error_not_a_crash(self):
+        self.broken = True
+        self.assertIn("error", self.mod.cron_runs({"job_id": "abc"}))

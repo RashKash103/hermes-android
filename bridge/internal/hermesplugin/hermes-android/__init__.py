@@ -23,6 +23,10 @@ it sends nothing anywhere.
 ``plugin.hermes-android.artifact`` returns that newest version, by id or by the hash the app pins
 it with, so a pinned or open artifact follows revisions made in any thread (a scheduled job
 refreshing a dashboard, say) without a model call. It only reads those files.
+
+``plugin.hermes-android.cron_runs`` lists one scheduled job's runs, newest first, as session IDs and
+start times from Hermes' own state database, read-only, so the app can show a routine's runs as one
+timeline. Their messages come the usual way (``session.transcript``).
 """
 from __future__ import annotations
 
@@ -33,6 +37,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import tempfile
 import threading
 import time
@@ -392,6 +397,42 @@ def show_artifact(args=None, **_ignored) -> str:
     })
 
 
+#: A scheduled job's id as Hermes mints it (12 hex digits), or an imported one of the same alphabet.
+_JOB_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+MAX_RUNS = 50
+
+
+def _bounded_int(value, default: int, low: int, high: int) -> int | None:
+    if value is None:
+        return default
+    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+        return None
+    return value
+
+
+def cron_runs(params=None, **_ignored) -> dict:
+    """``plugin.hermes-android.cron_runs``: ``{job_id, limit?, offset?}`` → the job's runs, newest
+    first: ``{"runs": [{session_id, started_at, ended_at, execution_id}], "more": bool}``. Only reads."""
+    p = params if isinstance(params, dict) else {}
+    job_id = p.get("job_id")
+    limit = _bounded_int(p.get("limit"), 20, 1, MAX_RUNS)
+    offset = _bounded_int(p.get("offset"), 0, 0, 1_000_000)
+    if not isinstance(job_id, str) or not _JOB_ID.match(job_id) or limit is None or offset is None:
+        return {"error": "cron_runs takes a job_id and an optional limit (1-50) and offset"}
+    try:
+        from hermes_constants import get_hermes_home
+        from persistence.conversation.sessions import SessionWindow
+        from persistence_assembly import open_persistence_reader
+        with open_persistence_reader(get_hermes_home()) as reader:
+            found = reader.sessions.list_cron_job_runs(job_id, SessionWindow(limit=limit + 1, offset=offset))
+    except Exception as exc:  # A missing or locked state.db: say so rather than fail the call.
+        logger.debug("hermes-android: cron_runs for %s failed: %s", job_id, exc)
+        return {"error": "Hermes' session store can't be read right now"}
+    runs = [{"session_id": str(r.entry.session.session_id), "started_at": r.entry.session.started_at,
+             "ended_at": r.entry.session.ended_at, "execution_id": r.cron_execution_id} for r in found[:limit]]
+    return {"runs": runs, "more": len(found) > limit}
+
+
 def register(ctx) -> None:
     ctx.register_hook("on_session_prompt", on_prompt)
     ctx.register_hook("on_session_prompt_settled", on_prompt_settled)
@@ -400,6 +441,7 @@ def register(ctx) -> None:
     ctx.register_rpc("transcribe", transcribe)
     ctx.register_rpc("artifact", get_artifact)
     ctx.register_rpc("image", get_image)
+    ctx.register_rpc("cron_runs", cron_runs)
     # Only where the app can show it: gateway sessions run with the CLI's toolsets.
     ctx.register_tool(
         name="show_artifact", toolset="hermes-android", schema=SHOW_ARTIFACT_SCHEMA, handler=show_artifact,

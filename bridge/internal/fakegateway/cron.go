@@ -19,9 +19,7 @@ func (s *Server) cronManage(params json.RawMessage) (any, *rpcError) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.cron == nil {
-		s.cron = sampleJobs(time.Now())
-	}
+	s.seedCronLocked()
 	switch p.Action {
 	case "", "list":
 		jobs := []map[string]any{}
@@ -89,4 +87,63 @@ func (s *Server) btw(id, text string) (any, *rpcError) {
 			"text": "On the side: you asked \"" + text + "\". The main thread carries on."})
 	}()
 	return map[string]any{"task_id": task}, nil
+}
+
+// seedCronLocked makes the sample jobs and their past runs, once: a run is a session of source
+// cron holding the job's prompt and the reply, as Hermes' scheduler writes it.
+func (s *Server) seedCronLocked() {
+	if s.cron != nil {
+		return
+	}
+	now := time.Now()
+	s.cron = sampleJobs(now)
+	s.cronRuns = map[string][]string{}
+	runs := []struct {
+		job, name, prompt, reply string
+		ago                      time.Duration
+	}{
+		{"a1b2c3", "Morning brief", "Summarize my calendar, the weather and anything that needs me today.",
+			"**Today**\n\n- 10:00 Design review\n- 14:30 Dentist\n\nRain after 4pm: take a coat.", 58 * time.Hour},
+		{"a1b2c3", "Morning brief", "Summarize my calendar, the weather and anything that needs me today.", "[SILENT]", 34 * time.Hour},
+		{"a1b2c3", "Morning brief", "Summarize my calendar, the weather and anything that needs me today.",
+			"**Today**\n\n- 09:00 Standup\n\nClear skies, 18°.", 10 * time.Hour},
+		{"d4e5f6", "Release check", "Research date changes for my tracked releases.", "[SILENT]", 30 * time.Hour},
+	}
+	for _, r := range runs {
+		sess := s.newSessionLocked("cron", r.name)
+		sess.appendMessage("user", r.prompt)
+		sess.appendMessage("assistant", r.reply)
+		at := float64(now.Add(-r.ago).UnixMilli()) / 1000
+		sess.startedAt, sess.lastActive = at, at+20
+		s.cronRuns[r.job] = append(s.cronRuns[r.job], sess.id)
+	}
+}
+
+// cronRunsOf is plugin.hermes-android.cron_runs: a job's runs, newest first.
+func (s *Server) cronRunsOf(params json.RawMessage) (any, *rpcError) {
+	var p struct {
+		JobID  string `json:"job_id"`
+		Limit  int    `json:"limit"`
+		Offset int    `json:"offset"`
+	}
+	if e := decode(params, []string{"job_id", "limit", "offset"}, &p); e != nil {
+		return nil, e
+	}
+	if p.Limit <= 0 {
+		p.Limit = 20
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.seedCronLocked()
+	ids := s.cronRuns[p.JobID]
+	runs := []map[string]any{}
+	for i := len(ids) - 1 - p.Offset; i >= 0 && len(runs) < p.Limit; i-- {
+		sess := s.sessions[ids[i]]
+		if sess == nil || sess.deleted {
+			continue
+		}
+		runs = append(runs, map[string]any{"session_id": sess.id, "started_at": sess.startedAt,
+			"ended_at": sess.lastActive, "execution_id": nil})
+	}
+	return map[string]any{"runs": runs, "more": len(ids)-p.Offset > p.Limit}, nil
 }

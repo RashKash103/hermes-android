@@ -272,6 +272,12 @@ fun ThreadListScreen(
               MainCard(main, now, state.global.thinking[main.id], onClick = { onOpen(main, true) }, modifier = Modifier.padding(bottom = 16.dp).animateItem())
             }
           }
+          val routine = state.routine
+          if (routine != null && folder == null && !state.searching) {
+            item(key = "routines") {
+              RoutinesCard(routine, now, onClick = onOpenJobs, modifier = Modifier.padding(bottom = 16.dp).animateItem())
+            }
+          }
           when {
             state.loading || (folder != null && state.folderLoading) -> item(key = "loading") { CenteredLoading() }
             threads.isEmpty() && folder != null && !state.searching -> item(key = "none") {
@@ -360,7 +366,7 @@ private fun OverflowMenu(onSettings: () -> Unit, onUnpair: () -> Unit, onJobs: (
       Icon(painterResource(R.drawable.ic_more_vert), contentDescription = "More options")
     }
     DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-      DropdownMenuItem(text = { Text("Scheduled jobs") }, modifier = Modifier.testTag("menu-jobs"), onClick = {
+      DropdownMenuItem(text = { Text("Routines") }, modifier = Modifier.testTag("menu-jobs"), onClick = {
         open = false
         onJobs()
       })
@@ -442,6 +448,45 @@ private fun MainCard(main: ThreadSummary, now: Instant, thinking: String?, onCli
           Text(snippet, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         if (main.running) WorkingLabel(thinking, Modifier.padding(top = 8.dp))
+      }
+    }
+  }
+}
+
+/** Runs of scheduled jobs gather here rather than one thread each: the newest worth a look. */
+@Composable
+private fun RoutinesCard(routine: ThreadSummary, now: Instant, onClick: () -> Unit, modifier: Modifier = Modifier) {
+  val colors = MaterialTheme.colorScheme
+  Surface(
+    color = colors.tertiaryContainer,
+    contentColor = colors.onTertiaryContainer,
+    shape = MaterialTheme.shapes.extraLarge,
+    modifier = modifier
+      .fillMaxWidth()
+      .clickable(role = Role.Button, onClickLabel = "Open routines", onClick = onClick)
+      .testTag("threads-routines"),
+  ) {
+    Row(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+      Box(
+        Modifier.size(44.dp).background(colors.tertiary, MaterialShapes.Clover4Leaf.toShape()),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(painterResource(R.drawable.ic_schedule), contentDescription = null, tint = colors.onTertiary, modifier = Modifier.size(22.dp))
+      }
+      Spacer(Modifier.size(16.dp))
+      Column(Modifier.weight(1f)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Text("Routines", style = MaterialTheme.typography.titleMediumEmphasized, modifier = Modifier.weight(1f))
+          routine.lastActive?.let { Text(relativeTime(it, now), style = MaterialTheme.typography.labelMedium) }
+        }
+        val said = if (routine.silentRun) "nothing new" else routine.lastReply.ifBlank { null }
+        Text(
+          listOfNotNull(routine.title?.takeIf { it.isNotBlank() }, said).joinToString(": "),
+          style = MaterialTheme.typography.bodyMedium,
+          color = colors.onTertiaryContainer.copy(alpha = 0.85f),
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+        )
       }
     }
   }
