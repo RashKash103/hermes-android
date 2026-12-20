@@ -1,5 +1,11 @@
 package io.github.rashkash103.hermes.ui
 
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -139,9 +145,20 @@ private fun PairedNavigationContent(
     onShared()
   }
   NotificationPermission()
+  // Forward slides in from the end and back slides out to it, on the theme's expressive springs
+  // (Material's shared X axis), rather than Navigation 3's default crossfade.
+  val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
+  val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+  val forward = slideInHorizontally(spatial) { it / 4 } + fadeIn(effects) togetherWith
+    slideOutHorizontally(spatial) { -it / 4 } + fadeOut(effects)
+  val back = slideInHorizontally(spatial) { -it / 4 } + fadeIn(effects) togetherWith
+    slideOutHorizontally(spatial) { it / 4 } + fadeOut(effects)
   NavDisplay(
     backStack = backStack,
     onBack = pop,
+    transitionSpec = { forward },
+    popTransitionSpec = { back },
+    predictivePopTransitionSpec = { back },
     sceneStrategies = listOf(panes),
     entryDecorators = listOf(
       rememberSaveableStateHolderNavEntryDecorator(),

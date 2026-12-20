@@ -59,7 +59,7 @@ class PluginTest(unittest.TestCase):
 
     def test_registers_hooks_and_rpc(self):
         self.assertEqual(set(self.ctx.hooks), {"on_session_prompt", "on_session_prompt_settled", "on_session_end"})
-        self.assertEqual(set(self.ctx.rpcs), {"prompts", "transcribe", "artifact", "image", "cron_runs"})
+        self.assertEqual(set(self.ctx.rpcs), {"prompts", "transcribe", "artifact", "image", "cron_runs", "memory_verdict"})
         toolset, schema, _, kw = self.ctx.tools["show_artifact"]
         self.assertEqual(schema["name"], "show_artifact")
         # Only on the surface that can show it, never on messaging platforms.
@@ -321,3 +321,44 @@ class CronRunsTest(unittest.TestCase):
     def test_an_unreadable_store_is_an_error_not_a_crash(self):
         self.broken = True
         self.assertIn("error", self.mod.cron_runs({"job_id": "abc"}))
+
+
+class MemoryVerdictTest(unittest.TestCase):
+    """memory_verdict runs Hermes' own /memory handler; here a fake one records the call."""
+
+    def setUp(self):
+        self.mod = load()
+        self.calls = []
+        test = self
+
+        def handle(subsystem, args, *, memory_store=None, set_mode_fn=None):
+            test.calls.append((subsystem, args, memory_store))
+            return f"Approved 1 {subsystem} write(s)." if args[0] == "approve" else f"Rejected pending {subsystem} write {args[1]}."
+
+        modules = {
+            "hermes_cli": types.ModuleType("hermes_cli"),
+            "hermes_cli.write_approval_commands": types.SimpleNamespace(handle_pending_subcommand=handle),
+            "tools": types.ModuleType("tools"),
+            "tools.memory_tool": types.SimpleNamespace(load_on_disk_store=lambda: "store"),
+        }
+        for name, m in modules.items():
+            sys.modules[name] = m
+            self.addCleanup(sys.modules.pop, name, None)
+
+    def test_approve_applies_with_an_on_disk_store_and_reject_drops(self):
+        self.assertEqual(self.mod.memory_verdict({"verdict": "approve", "id": "a1b2c3d4"}), {"output": "Approved 1 memory write(s)."})
+        self.assertEqual(self.mod.memory_verdict({"verdict": "reject", "id": "b2c3"})["output"], "Rejected pending memory write b2c3.")
+        self.assertEqual(self.calls, [("memory", ["approve", "a1b2c3d4"], "store"), ("memory", ["reject", "b2c3"], None)])
+
+    def test_one_write_by_id_only(self):
+        for params in (None, {}, {"verdict": "approve", "id": "all"}, {"verdict": "approve", "id": "ALL"},
+                       {"verdict": "approval", "id": "a1b2"}, {"verdict": "approve", "id": "a1b2 all"},
+                       {"verdict": "approve", "id": "../x"}, {"verdict": "approve", "id": 5}, {"verdict": "mode", "id": "on"}):
+            self.assertIn("error", self.mod.memory_verdict(params), params)
+        self.assertEqual(self.calls, [])
+
+    def test_a_failure_is_an_error_not_a_crash(self):
+        def boom(*a, **k):
+            raise RuntimeError("store locked")
+        sys.modules["hermes_cli.write_approval_commands"].handle_pending_subcommand = boom
+        self.assertIn("error", self.mod.memory_verdict({"verdict": "approve", "id": "a1b2c3d4"}))

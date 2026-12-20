@@ -58,16 +58,23 @@ internal fun InboxSection(
   memory: Int = 0,
   onOpenMemory: () -> Unit = {},
 ) {
-  Column(modifier.testTag("inbox"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-    Text(
-      "Needs you",
-      style = MaterialTheme.typography.titleSmall,
-      color = MaterialTheme.colorScheme.error,
-      modifier = Modifier.padding(start = 4.dp, bottom = 8.dp).semantics { heading() },
-    )
-    val rows = items.size + if (memory > 0) 1 else 0
-    items.forEachIndexed { index, item -> InboxRow(item, segmentShape(index, rows), onClick = { onOpen(item) }) }
-    if (memory > 0) MemoryRow(memory, segmentShape(rows - 1, rows), onOpenMemory)
+  // A tinted panel of its own, so what follows (Main, Routines) doesn't read as part of it.
+  Surface(
+    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f),
+    shape = MaterialTheme.shapes.extraLarge,
+    modifier = modifier.testTag("inbox"),
+  ) {
+    Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+      Text(
+        "Needs you",
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.error,
+        modifier = Modifier.padding(start = 12.dp, top = 6.dp, bottom = 8.dp).semantics { heading() },
+      )
+      val rows = items.size + if (memory > 0) 1 else 0
+      items.forEachIndexed { index, item -> InboxRow(item, segmentShape(index, rows), onClick = { onOpen(item) }) }
+      if (memory > 0) MemoryRow(memory, segmentShape(rows - 1, rows), onOpenMemory)
+    }
   }
 }
 

@@ -141,6 +141,12 @@ temporary file it deletes after, and returns only the text, which the app then s
 Without the plugin, or with no `stt` provider, the app says so and dictation (tap the mic) still
 works, since it runs on the phone.
 
+Memory writes Hermes staged for review are approved through the plugin too:
+`plugin.hermes-android.memory_verdict` runs Hermes' own `/memory approve|reject` for one write, with
+no session (since v1.0.7 that slash command needs a live one). Only the bridge calls it, after a
+request signed with the approval key; the WebSocket proxy never passes it from the phone. Without
+the plugin, approving or rejecting a write from the app fails.
+
 Routines (scheduled jobs) read the same way: Hermes keeps each run as its own session, and
 `plugin.hermes-android.cron_runs` lists one job's runs (session IDs and start times, read-only from
 Hermes' state database), so the app shows them as one timeline and keeps them out of the thread

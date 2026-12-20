@@ -13,8 +13,10 @@ import (
 
 // A message with /remember stages a memory write for review, as Hermes does with
 // memory.write_approval on (approval/write_approval.py stage_write): a record under
-// <Dir>/pending/memory, and a memory tool result that says so. /memory approve|reject <id>
-// through command.dispatch applies or drops it (hermes_cli/write_approval_commands.py).
+// <Dir>/pending/memory, and a memory tool result that says so. The plugin's memory_verdict
+// applies or drops it (hermes_cli/write_approval_commands.py). command.dispatch's /memory needs a
+// live session, as Hermes v1.0.7's session authority does (gateway/session_commands.py
+// execute_command): without one it is refused as not_found.
 
 func (s *Server) memoryDir() string { return filepath.Join(s.opts.Dir, "pending", "memory") }
 
@@ -92,11 +94,18 @@ func (s *Server) memoryCommand(arg string) string {
 // commandDispatch is the part of command.dispatch the fake has: /memory's review verbs.
 func (s *Server) commandDispatch(params json.RawMessage) (any, *rpcError) {
 	var p struct {
-		Name string `json:"name"`
-		Arg  string `json:"arg"`
+		Name      string `json:"name"`
+		Arg       string `json:"arg"`
+		SessionID string `json:"session_id"`
 	}
 	if e := decode(params, []string{"name", "arg", "session_id", "profile"}, &p); e != nil {
 		return nil, e
+	}
+	s.mu.Lock()
+	live := s.sessions[p.SessionID]
+	s.mu.Unlock()
+	if live == nil {
+		return nil, refusal("not_found", nil)
 	}
 	if strings.TrimLeft(p.Name, "/") != "memory" {
 		return nil, &rpcError{Code: 4018, Message: "not a quick/plugin/bundle/skill command: " + p.Name}
@@ -131,4 +140,19 @@ func (s *Server) rememberTool(sess *session, content string) {
 	sess.appendRow(message{Role: "assistant", ToolCalls: []toolCall{call}})
 	sess.appendRow(message{Role: "tool", Content: string(body), ToolCallID: "call_mem", ToolName: "memory"})
 	s.mu.Unlock()
+}
+
+// memoryVerdict is plugin.hermes-android.memory_verdict: one write approved or rejected, no session.
+func (s *Server) memoryVerdict(params json.RawMessage) (any, *rpcError) {
+	var p struct {
+		Verdict string `json:"verdict"`
+		ID      string `json:"id"`
+	}
+	if e := decode(params, []string{"verdict", "id"}, &p); e != nil {
+		return nil, e
+	}
+	if (p.Verdict != "approve" && p.Verdict != "reject") || p.ID == "" || p.ID == "all" {
+		return map[string]any{"error": "memory_verdict takes verdict approve or reject and one write's id"}, nil
+	}
+	return map[string]any{"output": s.memoryCommand(p.Verdict + " " + p.ID)}, nil
 }

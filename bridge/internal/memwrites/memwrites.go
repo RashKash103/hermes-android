@@ -219,9 +219,13 @@ func (s *Store) Reject(ctx context.Context, id string) error {
 	return &FailedError{Output: out}
 }
 
-// dispatch runs /memory <verb> <id> through command.dispatch with no session: it then acts on
-// the gateway's own profile, whose HERMES_HOME the bridge shares
-// (tui_gateway/methods_tools.py _cmd_memory, _pending_subcommand_store).
+// VerdictMethod is the hermes-android plugin's call that approves or rejects one staged write
+// with Hermes' own /memory handler (internal/hermesplugin/hermes-android memory_verdict). Since
+// Hermes v1.0.7 command.dispatch runs /memory only inside a live session and refuses a sessionless
+// one as not_found; the plugin needs none. Only the bridge calls it: the proxy never allows it.
+const VerdictMethod = "plugin.hermes-android.memory_verdict"
+
+// dispatch has Hermes apply verb ("approve" or "reject") to write id, and returns its report.
 func (s *Store) dispatch(ctx context.Context, verb, id string) (string, error) {
 	if !ValidID(id) {
 		return "", ErrNotFound
@@ -231,16 +235,19 @@ func (s *Store) dispatch(ctx context.Context, verb, id string) (string, error) {
 		return "", err
 	}
 	defer conn.WS.Close(websocket.StatusNormalClosure, "done")
-	res, err := gateway.Call(ctx, conn.WS, 1, "command.dispatch", map[string]any{"name": "memory", "arg": verb + " " + id})
+	res, err := gateway.Call(ctx, conn.WS, 1, VerdictMethod, map[string]any{"verdict": verb, "id": id})
 	if err != nil {
 		return "", err
 	}
 	var out struct {
-		Type   string `json:"type"`
-		Output string `json:"output"`
+		Output *string `json:"output"`
+		Error  string  `json:"error"`
 	}
-	if err := json.Unmarshal(res, &out); err != nil || out.Type != "exec" {
-		return "", fmt.Errorf("command.dispatch: unexpected result %s", res)
+	if err := json.Unmarshal(res, &out); err != nil || out.Output == nil {
+		if out.Error != "" {
+			return "", &FailedError{Output: out.Error}
+		}
+		return "", fmt.Errorf("%s: unexpected result %s", VerdictMethod, res)
 	}
-	return strings.TrimSpace(out.Output), nil
+	return strings.TrimSpace(*out.Output), nil
 }

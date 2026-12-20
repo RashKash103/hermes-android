@@ -119,6 +119,8 @@ func TestPolicy(t *testing.T) {
 		{`{"jsonrpc":"2.0","id":73,"method":"plugin.hermes-android.cron_runs","params":{"job_id":"a1","limit":51}}`, "invalid_params"},
 		{`{"jsonrpc":"2.0","id":73,"method":"plugin.hermes-android.cron_runs","params":{"job_id":"a1","offset":-1}}`, "invalid_params"},
 		{`{"jsonrpc":"2.0","id":73,"method":"plugin.hermes-android.cron_runs","params":{"job_id":"a1","action":"remove"}}`, "invalid_params"},
+		// A memory verdict is the bridge's own, after a signed REST request: never from the phone.
+		{`{"jsonrpc":"2.0","id":74,"method":"plugin.hermes-android.memory_verdict","params":{"verdict":"approve","id":"a1b2c3d4"}}`, "method_not_allowed"},
 		{`{"jsonrpc":"2.0","id":72,"method":"cron.manage","params":{"action":"add","name":"x","schedule":"every 1m","prompt":"rm -rf"}}`, "operation_not_allowed"},
 		{`{"jsonrpc":"2.0","id":72,"method":"cron.manage","params":{"action":"run","name":"a1b2"}}`, "operation_not_allowed"},
 		{`{"jsonrpc":"2.0","id":72,"method":"cron.manage","params":{"action":"list","profile":"other"}}`, "operation_not_allowed"},

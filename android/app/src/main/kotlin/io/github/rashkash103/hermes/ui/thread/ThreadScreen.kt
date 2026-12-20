@@ -360,7 +360,12 @@ fun ThreadScreen(
   val foundKey = found.getOrNull(findAt.coerceAtMost(found.lastIndex))
   LaunchedEffect(foundKey) {
     val key = foundKey ?: return@LaunchedEffect
-    val index = transcript?.items?.indexOfFirst { it.key == key } ?: -1
+    // The list's rows fold runs of steps, so find the row that holds the match.
+    val index = transcript?.let { t ->
+      groupSteps(t.items, t.running).indexOfFirst { e ->
+        e.key == key || (e is TranscriptEntry.Steps && e.items.any { it.key == key })
+      }
+    } ?: -1
     if (index >= 0) listState.animateScrollToItem(index)
   }
   fun closeFind() {
@@ -713,8 +718,13 @@ internal fun TranscriptList(transcript: Transcript, actions: TranscriptActions, 
     verticalArrangement = Arrangement.spacedBy(12.dp),
     modifier = Modifier.fillMaxSize().testTag("transcript"),
   ) {
-    items(transcript.items, key = { it.key }, contentType = { it::class }) { item ->
-      TranscriptRow(item, actions, Modifier.animateItem().foundHighlight(item.key == found))
+    // Runs of tool calls fold into one "N steps" card; the run still working stays open.
+    val entries = groupSteps(transcript.items, transcript.running)
+    items(entries, key = { it.key }, contentType = { if (it is TranscriptEntry.Single) it.item::class else TranscriptEntry.Steps::class }) { entry ->
+      when (entry) {
+        is TranscriptEntry.Single -> TranscriptRow(entry.item, actions, Modifier.animateItem().foundHighlight(entry.item.key == found))
+        is TranscriptEntry.Steps -> StepsGroup(entry, actions, forceOpen = found != null && entry.items.any { it.key == found }, Modifier.animateItem())
+      }
     }
     if (transcript.running) {
       item(key = "working") {

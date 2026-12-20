@@ -587,6 +587,11 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 			return nil, e
 		}
 		return fakeCover(p.URL), nil
+	case "plugin.hermes-android.memory_verdict":
+		if s.opts.NoPlugin {
+			return nil, unknownMethod(method)
+		}
+		return s.memoryVerdict(params)
 	case "plugin.hermes-android.cron_runs":
 		if s.opts.NoPlugin {
 			return nil, unknownMethod(method)

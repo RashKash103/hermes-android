@@ -27,6 +27,12 @@ refreshing a dashboard, say) without a model call. It only reads those files.
 ``plugin.hermes-android.cron_runs`` lists one scheduled job's runs, newest first, as session IDs and
 start times from Hermes' own state database, read-only, so the app can show a routine's runs as one
 timeline. Their messages come the usual way (``session.transcript``).
+
+``plugin.hermes-android.memory_verdict`` approves or rejects one staged memory write, by id, with
+Hermes' own ``/memory approve|reject`` handler and an on-disk memory store, as the gateway's
+sessionless review does. Since v1.0.7 that slash command runs only inside a live session; this
+needs none. Only the bridge calls it, after the person signed the verdict with the approval key
+and biometrics; the bridge's WebSocket proxy never passes it from the phone.
 """
 from __future__ import annotations
 
@@ -433,6 +439,30 @@ def cron_runs(params=None, **_ignored) -> dict:
     return {"runs": runs, "more": len(found) > limit}
 
 
+#: A staged write's id (approval/write_approval.py): hex, as the bridge checks too. Never "all".
+_WRITE_ID = re.compile(r"^[0-9a-f]{4,32}$")
+
+
+def memory_verdict(params=None, **_ignored) -> dict:
+    """``plugin.hermes-android.memory_verdict``: ``{verdict: approve|reject, id}`` → ``{output}``,
+    Hermes' own report of what it did."""
+    p = params if isinstance(params, dict) else {}
+    verdict, write_id = p.get("verdict"), p.get("id")
+    if verdict not in ("approve", "reject") or not isinstance(write_id, str) or not _WRITE_ID.match(write_id):
+        return {"error": "memory_verdict takes verdict approve or reject and one write's id"}
+    try:
+        from hermes_cli.write_approval_commands import handle_pending_subcommand
+        store = None
+        if verdict == "approve":
+            from tools.memory_tool import load_on_disk_store
+            store = load_on_disk_store()
+        out = handle_pending_subcommand("memory", [verdict, write_id], memory_store=store)
+    except Exception as exc:
+        logger.warning("hermes-android: memory %s %s failed: %s", verdict, write_id, exc)
+        return {"error": "Hermes couldn't apply that"}
+    return {"output": out or ""}
+
+
 def register(ctx) -> None:
     ctx.register_hook("on_session_prompt", on_prompt)
     ctx.register_hook("on_session_prompt_settled", on_prompt_settled)
@@ -442,6 +472,7 @@ def register(ctx) -> None:
     ctx.register_rpc("artifact", get_artifact)
     ctx.register_rpc("image", get_image)
     ctx.register_rpc("cron_runs", cron_runs)
+    ctx.register_rpc("memory_verdict", memory_verdict)
     # Only where the app can show it: gateway sessions run with the CLI's toolsets.
     ctx.register_tool(
         name="show_artifact", toolset="hermes-android", schema=SHOW_ARTIFACT_SCHEMA, handler=show_artifact,

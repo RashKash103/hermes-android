@@ -247,7 +247,7 @@ fun ThreadListScreen(
               InboxSection(
                 waiting,
                 onOpen = { onOpen(it.asThread(), it.sessionId == main?.id) },
-                Modifier.padding(bottom = 16.dp).animateItem(),
+                Modifier.padding(bottom = 24.dp).animateItem(),
                 memory = state.memoryPending,
                 onOpenMemory = onOpenMemory,
               )
@@ -540,7 +540,8 @@ private fun ThreadRow(
 /** A shaped initial; the shape varies by thread so the list has some rhythm. */
 @Composable
 private fun Badge(thread: ThreadSummary) {
-  val shapes = listOf(MaterialShapes.Cookie4Sided, MaterialShapes.Clover4Leaf, MaterialShapes.Sunny, MaterialShapes.Pill, MaterialShapes.Gem)
+  // Shapes that look even at avatar size: Pill and Gem sit on a diagonal and read as lopsided.
+  val shapes = listOf(MaterialShapes.Cookie4Sided, MaterialShapes.Clover4Leaf, MaterialShapes.Sunny, MaterialShapes.Cookie6Sided, MaterialShapes.Pentagon)
   val shape = shapes[Math.floorMod(thread.id.hashCode(), shapes.size)].toShape()
   val colors = MaterialTheme.colorScheme
   Box(Modifier.size(40.dp).background(colors.secondaryContainer, shape), contentAlignment = Alignment.Center) {
