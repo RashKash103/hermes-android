@@ -1,0 +1,74 @@
+# End to end: the debug app on an Android 16 emulator against the real bridge and the fake
+# Hermes gateway (scripts/e2e.sh): pairing, a streamed reply, and an approval answered with
+# biometrics through the signed endpoint. No model and no credentials are involved.
+name: e2e
+
+on:
+  push:
+    branches: [main]
+    paths: ["android/**", "bridge/**", "contract/**", "scripts/e2e.sh", "scripts/enroll-fingerprint.sh", ".github/workflows/e2e.yml"]
+  pull_request:
+    paths: ["android/**", "bridge/**", "contract/**", "scripts/e2e.sh", "scripts/enroll-fingerprint.sh", ".github/workflows/e2e.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb  # v6.5.0
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: bridge/go.mod
+          cache-dependency-path: bridge/go.sum
+
+      - name: Build the app
+        working-directory: android
+        run: ./gradlew --console=plain assembleFossDebug
+
+      # Hardware acceleration for the emulator.
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run on the emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d  # v2.38.0
+        env:
+          E2E_OUT: ${{ runner.temp }}/e2e
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: true
+          emulator-options: -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect
+          script: bash scripts/enroll-fingerprint.sh && bash scripts/e2e.sh
+
+      - name: Upload what the emulator showed
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: e2e
+          path: ${{ runner.temp }}/e2e
+          retention-days: 14

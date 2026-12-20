@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# End to end: the app on an emulator against the real bridge and the fake Hermes gateway.
+#
+#   scripts/e2e.sh [app.apk]
+#
+# Needs a booted emulator with a fingerprint enrolled (scripts/enroll-fingerprint.sh), Go, and
+# adb; set ANDROID_SERIAL to pick the emulator. The APK defaults to the foss debug build. It
+# pairs the app by deep link, opens a thread, sends a message and reads the streamed reply, then
+# answers an approval with biometrics through the bridge's signed endpoint. On failure it leaves
+# a screenshot, the screen's text and the logs in $E2E_OUT (default: a temporary directory).
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+apk=${1:-$root/android/app/build/outputs/apk/foss/debug/app-foss-debug.apk}
+out=${E2E_OUT:-$(mktemp -d)}
+work=$(mktemp -d)
+port=${E2E_PORT:-18090}
+package=io.github.rashkash103.hermes.foss.debug
+pids=()
+
+cleanup() {
+  for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
+  rm -rf "$work"
+}
+trap cleanup EXIT
+
+dump() { adb exec-out uiautomator dump /dev/tty 2>/dev/null || true; }
+
+fail() {
+  echo "FAIL: $*" >&2
+  mkdir -p "$out"
+  adb exec-out screencap -p > "$out/failure.png" 2>/dev/null || true
+  dump | grep -o '\(text\|content-desc\)="[^"]\+"' > "$out/screen.txt" || true
+  adb logcat -d -t 2000 > "$out/logcat.txt" 2>/dev/null || true
+  cp "$work"/*.log "$out/" 2>/dev/null || true
+  echo "Screenshot, screen text and logs: $out" >&2
+  exit 1
+}
+
+# Waits until a node's text or description contains $1 (a fixed string), up to $2 seconds.
+wait_for() {
+  local deadline=$((SECONDS + ${2:-30}))
+  while ((SECONDS < deadline)); do
+    dump | grep -qF -- "$1" && return 0
+    sleep 1
+  done
+  fail "\"$1\" didn't show within ${2:-30}s"
+}
+
+# Taps the first node whose text or description is exactly $1.
+tap() {
+  local bounds
+  bounds=$(dump | grep -o "<node[^>]*\(text\|content-desc\)=\"$1\"[^>]*>" | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' ') || true
+  [ -n "$bounds" ] || fail "nothing to tap called \"$1\""
+  set -- $bounds
+  adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2))
+}
+
+echo "== Building the bridge and the fake gateway"
+(cd "$root/bridge" && go build -o "$work/bridge" ./cmd/hermes-android-bridge && go build -o "$work/fake-hermes" ./cmd/fake-hermes)
+mkdir -p "$work/home"
+export HERMES_HOME=$work/home HERMES_BRIDGE_DB=$work/bridge.db HERMES_BRIDGE_AUTH=none \
+  HERMES_BRIDGE_LISTEN=127.0.0.1:$port HERMES_BRIDGE_PUBLIC_URL=http://10.0.2.2:$port
+"$work/fake-hermes" -dir "$work/home" > "$work/fake.log" 2>&1 &
+pids+=($!)
+sleep 1
+"$work/bridge" serve > "$work/bridge.log" 2>&1 &
+pids+=($!)
+for _ in $(seq 1 30); do curl -sf "http://127.0.0.1:$port/healthz" | grep -q '"connected"' && break; sleep 1; done
+curl -sf "http://127.0.0.1:$port/healthz" | grep -q '"connected"' || fail "the bridge didn't reach the fake gateway"
+
+echo "== Installing the app"
+adb uninstall "$package" >/dev/null 2>&1 || true
+adb install -r -g "$apk" >/dev/null
+adb reverse --remove-all >/dev/null 2>&1 || true
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard || true
+
+echo "== Pairing by deep link"
+code=$("$work/bridge" pair | sed -n 's/^Code: *//p')
+[ -n "$code" ] || fail "bridge pair printed no code"
+url=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "http://10.0.2.2:$port")
+adb shell am start -a android.intent.action.VIEW -d "'hermesbridge://pair?v=1&url=$url&code=$code'" >/dev/null
+wait_for 'text="Pair"' 30
+tap "Pair"
+wait_for "Plan the garden" 60
+
+echo "== A message and its streamed reply"
+tap "Plan the garden"
+wait_for "Message Hermes" 30
+tap "Message Hermes"
+adb shell input text "Hello%sfrom%sthe%se2e%stest"
+tap "Send"
+wait_for "You said: Hello from the e2e test" 60
+
+echo "== An approval, answered with biometrics"
+tap "Message Hermes"
+adb shell input text "Clean%sup%s/approve"
+tap "Send"
+wait_for "Allow once" 60
+tap "Allow once"
+deadline=$((SECONDS + 60))
+until dump | grep -qF "You said: Clean up /approve"; do
+  ((SECONDS < deadline)) || fail "the approved turn didn't finish"
+  adb emu finger touch 1 >/dev/null 2>&1 || true
+  sleep 2
+done
+
+echo "PASS"

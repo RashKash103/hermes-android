@@ -55,6 +55,20 @@ golangci-lint run ./...
 
 ## End to end on an emulator
 
+`scripts/e2e.sh` runs the whole loop without a person: it builds and starts fake-hermes and the
+bridge, installs the debug app, pairs it by deep link, reads a streamed reply and answers an
+approval with biometrics. It needs an emulator with a fingerprint, which
+`scripts/enroll-fingerprint.sh` enrolls through Settings (PIN 1111). The `e2e` workflow runs both
+on an Android 16 emulator; on failure it uploads a screenshot, the screen's text and the logs.
+
+```sh
+android/gradlew -p android assembleFossDebug
+ANDROID_SERIAL=emulator-5554 scripts/enroll-fingerprint.sh
+ANDROID_SERIAL=emulator-5554 scripts/e2e.sh
+```
+
+To try things by hand instead:
+
 Run fake-hermes and the bridge as in the [README](../README.md#quick-start-no-hermes-needed),
 then on an emulator with a fingerprint enrolled:
 
