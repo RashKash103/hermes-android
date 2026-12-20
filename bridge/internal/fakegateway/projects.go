@@ -196,7 +196,7 @@ func (s *Server) projectNodeLocked(id string, hydrate bool, previewLimit int) ma
 	var members []*session
 	for _, sid := range s.order {
 		sess := s.sessions[sid]
-		if sess.deleted || sess.source == "matrix" {
+		if sess.deleted || sess.archived || sess.source == "matrix" {
 			continue
 		}
 		if s.projectOfLocked(sess) == id {

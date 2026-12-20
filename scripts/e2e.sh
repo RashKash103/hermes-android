@@ -184,6 +184,27 @@ adb shell input swipe 540 700 540 1700 400
 sleep 3
 grep -qF 'text="Morning brief"' <<<"$(dump)" && fail "a routine's run is listed as a thread"
 
+echo "== Archive a thread, and put it back"
+# Swipe it toward the start: it leaves the list, and the snackbar offers Undo.
+row=$(dump | grep -o '<node[^>]*text="Plan the garden"[^>]*>' | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' ') || true
+[ -n "$row" ] || fail "no Plan the garden row to swipe"
+# shellcheck disable=SC2086 # split into the four coordinates
+set -- $row
+y=$((($2 + $4) / 2))
+# Away from the edges: a swipe from the edge is the system's Back gesture.
+adb shell input swipe 880 "$y" 160 "$y" 400
+wait_for 'text="Undo"' 15
+sleep 1
+grep -qF 'text="Plan the garden"' <<<"$(dump)" && fail "the archived thread is still listed"
+# Archived threads, from the top bar: there it is, and it goes back.
+tap "Archived threads"
+wait_for 'text="Plan the garden"' 30
+tap "Put back in Threads"
+wait_for "Back in Threads" 15
+adb shell input keyevent KEYCODE_BACK
+wait_for 'text="Search threads"' 15
+wait_for 'text="Plan the garden"' 30
+
 echo "== Library and Settings tabs"
 tap "Library"
 # The plugin's artifact list, through the bridge: empty here, and not an error.

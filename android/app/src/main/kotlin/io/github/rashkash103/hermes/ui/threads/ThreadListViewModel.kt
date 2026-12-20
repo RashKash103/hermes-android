@@ -32,6 +32,8 @@ data class ThreadListUiState(
   /** Nothing loaded yet. */
   val loading: Boolean = true,
   val refreshing: Boolean = false,
+  /** Reading again in the background, e.g. on coming back to the list: a thin bar, not the pull indicator. */
+  val syncing: Boolean = false,
   val loadingMore: Boolean = false,
   val nextCursor: String? = null,
   val error: String? = null,
@@ -54,6 +56,8 @@ data class ThreadListUiState(
   val pins: List<io.github.rashkash103.hermes.data.PinnedArtifact> = emptyList(),
   /** The newest scheduled run worth a look, for the Routines row; runs aren't listed as threads. */
   val routine: ThreadSummary? = null,
+  /** The thread just archived, once: the snackbar offers to undo it. */
+  val archived: ThreadSummary? = null,
 ) {
   val searching: Boolean get() = query.isNotBlank()
   val folder: Folder? get() = folders.firstOrNull { it.id == folderId }
@@ -78,6 +82,7 @@ class ThreadListViewModel @Inject constructor(
   private val inbox: Inbox? = null,
   private val memory: io.github.rashkash103.hermes.data.MemoryReview? = null,
   private val pinRepository: io.github.rashkash103.hermes.data.PinRepository? = null,
+  private val archive: io.github.rashkash103.hermes.data.ThreadArchive? = null,
 ) : ViewModel() {
   private val _state = MutableStateFlow(ThreadListUiState())
   val state: StateFlow<ThreadListUiState> = _state.asStateFlow()
@@ -109,6 +114,15 @@ class ThreadListViewModel @Inject constructor(
   fun refresh() {
     load(showRefresh = true)
     pinRepository?.let { viewModelScope.launch { it.load() } }
+    inbox?.let { viewModelScope.launch { it.refresh() } }
+    memory?.let { viewModelScope.launch { it.refresh() } }
+  }
+
+  /** Reads the list again without the pull indicator: on coming back to it. */
+  fun reload() {
+    if (_state.value.loading) return
+    _state.update { it.copy(syncing = true) }
+    load(showRefresh = false, keepLoaded = true)
     inbox?.let { viewModelScope.launch { it.refresh() } }
     memory?.let { viewModelScope.launch { it.refresh() } }
   }
@@ -146,6 +160,51 @@ class ThreadListViewModel @Inject constructor(
   fun dismissError() = _state.update { it.copy(error = null) }
 
   fun dismissNotice() = _state.update { it.copy(notice = null) }
+
+  /** Archives [thread]: it leaves the list at once, and comes back if Hermes refuses. */
+  fun archiveThread(thread: ThreadSummary) {
+    val repo = archive ?: return
+    if (thread.id == _state.value.main?.id) return // the Matrix chat stays
+    val before = _state.value
+    _state.update { s -> s.copy(threads = s.threads.filterNot { it.id == thread.id }, folderThreads = s.folderThreads.filterNot { it.id == thread.id }) }
+    viewModelScope.launch {
+      try {
+        repo.archive(thread.id)
+        _state.update { it.copy(archived = thread) }
+      } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException) throw e
+        // Back where it was, unless a reload already brought it.
+        _state.update { s ->
+          fun List<ThreadSummary>.restore(old: List<ThreadSummary>): List<ThreadSummary> {
+            val at = old.indexOfFirst { it.id == thread.id }
+            return if (at < 0 || any { it.id == thread.id }) this else toMutableList().apply { add(at.coerceAtMost(size), thread) }
+          }
+          s.copy(
+            threads = s.threads.restore(before.threads),
+            folderThreads = s.folderThreads.restore(before.folderThreads),
+            error = (e as? RpcException)?.describe() ?: "Couldn't archive the thread.",
+          )
+        }
+      }
+    }
+  }
+
+  /** Puts an archived thread back in the list. */
+  fun unarchiveThread(thread: ThreadSummary) {
+    val repo = archive ?: return
+    viewModelScope.launch {
+      try {
+        repo.archive(thread.id, archived = false)
+      } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException) throw e
+        _state.update { it.copy(error = (e as? RpcException)?.describe() ?: "Couldn't bring the thread back.") }
+      }
+      load(showRefresh = false, keepLoaded = true)
+      loadFolder()
+    }
+  }
+
+  fun archivedShown() = _state.update { it.copy(archived = null) }
 
   /** Fetches a pin's newest version, for its viewer. */
   fun refreshPin(key: String) {
@@ -242,7 +301,7 @@ class ThreadListViewModel @Inject constructor(
   private fun load(showRefresh: Boolean, debounceMillis: Long = 0, keepLoaded: Boolean = false) {
     if (gateway.state.value != ConnectionState.Connected) {
       // Loaded again when the socket connects.
-      _state.update { it.copy(refreshing = false) }
+      _state.update { it.copy(refreshing = false, syncing = false) }
       return
     }
     loadJob?.cancel()
@@ -270,13 +329,14 @@ class ThreadListViewModel @Inject constructor(
               nextCursor = if (older.isEmpty()) page.nextCursor else it.nextCursor,
               loading = false,
               refreshing = false,
+              syncing = false,
               error = null,
             )
           }
         }
       } catch (e: Exception) {
         if (e is kotlinx.coroutines.CancellationException) throw e
-        _state.update { it.copy(loading = false, refreshing = false, error = describe(e)) }
+        _state.update { it.copy(loading = false, refreshing = false, syncing = false, error = describe(e)) }
       }
     }
   }

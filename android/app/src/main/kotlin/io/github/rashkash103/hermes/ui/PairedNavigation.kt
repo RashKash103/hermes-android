@@ -82,6 +82,10 @@ data object JobsKey : NavKey
 @Serializable
 data object LibraryKey : NavKey
 
+/** Threads taken out of the list. */
+@Serializable
+data object ArchivedKey : NavKey
+
 /** One routine's runs as a timeline. */
 @Serializable
 data class RoutineKey(val jobId: String, val name: String, val schedule: String) : NavKey
@@ -295,11 +299,15 @@ private fun PairedDisplay(
           onNewThread = { folder -> open(ThreadKey(null, folderId = folder)) },
           onUnpair = onUnpair,
           onOpenMemory = { open(MemoryKey) },
+          onOpenArchived = { push(ArchivedKey) },
           selectedId = backStack.filterIsInstance<ThreadKey>().lastOrNull()?.sessionId,
         )
       }
       entry<SettingsKey>(metadata = ListDetailSceneStrategy.listPane(detailPlaceholder = { NothingOpen(R.drawable.ic_settings, "Pick a setting.") })) {
         SettingsRoute(onBack = null, onUnpair = onUnpair, onDevices = { push(DevicesKey) }, onMemory = { push(MemoryKey) })
+      }
+      entry<ArchivedKey>(metadata = ListDetailSceneStrategy.listPane(detailPlaceholder = { NoThreadOpen() })) {
+        io.github.rashkash103.hermes.ui.threads.ArchivedRoute(onBack = pop, onOpen = { push(ThreadKey(it.id)) })
       }
       entry<LibraryKey> {
         LibraryRoute()

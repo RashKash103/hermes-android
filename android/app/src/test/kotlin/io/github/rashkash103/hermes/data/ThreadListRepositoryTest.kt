@@ -52,6 +52,30 @@ class ThreadListRepositoryTest {
   }
 
   @Test
+  fun aFailedMainLookupKeepsTheLastAnswer() = runTest {
+    var fail = false
+    val repo = ThreadListRepository(gateway()) { if (fail) error("timed out") else "dm" }
+    assertEquals("dm", repo.load().main?.id)
+    fail = true
+    val again = repo.load()
+    assertEquals("dm", again.main?.id)
+    assertEquals(listOf("s1", "s3"), again.threads.map { it.id })
+  }
+
+  @Test
+  fun anEmptyOpenSessionIsNotListed() = runTest {
+    val g = gateway().apply {
+      handlers["projects.tree"] = {
+        GatewayJson.parseToJsonElement(
+          """{"projects":[{"previewSessions":[{"id":"e1","source":"tui","title":null,"preview":"","last_active":900.0},
+            {"id":"t1","source":"gui","title":"Open elsewhere","last_active":360.0}]}]}""",
+        )
+      }
+    }
+    assertEquals(listOf("t1", "s1", "s3"), ThreadListRepository(g) { "dm" }.load().threads.map { it.id })
+  }
+
+  @Test
   fun mainLookupFailureLeavesTheList() = runTest {
     val result = ThreadListRepository(gateway()) { error("bridge down") }.load()
     assertNull(result.main)

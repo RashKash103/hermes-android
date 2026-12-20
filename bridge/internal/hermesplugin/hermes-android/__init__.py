@@ -114,12 +114,37 @@ def on_turn_end(session_id=None, turn_id=None, completed=False, failed=False, in
     sid = _ident(session_id)
     if not sid or interrupted:
         return
+    outcome = "error" if failed else "done"
+    # A scheduled or webhook run that answered with Hermes' "nothing to say" marker ([SILENT] and the
+    # like) is delivered nowhere by Hermes, so the phone shouldn't announce it either.
+    if outcome == "done" and platform in AUTOMATED_PLATFORMS and _silent_reply(sid):
+        outcome = "silent"
     _broadcast("turn.ended", {
         "session_id": sid,
         "turn_id": _ident(turn_id),
-        "outcome": "error" if failed else "done",
+        "outcome": outcome,
         "platform": _ident(platform),
     })
+
+
+#: Platforms whose runs no person started: Hermes' scheduler (cron/scheduler.py) and webhook routes.
+AUTOMATED_PLATFORMS = frozenset({"cron", "webhook"})
+
+
+def _silent_reply(session_id: str) -> bool:
+    """Whether the session's newest reply is Hermes' own intentional-silence marker, judged by Hermes'
+    gateway filter (gateway/response_filters.py). Any failure reads as not silent: better a notice
+    too many than one lost."""
+    try:
+        from gateway.response_filters import is_intentional_silence_response
+        from hermes_constants import get_hermes_home
+        from persistence_assembly import open_persistence_reader
+        with open_persistence_reader(get_hermes_home()) as reader:
+            facts = reader.sessions.picker_session_facts((), (), (session_id,))
+        return bool(is_intentional_silence_response(facts.last_replies.get(session_id) or ""))
+    except Exception as exc:
+        logger.debug("hermes-android: silence check for %s failed: %s", session_id, exc)
+        return False
 
 
 def list_prompts(params=None, **_ignored) -> dict:
@@ -470,6 +495,37 @@ def cron_runs(params=None, **_ignored) -> dict:
     return {"runs": runs, "more": len(found) > limit}
 
 
+#: How many archived threads one archived_sessions call returns at most.
+MAX_ARCHIVED = 100
+
+
+def archived_sessions(params=None, **_ignored) -> dict:
+    """``plugin.hermes-android.archived_sessions``: ``{limit?, offset?}`` → archived threads, most
+    recently active first: ``{"sessions": [{session_id, title, preview, source, started_at,
+    last_active_at}], "more": bool}``. session.list never lists archived sessions, so the app's
+    Archived list reads them here. Only reads."""
+    p = params if isinstance(params, dict) else {}
+    limit = _bounded_int(p.get("limit"), 50, 1, MAX_ARCHIVED)
+    offset = _bounded_int(p.get("offset"), 0, 0, 1_000_000)
+    if limit is None or offset is None:
+        return {"error": f"archived_sessions takes an optional limit (1-{MAX_ARCHIVED}) and offset"}
+    try:
+        from hermes_constants import get_hermes_home
+        from persistence.conversation.sessions import SessionOrder, SessionQuery, SessionWindow
+        from persistence_assembly import open_persistence_reader
+        with open_persistence_reader(get_hermes_home()) as reader:
+            found = reader.sessions.list_sessions(
+                SessionQuery(order=SessionOrder.LAST_ACTIVE, archived_only=True),
+                SessionWindow(limit=limit + 1, offset=offset), compact_rows=True)
+    except Exception as exc:  # A missing or locked state.db: say so rather than fail the call.
+        logger.debug("hermes-android: archived_sessions failed: %s", exc)
+        return {"error": "Hermes' session store can't be read right now"}
+    rows = [{"session_id": str(e.session.session_id), "title": e.session.title, "preview": e.preview,
+             "source": e.session.source, "started_at": e.session.started_at,
+             "last_active_at": e.last_active} for e in found[:limit]]
+    return {"sessions": rows, "more": len(found) > limit}
+
+
 #: A staged write's id (approval/write_approval.py): hex, as the bridge checks too. Never "all".
 _WRITE_ID = re.compile(r"^[0-9a-f]{4,32}$")
 
@@ -505,6 +561,7 @@ def register(ctx) -> None:
     ctx.register_rpc("cron_runs", cron_runs)
     ctx.register_rpc("artifacts", list_artifacts)
     ctx.register_rpc("memory_verdict", memory_verdict)
+    ctx.register_rpc("archived_sessions", archived_sessions)
     # Only where the app can show it: gateway sessions run with the CLI's toolsets.
     ctx.register_tool(
         name="show_artifact", toolset="hermes-android", schema=SHOW_ARTIFACT_SCHEMA, handler=show_artifact,

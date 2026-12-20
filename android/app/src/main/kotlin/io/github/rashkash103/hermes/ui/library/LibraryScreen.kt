@@ -163,9 +163,10 @@ fun LibraryScreen(
   val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
   val snackbar = remember { SnackbarHostState() }
   LaunchedEffect(state.notice) {
+    // Show, then clear: clearing first changes the key and cancels this effect, snackbar and all.
     state.notice?.let {
-      onNoticeShown()
       snackbar.showSnackbar(it)
+      onNoticeShown()
     }
   }
   var kind by rememberSaveable { mutableStateOf<ArtifactKind?>(null) }
@@ -202,9 +203,7 @@ fun LibraryScreen(
   ) { padding ->
     PullToRefreshBox(state.refreshing, onRefresh, Modifier.fillMaxSize().padding(padding)) {
       when {
-        all == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-          LoadingIndicator(Modifier.size(48.dp).testTag("library-loading"))
-        }
+        all == null -> io.github.rashkash103.hermes.ui.components.SyncBar(true, tag = "library-loading")
         all.isEmpty() -> EmptyLibrary(state.error)
         else -> LazyVerticalGrid(
           columns = GridCells.Adaptive(minSize = 168.dp),

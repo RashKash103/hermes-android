@@ -68,6 +68,8 @@ import kotlinx.coroutines.launch
 data class MemoryUiState(
   val review: MemoryReviewState = MemoryReviewState(),
   val refreshing: Boolean = false,
+  /** Reading in the background, e.g. on opening the screen: a thin bar, not the pull indicator. */
+  val syncing: Boolean = false,
   /** What just happened, once: shown in a snackbar. */
   val notice: String? = null,
 )
@@ -76,15 +78,20 @@ data class MemoryUiState(
 class MemoryViewModel @Inject constructor(private val review: MemoryReview) : ViewModel() {
   private val notice = MutableStateFlow<String?>(null)
   private val refreshing = MutableStateFlow(false)
+  private val syncing = MutableStateFlow(false)
   private val _state = MutableStateFlow(MemoryUiState())
   val state: StateFlow<MemoryUiState> = _state.asStateFlow()
 
   init {
     viewModelScope.launch {
-      kotlinx.coroutines.flow.combine(review.state, refreshing, notice) { r, f, n -> MemoryUiState(r, f, n) }
+      kotlinx.coroutines.flow.combine(review.state, refreshing, syncing, notice) { r, f, y, n -> MemoryUiState(r, f, y, n) }
         .collect { _state.value = it }
     }
-    refresh()
+    viewModelScope.launch {
+      syncing.value = true
+      review.refresh()
+      syncing.value = false
+    }
   }
 
   fun refresh() {
@@ -142,9 +149,10 @@ fun MemoryScreen(
   val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
   val snackbar = remember { SnackbarHostState() }
   LaunchedEffect(state.notice) {
+    // Show, then clear: clearing first changes the key and cancels this effect, snackbar and all.
     state.notice?.let {
-      onNoticeShown()
       snackbar.showSnackbar(it)
+      onNoticeShown()
     }
   }
   val writes = state.review.writes
@@ -165,10 +173,9 @@ fun MemoryScreen(
     },
   ) { padding ->
     PullToRefreshBox(state.refreshing, onRefresh, Modifier.fillMaxSize().padding(padding)) {
+      io.github.rashkash103.hermes.ui.components.SyncBar(state.syncing && state.review.loaded, Modifier.align(Alignment.TopCenter))
       when {
-        !state.review.loaded -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-          LoadingIndicator(Modifier.size(48.dp).testTag("memory-loading"))
-        }
+        !state.review.loaded -> io.github.rashkash103.hermes.ui.components.SyncBar(true, tag = "memory-loading")
         writes.isEmpty() -> NothingToReview(state.review.error)
         else -> LazyColumn(
           contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),

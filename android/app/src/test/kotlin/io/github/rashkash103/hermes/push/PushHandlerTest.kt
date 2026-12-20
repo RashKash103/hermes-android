@@ -109,6 +109,12 @@ class PushHandlerTest {
       .handle(PushPayload(PushPayload.Kind.Done, "turn:t4", null, "s4"))
     assertEquals("Tap to see the reply.", offline.runs.single().text)
 
+    // A reply that is Hermes' "nothing to say" marker announces nothing.
+    val silent = Board()
+    PushHandler({ creds }, { _, _ -> null }, silent, summary = { _, id -> ThreadSummary(id, "Morning brief", "[SILENT]") })
+      .handle(PushPayload(PushPayload.Kind.Done, "turn:t5", null, "s5"))
+    assertTrue(silent.runs.isEmpty())
+
     val unpaired = Board()
     PushHandler({ null }, { _, _ -> error("no call") }, unpaired).handle(PushPayload(PushPayload.Kind.Approval, "prompt:a", "a", "s1"))
     assertTrue(unpaired.prompts.isEmpty())

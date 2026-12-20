@@ -5,6 +5,12 @@ import io.github.rashkash103.hermes.data.Folder
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -59,6 +65,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -94,11 +101,12 @@ fun ThreadListRoute(
   /** The thread open beside the list, shown as selected. */
   selectedId: String? = null,
   onOpenMemory: () -> Unit = {},
+  onOpenArchived: () -> Unit = {},
   viewModel: ThreadListViewModel = hiltViewModel(),
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
   // Coming back from a thread: its title or last message may have changed.
-  LaunchedEffect(Unit) { if (!state.loading) viewModel.refresh() }
+  LaunchedEffect(Unit) { viewModel.reload() }
   ThreadListScreen(
     state = state,
     now = Instant.now(),
@@ -122,8 +130,22 @@ fun ThreadListRoute(
       onDismissNotice = viewModel::dismissNotice,
     ),
     pinActions = PinActions(onRefresh = viewModel::refreshPin, onUnpin = viewModel::unpin),
+    archiveActions = ArchiveActions(
+      onArchive = viewModel::archiveThread,
+      onUndo = viewModel::unarchiveThread,
+      onShown = viewModel::archivedShown,
+      onOpenArchived = onOpenArchived,
+    ),
   )
 }
+
+/** Archiving from the list: swipe or long-press a thread, undo from the snackbar, see the archived ones. */
+data class ArchiveActions(
+  val onArchive: (ThreadSummary) -> Unit = {},
+  val onUndo: (ThreadSummary) -> Unit = {},
+  val onShown: () -> Unit = {},
+  val onOpenArchived: () -> Unit = {},
+)
 
 /** What the pinned row can do: fetch a pin's newest version, and unpin it. */
 data class PinActions(val onRefresh: (String) -> Unit = {}, val onUnpin: (String) -> Unit = {})
@@ -145,6 +167,7 @@ fun ThreadListScreen(
   onDismissChallenge: () -> Unit = {},
   folderActions: FolderActions = FolderActions(),
   pinActions: PinActions = PinActions(),
+  archiveActions: ArchiveActions = ArchiveActions(),
 ) {
   // Folder dialogs: the thread being filed, the folder being made (and for which thread) or edited.
   var moving by remember { mutableStateOf<ThreadSummary?>(null) }
@@ -166,6 +189,13 @@ fun ThreadListScreen(
     snackbar.showSnackbar(notice)
     folderActions.onDismissNotice()
   }
+  LaunchedEffect(state.archived) {
+    val thread = state.archived ?: return@LaunchedEffect
+    // Show, then clear: clearing first changes the key and cancels this effect, snackbar and all.
+    val result = snackbar.showSnackbar("Archived “${thread.label}”", actionLabel = "Undo", duration = SnackbarDuration.Long)
+    archiveActions.onShown()
+    if (result == SnackbarResult.ActionPerformed) archiveActions.onUndo(thread)
+  }
   val nearEnd by remember {
     derivedStateOf {
       val info = listState.layoutInfo
@@ -181,6 +211,11 @@ fun ThreadListScreen(
     topBar = {
       LargeFlexibleTopAppBar(
         title = { Text("Threads") },
+        actions = {
+          IconButton(onClick = archiveActions.onOpenArchived, modifier = Modifier.testTag("threads-archived")) {
+            Icon(painterResource(R.drawable.ic_archive), contentDescription = "Archived threads")
+          }
+        },
         scrollBehavior = scrollBehavior,
       )
     },
@@ -212,6 +247,7 @@ fun ThreadListScreen(
         },
         modifier = Modifier.fillMaxSize(),
       ) {
+        io.github.rashkash103.hermes.ui.components.SyncBar((state.syncing || state.loading) && state.connection == ConnectionState.Connected, Modifier.align(Alignment.TopCenter).zIndex(1f))
         LazyColumn(
           state = listState,
           contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
@@ -221,10 +257,13 @@ fun ThreadListScreen(
           item(key = "search") {
             SearchField(state.query, onQueryChange, Modifier.padding(bottom = 12.dp))
           }
-          if (state.folders.isNotEmpty() || state.connection == ConnectionState.Connected) {
-            item(key = "folders") {
-              FolderChips(state.folders, state.folderId, folderActions.onSelect, onNew = { creating = true }, Modifier.padding(bottom = 16.dp))
-            }
+          // Always there, so the list below doesn't jump when the app reconnects (e.g. back from
+          // Recents); a new folder needs Hermes, so that chip waits for the connection.
+          item(key = "folders") {
+            FolderChips(
+              state.folders, state.folderId, folderActions.onSelect, onNew = { creating = true }, Modifier.padding(bottom = 16.dp),
+              canCreate = state.connection == ConnectionState.Connected,
+            )
           }
           val folder = state.folder
           val main = state.main.takeIf { folder == null }
@@ -266,7 +305,8 @@ fun ThreadListScreen(
             }
           }
           when {
-            state.loading || (folder != null && state.folderLoading) -> item(key = "loading") { CenteredLoading() }
+            // The bar above says it's reading; nothing to show in the list yet.
+            state.loading || (folder != null && state.folderLoading) -> {}
             threads.isEmpty() && folder != null && !state.searching -> item(key = "none") {
               EmptyNote("Nothing in this folder yet. Long-press a thread to move it here, or start one.")
             }
@@ -296,6 +336,7 @@ fun ThreadListScreen(
                   selected = thread.id == selectedId,
                   onClick = { onOpen(thread, false) },
                   onMove = { moving = thread },
+                  onArchive = { archiveActions.onArchive(thread) },
                   modifier = Modifier.animateItem(),
                 )
               }
@@ -321,6 +362,10 @@ fun ThreadListScreen(
         creating = true
       },
       onDismiss = { moving = null },
+      onArchive = {
+        moving = null
+        archiveActions.onArchive(thread)
+      },
     )
   }
   if (creating) {
@@ -427,32 +472,60 @@ private fun ThreadRow(
   onMove: () -> Unit,
   modifier: Modifier = Modifier,
   selected: Boolean = false,
+  onArchive: (() -> Unit)? = null,
 ) {
   val colors = MaterialTheme.colorScheme
-  Surface(
-    shape = shape,
-    color = if (selected) colors.secondaryContainer else colors.surfaceContainer,
-    modifier = modifier.fillMaxWidth()
-      .semantics { this.selected = selected }
-      .combinedClickable(role = Role.Button, onLongClickLabel = "Move to folder", onLongClick = onMove, onClick = onClick)
-      .semantics { customActions = listOf(CustomAccessibilityAction("Move to folder") { onMove(); true }) }
-      .testTag("thread-${thread.id}"),
-  ) {
-    ListItem(
-      colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-      leadingContent = { Badge(thread) },
-      headlineContent = { Text(thread.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-      supportingContent = {
-        val snippet = thread.lastReply.ifBlank { if (thread.title.isNullOrBlank()) "" else thread.preview }
-        if (thread.running) {
-          WorkingLabel(thinking)
-        } else if (snippet.isNotBlank()) {
-          Text(snippet, maxLines = 2, overflow = TextOverflow.Ellipsis)
+  val row = @Composable {
+    Surface(
+      shape = shape,
+      color = if (selected) colors.secondaryContainer else colors.surfaceContainer,
+      modifier = Modifier.fillMaxWidth()
+        .semantics { this.selected = selected }
+        .combinedClickable(role = Role.Button, onLongClickLabel = "Move or archive", onLongClick = onMove, onClick = onClick)
+        .semantics {
+          customActions = listOfNotNull(
+            CustomAccessibilityAction("Move to folder") { onMove(); true },
+            onArchive?.let { a -> CustomAccessibilityAction("Archive") { a(); true } },
+          )
         }
-      },
-      trailingContent = { thread.lastActive?.let { Text(relativeTime(it, now), style = MaterialTheme.typography.labelMedium) } },
-    )
+        .testTag("thread-${thread.id}"),
+    ) {
+      ListItem(
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        leadingContent = { Badge(thread) },
+        headlineContent = { Text(thread.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        supportingContent = {
+          val snippet = thread.lastReply.ifBlank { if (thread.title.isNullOrBlank()) "" else thread.preview }
+          if (thread.running) {
+            WorkingLabel(thinking)
+          } else if (snippet.isNotBlank()) {
+            Text(snippet, maxLines = 2, overflow = TextOverflow.Ellipsis)
+          }
+        },
+        trailingContent = { thread.lastActive?.let { Text(relativeTime(it, now), style = MaterialTheme.typography.labelMedium) } },
+      )
+    }
   }
+  if (onArchive == null) {
+    Box(modifier) { row() }
+    return
+  }
+  // Swipe toward the start to archive; the list drops the row, and the snackbar can undo it.
+  val swipe = rememberSwipeToDismissBoxState()
+  SwipeToDismissBox(
+    state = swipe,
+    enableDismissFromStartToEnd = false,
+    onDismiss = { if (it == SwipeToDismissBoxValue.EndToStart) onArchive() },
+    backgroundContent = {
+      Box(
+        Modifier.fillMaxSize().clip(shape).background(colors.tertiaryContainer).padding(horizontal = 24.dp),
+        contentAlignment = Alignment.CenterEnd,
+      ) {
+        Icon(painterResource(R.drawable.ic_archive), contentDescription = null, tint = colors.onTertiaryContainer)
+      }
+    },
+    modifier = modifier.testTag("swipe-${thread.id}"),
+  ) { row() }
 }
 
 /** A shaped initial; the shape varies by thread so the list has some rhythm. */

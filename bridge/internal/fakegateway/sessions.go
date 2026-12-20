@@ -148,6 +148,7 @@ type session struct {
 	srqs        map[string]*serverRequest
 	subs        map[*conn]string // conn -> subscription id
 	deleted     bool
+	archived    bool // out of session.list and the project tree, as Hermes' archived flag
 	// projectID is the row's project_id: nil infers from folders, "" is detached (Home).
 	projectID   *string
 	checkpoints []*checkpoint
@@ -249,7 +250,7 @@ func (s *Server) listSessions(p sessionListParams) map[string]any {
 	var list []*session
 	for _, id := range s.order {
 		sess := s.sessions[id]
-		if sess.deleted {
+		if sess.deleted || sess.archived {
 			continue
 		}
 		if p.Query != "" && !strings.Contains(strings.ToLower(sess.title+" "+lastText(sess)), strings.ToLower(p.Query)) {

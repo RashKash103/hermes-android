@@ -3,6 +3,7 @@ package io.github.rashkash103.hermes.push
 import io.github.rashkash103.hermes.core.bridge.BridgeCredentials
 import io.github.rashkash103.hermes.core.bridge.RequestDetail
 import io.github.rashkash103.hermes.core.bridge.ThreadSummary
+import io.github.rashkash103.hermes.data.AutonomousSilence
 import io.github.rashkash103.hermes.core.rpc.string
 import java.io.IOException
 import kotlinx.serialization.json.JsonArray
@@ -99,6 +100,9 @@ class PushHandler(
         val failed = p.kind == PushPayload.Kind.Error
         // The reply's start makes the notification worth reading; without it, a plain one.
         val sum = credentials()?.let { c -> runCatching { summary(c, session) }.getOrNull() }
+        // Hermes' "nothing to say" marker: it delivers that reply nowhere, so neither do we. The plugin
+        // already holds back a silent scheduled run; this covers an older plugin.
+        if (!failed && sum?.preview?.let(AutonomousSilence::matches) == true) return
         board.runEnded(
           RunNotice(
             p.id, session,

@@ -1,0 +1,64 @@
+package proxy
+
+import (
+	"encoding/json"
+	"regexp"
+)
+
+// Archiving and deleting threads. Checked against Hermes v1.0.7 (tui_gateway/methods_session.py):
+//   - session.archive sets or clears the archived flag on a session and its lineage
+//     (persistence set_archived) and fires the on_session_delete plugin hook. It touches no
+//     approval: approvals live with a running turn, and nothing in Hermes' core listens to the hook.
+//   - session.delete removes a stored session and its transcripts, and refuses one that is
+//     running (4023), so there is no turn left with an approval to answer.
+//
+// Only session_id (and archived) pass: profile, which would reach another profile's store, stays off.
+var sessionTarget = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`)
+
+func sessionArchiveRule(_ *connState, params json.RawMessage) *refusal {
+	deny := &refusal{"invalid_params", "session.archive takes a session_id and archived (true or false)"}
+	var p map[string]json.RawMessage
+	if json.Unmarshal(params, &p) != nil || len(p) != 2 {
+		return deny
+	}
+	var id string
+	var archived bool
+	if json.Unmarshal(p["session_id"], &id) != nil || !sessionTarget.MatchString(id) ||
+		p["archived"] == nil || json.Unmarshal(p["archived"], &archived) != nil {
+		return deny
+	}
+	return nil
+}
+
+func sessionDeleteRule(_ *connState, params json.RawMessage) *refusal {
+	deny := &refusal{"invalid_params", "session.delete takes only a session_id"}
+	var p map[string]json.RawMessage
+	if json.Unmarshal(params, &p) != nil || len(p) != 1 {
+		return deny
+	}
+	var id string
+	if json.Unmarshal(p["session_id"], &id) != nil || !sessionTarget.MatchString(id) {
+		return deny
+	}
+	return nil
+}
+
+// archivedMethod is the hermes-android plugin's list of archived threads
+// (internal/hermesplugin/hermes-android archived_sessions), read through Hermes' read-only store
+// reader: session.list never lists archived sessions. It runs no turn and changes nothing.
+const archivedMethod = "plugin.hermes-android.archived_sessions"
+
+func archivedRule(_ *connState, params json.RawMessage) *refusal {
+	deny := &refusal{"invalid_params", archivedMethod + " takes an optional limit (1-100) and offset"}
+	var p map[string]json.RawMessage
+	if json.Unmarshal(params, &p) != nil {
+		return deny
+	}
+	for k, v := range p {
+		var n int
+		if (k != "limit" && k != "offset") || json.Unmarshal(v, &n) != nil || n < 0 || (k == "limit" && (n < 1 || n > 100)) {
+			return deny
+		}
+	}
+	return nil
+}

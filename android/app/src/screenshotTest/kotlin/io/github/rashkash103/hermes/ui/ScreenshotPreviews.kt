@@ -660,6 +660,23 @@ fun MemoryReviewList() = HermesTheme(dynamicColor = false) {
 @PreviewTest
 @PhonePreviews
 @Composable
+fun ArchivedThreads() = HermesTheme(dynamicColor = false) {
+  io.github.rashkash103.hermes.ui.threads.ArchivedScreen(
+    io.github.rashkash103.hermes.ui.threads.ArchivedUiState(
+      threads = listOf(
+        io.github.rashkash103.hermes.data.ThreadSummary("a1", "Lisbon trip", "Plan four days in Lisbon", "", ago(26), false, "tui"),
+        io.github.rashkash103.hermes.data.ThreadSummary("a2", "Fix the build cache", "Why is CI slow?", "", ago(30), false, "tui"),
+        io.github.rashkash103.hermes.data.ThreadSummary("a3", null, "What's a good sourdough hydration?", "", ago(200), false, "tui"),
+      ),
+      busy = setOf("a2"),
+    ),
+    now = now, onBack = {}, onRefresh = {}, onOpen = {}, onUnarchive = {}, onDelete = {},
+  )
+}
+
+@PreviewTest
+@PhonePreviews
+@Composable
 fun MemoryReviewEmpty() = HermesTheme(dynamicColor = false) {
   io.github.rashkash103.hermes.ui.memory.MemoryScreen(
     io.github.rashkash103.hermes.ui.memory.MemoryUiState(io.github.rashkash103.hermes.data.MemoryReviewState(loaded = true)),

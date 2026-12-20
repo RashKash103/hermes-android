@@ -19,6 +19,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -73,7 +74,14 @@ internal fun folderColor(hex: String?): Color =
 
 /** "All", one chip per folder, and "New folder": picks what the list below shows. */
 @Composable
-internal fun FolderChips(folders: List<Folder>, selected: String?, onSelect: (String?) -> Unit, onNew: () -> Unit, modifier: Modifier = Modifier) {
+internal fun FolderChips(
+  folders: List<Folder>,
+  selected: String?,
+  onSelect: (String?) -> Unit,
+  onNew: () -> Unit,
+  modifier: Modifier = Modifier,
+  canCreate: Boolean = true,
+) {
   Row(
     modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).testTag("folder-chips"),
     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -97,6 +105,7 @@ internal fun FolderChips(folders: List<Folder>, selected: String?, onSelect: (St
     FilterChip(
       selected = false,
       onClick = onNew,
+      enabled = canCreate,
       label = { Text("New folder") },
       leadingIcon = { Icon(painterResource(R.drawable.ic_create_new_folder), contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize)) },
       modifier = Modifier.testTag("folder-new"),
@@ -222,18 +231,26 @@ internal fun MoveToFolderSheet(
   onPick: (String?) -> Unit,
   onNewFolder: () -> Unit,
   onDismiss: () -> Unit,
+  onArchive: (() -> Unit)? = null,
 ) {
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     modifier = Modifier.testTag("move-sheet"),
   ) {
-    MoveToFolderContent(label, folders, current, onPick, onNewFolder)
+    MoveToFolderContent(label, folders, current, onPick, onNewFolder, onArchive)
   }
 }
 
 @Composable
-internal fun MoveToFolderContent(label: String, folders: List<Folder>, current: String?, onPick: (String?) -> Unit, onNewFolder: () -> Unit) {
+internal fun MoveToFolderContent(
+  label: String,
+  folders: List<Folder>,
+  current: String?,
+  onPick: (String?) -> Unit,
+  onNewFolder: () -> Unit,
+  onArchive: (() -> Unit)? = null,
+) {
   Column {
     Text(
       "Move “$label”",
@@ -262,7 +279,17 @@ internal fun MoveToFolderContent(label: String, folders: List<Folder>, current: 
       colors = colors,
       leadingContent = { Icon(painterResource(R.drawable.ic_create_new_folder), contentDescription = null) },
       headlineContent = { Text("New folder…") },
-      modifier = Modifier.clickable(onClick = onNewFolder).padding(bottom = 16.dp).testTag("move-to-new"),
+      modifier = Modifier.clickable(onClick = onNewFolder).padding(bottom = if (onArchive == null) 16.dp else 0.dp).testTag("move-to-new"),
     )
+    if (onArchive != null) {
+      HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+      ListItem(
+        colors = colors,
+        leadingContent = { Icon(painterResource(R.drawable.ic_archive), contentDescription = null) },
+        headlineContent = { Text("Archive") },
+        supportingContent = { Text("Out of the list, messages kept") },
+        modifier = Modifier.clickable(onClick = onArchive).padding(bottom = 16.dp).testTag("move-archive"),
+      )
+    }
   }
 }

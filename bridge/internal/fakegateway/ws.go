@@ -592,6 +592,13 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 			return nil, unknownMethod(method)
 		}
 		return s.memoryVerdict(params)
+	case "session.archive", "session.delete":
+		return s.archiveOrDelete(method, params)
+	case "plugin.hermes-android.archived_sessions":
+		if s.opts.NoPlugin {
+			return nil, unknownMethod(method)
+		}
+		return s.archivedSessions(params)
 	case "plugin.hermes-android.cron_runs":
 		if s.opts.NoPlugin {
 			return nil, unknownMethod(method)

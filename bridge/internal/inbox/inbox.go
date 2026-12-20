@@ -336,8 +336,13 @@ func (w *Watcher) event(e gateway.EventParams) {
 			return
 		}
 		kind := push.KindDone
-		if v.Outcome == "error" {
+		switch v.Outcome {
+		case "error":
 			kind = push.KindError
+		case "silent":
+			// A scheduled run with nothing to say: Hermes delivers it nowhere, and neither do we.
+			w.Log.Info("turn ended silently", "session", v.SessionID)
+			return
 		}
 		id := "turn:" + v.SessionID
 		if ident(v.TurnID) {

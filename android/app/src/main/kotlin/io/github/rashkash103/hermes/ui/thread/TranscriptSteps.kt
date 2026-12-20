@@ -87,12 +87,14 @@ private fun isStep(item: TranscriptItem): Boolean = when (item) {
   else -> false
 }
 
-/** A folded run of steps: "12 steps", what they were, and tap to see them all. */
+/**
+ * A folded run of steps: "12 steps", what they were (or, while working, the step running now), and
+ * tap to see them all. It starts folded even while the turn runs; a tap opens it and it stays open.
+ */
 @Composable
 internal fun StepsGroup(group: TranscriptEntry.Steps, actions: TranscriptActions, forceOpen: Boolean, modifier: Modifier = Modifier) {
-  // Null follows the default: open while live, folded once done. A tap decides from then on.
-  var chosen by rememberSaveable(group.key) { mutableStateOf<Boolean?>(null) }
-  val open = forceOpen || (chosen ?: group.live)
+  var chosen by rememberSaveable(group.key) { mutableStateOf(false) }
+  val open = forceOpen || chosen
   val colors = MaterialTheme.colorScheme
   val tools = group.tools
   val failed = tools.count { it.status == ToolStatus.Failed }
@@ -119,8 +121,9 @@ internal fun StepsGroup(group: TranscriptEntry.Steps, actions: TranscriptActions
             style = MaterialTheme.typography.titleSmall,
             color = if (failed > 0 && !working) colors.error else colors.onSurface,
           )
+          val current = tools.lastOrNull { it.status == ToolStatus.Running || it.status == ToolStatus.Generating }
           Text(
-            stepNames(tools),
+            current?.let { "Now: " + humanize(it.name) } ?: stepNames(tools),
             style = MaterialTheme.typography.bodySmall,
             color = colors.onSurfaceVariant,
             maxLines = 1,

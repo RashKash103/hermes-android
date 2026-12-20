@@ -82,6 +82,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
@@ -669,7 +671,16 @@ internal fun ConnectionBanner(connection: ConnectionState) {
     // The app switches to the sign-in screen; this shows only for the moment before it does.
     ConnectionState.SignInRequired -> "Sign in again to reach your bridge."
   }
-  AnimatedVisibility(reaching && text == null, enter = fadeIn(), exit = fadeOut()) {
+  // Zero height: the bar draws over what's below rather than pushing it down 2dp and back.
+  AnimatedVisibility(
+    reaching && text == null,
+    modifier = Modifier.zIndex(1f).layout { measurable, constraints ->
+      val placeable = measurable.measure(constraints)
+      layout(placeable.width, 0) { placeable.place(0, 0) }
+    },
+    enter = fadeIn(),
+    exit = fadeOut(),
+  ) {
     androidx.compose.material3.LinearProgressIndicator(
       modifier = Modifier.fillMaxWidth().then(Modifier.height(2.dp)).testTag("connection-progress").semantics { contentDescription = "Connecting to your bridge" },
       color = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),

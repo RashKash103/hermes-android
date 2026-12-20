@@ -53,6 +53,8 @@ var allowed = map[string]check{
 	"session.interrupt":    nil,
 	"session.steer":        nil, // steer text is the person's words, never a control (run_busy.py:154-160)
 	"session.mutate":       sessionMutate,
+	"session.archive":      sessionArchiveRule, // archive.go
+	"session.delete":       sessionDeleteRule,
 	"prompt.submit":        promptSubmit,
 	"prompt.btw":           btwRule, // a side question with no tools (side.go)
 	"clarify.respond":      nil,
@@ -97,6 +99,8 @@ var allowed = map[string]check{
 	imageMethod:     imageRule,
 	// A scheduled job's runs, by session ID, for the routine timeline (cronruns.go).
 	cronRunsMethod: cronRunsRule,
+	// Archived threads, which session.list leaves out (archive.go).
+	archivedMethod: archivedRule,
 	// Settings the app may change, and reading them.
 	"config.get": nil,
 	"config.set": configSet,

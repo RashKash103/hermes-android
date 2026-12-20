@@ -51,6 +51,8 @@ class ThreadListRepository(
   /** Looks up the Main thread's session id; null when there is none or it can't be found. */
   private val mainSessionId: suspend () -> String?,
 ) {
+  @Volatile private var lastMainId: String? = null
+
   suspend fun load(query: String? = null, cursor: String? = null): ThreadPage {
     val q = query?.trim()?.take(MAX_QUERY)?.ifEmpty { null }
     var page = loadPage(q, cursor)
@@ -81,7 +83,9 @@ class ThreadListRepository(
     if (cursor != null) return ThreadPage(null, rows, next)
     val runs = all.filter { it.source == ROUTINE_SOURCE }
     val routine = runs.firstOrNull { !it.silentRun } ?: runs.firstOrNull()
-    val mainId = runCatching { mainSessionId() }.getOrNull()
+    // A lookup that fails once (a slow bridge, a dropped call) keeps the last answer: without it
+    // Main would drop into the list for one refresh and jump back on the next.
+    val mainId = (runCatching { mainSessionId() }.getOrNull()?.also { lastMainId = it } ?: lastMainId)
       ?: return ThreadPage(null, rows, next, routine)
     val main = rows.firstOrNull { it.id == mainId }
       ?: ThreadSummary(mainId, null, "", "", null, running = false, source = "matrix")

@@ -60,7 +60,7 @@ class PluginTest(unittest.TestCase):
 
     def test_registers_hooks_and_rpc(self):
         self.assertEqual(set(self.ctx.hooks), {"on_session_prompt", "on_session_prompt_settled", "on_session_end"})
-        self.assertEqual(set(self.ctx.rpcs), {"prompts", "transcribe", "artifact", "image", "cron_runs", "memory_verdict", "artifacts"})
+        self.assertEqual(set(self.ctx.rpcs), {"prompts", "transcribe", "artifact", "image", "cron_runs", "memory_verdict", "artifacts", "archived_sessions"})
         toolset, schema, _, kw = self.ctx.tools["show_artifact"]
         self.assertEqual(schema["name"], "show_artifact")
         # Only on the surface that can show it, never on messaging platforms.
@@ -120,6 +120,47 @@ class PluginTest(unittest.TestCase):
         hook(session_id="s1", turn_id="t2", completed=False, failed=True, interrupted=False)
         hook(session_id="s1", turn_id="t3", completed=False, failed=False, interrupted=True)  # stopped: quiet
         self.assertEqual([(e, p["outcome"]) for _, e, p in self.sent], [("turn.ended", "done"), ("turn.ended", "error")])
+
+    def test_a_silent_scheduled_run_says_so(self):
+        replies = {"quiet": "[SILENT]", "news": "Two releases moved."}
+
+        class Reader:
+            class sessions:
+                @staticmethod
+                def picker_session_facts(roots, segments, reply_ids):
+                    return types.SimpleNamespace(last_replies={i: replies.get(i) for i in reply_ids})
+
+        class Open:
+            def __init__(self, home):
+                pass
+
+            def __enter__(self):
+                return Reader
+
+            def __exit__(self, *exc):
+                return False
+
+        modules = {
+            "gateway": types.ModuleType("gateway"),
+            "gateway.response_filters": types.SimpleNamespace(
+                is_intentional_silence_response=lambda r: r.strip() == "[SILENT]"),
+            "hermes_constants": types.SimpleNamespace(get_hermes_home=lambda: "/home/h"),
+            "persistence_assembly": types.SimpleNamespace(open_persistence_reader=Open),
+        }
+        for name, m in modules.items():
+            sys.modules[name] = m
+            self.addCleanup(sys.modules.pop, name, None)
+        hook = self.ctx.hooks["on_session_end"]
+        hook(session_id="quiet", turn_id="t1", completed=True, failed=False, interrupted=False, platform="cron")
+        hook(session_id="news", turn_id="t2", completed=True, failed=False, interrupted=False, platform="cron")
+        # A person's own thread is never judged silent.
+        hook(session_id="quiet", turn_id="t3", completed=True, failed=False, interrupted=False, platform="tui")
+        self.assertEqual([p["outcome"] for _, _, p in self.sent], ["silent", "done", "done"])
+
+    def test_a_failed_silence_check_still_notifies(self):
+        hook = self.ctx.hooks["on_session_end"]
+        hook(session_id="s1", turn_id="t1", completed=True, failed=False, interrupted=False, platform="cron")
+        self.assertEqual([p["outcome"] for _, _, p in self.sent], ["done"])
 
     def test_bad_input_is_ignored(self):
         self.ctx.hooks["on_session_prompt"](session_id=None, kind="approval", prompt_id="p1")
@@ -335,6 +376,79 @@ class CronRunsTest(unittest.TestCase):
     def test_an_unreadable_store_is_an_error_not_a_crash(self):
         self.broken = True
         self.assertIn("error", self.mod.cron_runs({"job_id": "abc"}))
+
+
+class ArchivedSessionsTest(unittest.TestCase):
+    """archived_sessions lists archived threads through Hermes' own reader; a fake one stands in."""
+
+    def setUp(self):
+        self.mod = load()
+        self.asked = []
+        test = self
+
+        class Window:
+            def __init__(self, limit, offset=0):
+                self.limit, self.offset = limit, offset
+
+        class Query:
+            def __init__(self, **kw):
+                self.kw = kw
+
+        class Reader:
+            class sessions:
+                @staticmethod
+                def list_sessions(query, window, compact_rows=False):
+                    test.asked.append((query.kw, window.limit, window.offset, compact_rows))
+                    rows = [types.SimpleNamespace(
+                        session=types.SimpleNamespace(session_id=f"s{i}", title="Trip" if i == 0 else None,
+                                                      source="tui", started_at=900.0 - i),
+                        preview=f"asked {i}", last_active=1000.0 - i) for i in range(3)]
+                    return rows[window.offset:window.offset + window.limit]
+
+        class Open:
+            def __init__(self, home):
+                pass
+
+            def __enter__(self):
+                if getattr(test, "broken", False):
+                    raise OSError("state.db is locked")
+                return Reader
+
+            def __exit__(self, *exc):
+                return False
+
+        modules = {
+            "hermes_constants": types.SimpleNamespace(get_hermes_home=lambda: "/home/h"),
+            "persistence": types.ModuleType("persistence"),
+            "persistence.conversation": types.ModuleType("persistence.conversation"),
+            "persistence.conversation.sessions": types.SimpleNamespace(
+                SessionWindow=Window, SessionQuery=Query, SessionOrder=types.SimpleNamespace(LAST_ACTIVE="last")),
+            "persistence_assembly": types.SimpleNamespace(open_persistence_reader=Open),
+        }
+        for name, m in modules.items():
+            sys.modules[name] = m
+            self.addCleanup(sys.modules.pop, name, None)
+
+    def test_lists_only_archived_threads_newest_first(self):
+        out = self.mod.archived_sessions({"limit": 2})
+        self.assertEqual(out["sessions"], [
+            {"session_id": "s0", "title": "Trip", "preview": "asked 0", "source": "tui", "started_at": 900.0, "last_active_at": 1000.0},
+            {"session_id": "s1", "title": None, "preview": "asked 1", "source": "tui", "started_at": 899.0, "last_active_at": 999.0},
+        ])
+        self.assertTrue(out["more"])
+        self.assertEqual(self.asked, [({"order": "last", "archived_only": True}, 3, 0, True)])
+        out = self.mod.archived_sessions({"offset": 2})
+        self.assertEqual([r["session_id"] for r in out["sessions"]], ["s2"])
+        self.assertFalse(out["more"])
+
+    def test_refuses_bad_input_without_reading(self):
+        for params in ({"limit": 0}, {"limit": 101}, {"limit": True}, {"limit": "5"}, {"offset": -1}):
+            self.assertIn("error", self.mod.archived_sessions(params), params)
+        self.assertEqual(self.asked, [])
+
+    def test_an_unreadable_store_is_an_error_not_a_crash(self):
+        self.broken = True
+        self.assertIn("error", self.mod.archived_sessions({}))
 
 
 class MemoryVerdictTest(unittest.TestCase):

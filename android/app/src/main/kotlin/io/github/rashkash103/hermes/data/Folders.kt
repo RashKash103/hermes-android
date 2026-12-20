@@ -189,6 +189,12 @@ class FolderRepository(private val gateway: Gateway) {
         node.objects("shelfSessions") + node.objects("previewSessions")
       return rows.mapNotNull { row ->
         val id = row.string("id") ?: return@mapNotNull null
+        // A session opened somewhere and never written to: nothing to show but "Untitled thread".
+        if (row.string("title").isNullOrBlank() && row.string("preview").isNullOrBlank() &&
+          (row.double("message_count") ?: 0.0) == 0.0
+        ) {
+          return@mapNotNull null
+        }
         ThreadSummary(
           id = id,
           title = row.string("title"),

@@ -56,6 +56,46 @@ class ThreadListViewModelTest {
 
 
   @Test
+  fun archivingDropsTheThreadAndUndoBringsItBack() = runTest(dispatcher) {
+    val gw = FakeGateway()
+    val archived = mutableSetOf<String>()
+    gw.handlers["session.list"] = { page(*arrayOf("a", "b").filterNot { it in archived }.toTypedArray()) }
+    gw.handlers["session.archive"] = { p ->
+      val id = p["session_id"].toString().trim('"')
+      if (p["archived"].toString() == "true") archived += id else archived -= id
+      GatewayJson.parseToJsonElement("{}")
+    }
+    val vm = ThreadListViewModel(ThreadListRepository(gw) { null }, gw, archive = io.github.rashkash103.hermes.data.ThreadArchive(gw))
+    advanceUntilIdle()
+    val a = vm.state.value.threads.first { it.id == "a" }
+
+    vm.archiveThread(a)
+    // Gone from the list before Hermes answers.
+    assertEquals(listOf("b"), vm.state.value.threads.map { it.id })
+    advanceUntilIdle()
+    assertEquals(a, vm.state.value.archived)
+    vm.archivedShown()
+
+    vm.unarchiveThread(a)
+    advanceUntilIdle()
+    assertEquals(listOf("a", "b"), vm.state.value.threads.map { it.id }.sorted())
+  }
+
+  @Test
+  fun aRefusedArchivePutsTheThreadBack() = runTest(dispatcher) {
+    val gw = FakeGateway()
+    gw.handlers["session.list"] = { page("a") }
+    gw.handlers["session.archive"] = { throw io.github.rashkash103.hermes.core.rpc.RpcException(5007, "db locked", null) }
+    val vm = ThreadListViewModel(ThreadListRepository(gw) { null }, gw, archive = io.github.rashkash103.hermes.data.ThreadArchive(gw))
+    advanceUntilIdle()
+    vm.archiveThread(vm.state.value.threads.single())
+    advanceUntilIdle()
+    assertEquals(listOf("a"), vm.state.value.threads.map { it.id })
+    assertEquals(null, vm.state.value.archived)
+    assertEquals(true, vm.state.value.error != null)
+  }
+
+  @Test
   fun foldersFilterTheListAndMovingSaysWhere() = runTest(dispatcher) {
     val gw = FakeGateway()
     gw.handlers["session.list"] = { page("a", "b") }

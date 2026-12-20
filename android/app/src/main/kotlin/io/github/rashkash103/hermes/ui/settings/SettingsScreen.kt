@@ -58,6 +58,8 @@ data class SettingsUiState(
   val bridgeUrl: String? = null,
   val thinking: ThinkingStyle = ThinkingStyle(),
   val autoFile: Boolean = true,
+  /** False until the stored settings are read: the switches wait for them rather than flip into place. */
+  val loaded: Boolean = true,
 )
 
 /** What the settings screen can change. */
@@ -81,7 +83,7 @@ class SettingsViewModel @Inject constructor(
     combine(settings.useHermesColors, global.state, settings.credentials, settings.thinkingStyle, settings.autoFile) { on, g, creds, thinking, file ->
       SettingsUiState(on, g.skin, creds?.bridgeUrl, thinking, file)
     }
-      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState(loaded = false))
 
   fun setUseHermesColors(on: Boolean) {
     viewModelScope.launch {
@@ -153,6 +155,9 @@ fun SettingsScreen(state: SettingsUiState, onBack: (() -> Unit)?, actions: Setti
       Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
       verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
+      // Stored settings arrive a moment after the screen: a switch drawn before them would slide
+      // from its default to the real value.
+      if (!state.loaded) return@Column
       SectionHeader("Appearance")
       // A skin with no colour to seed from (a broken skin file sends {}) is as good as none.
       val skin = state.skin?.takeIf { it.accent(dark = false) != null || it.accent(dark = true) != null }
