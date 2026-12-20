@@ -65,6 +65,11 @@ jobs:
       - name: Unit and UI tests
         run: ./gradlew --console=plain testFossDebugUnitTest testFcmDebugUnitTest
 
+      - name: Coverage floors
+        run: |
+          ./gradlew --console=plain createFossDebugUnitTestCoverageReport
+          python3 -I ../scripts/app-coverage-floor.py
+
       - name: Screenshot tests
         run: ./gradlew --console=plain testFossDebugScreenshotTestDefaultTestSuite
 

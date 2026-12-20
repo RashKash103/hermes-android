@@ -56,8 +56,12 @@ jobs:
       - name: Test
         run: go test -race -count=1 -coverprofile=coverage.out ./...
 
-      - name: Coverage
-        run: go tool cover -func=coverage.out | tail -1
+      - name: Coverage floors
+        run: ../scripts/coverage-floor.sh coverage.out
+
+      # The app-socket frame checks, on inputs no one wrote down (proxy/fuzz_test.go).
+      - name: Fuzz the app socket's frame checks
+        run: go test ./internal/proxy -run '^$' -fuzz FuzzFromApp -fuzztime 60s
 
       # The Hermes plugin the bridge installs; Python 3 ships with the runner.
       - name: Test the Hermes plugin

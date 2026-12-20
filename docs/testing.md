@@ -20,6 +20,13 @@ golangci-lint run ./...
   the proxied WebSocket, refused approvals and a gateway restart.
 - `go test ./internal/auth -run Vectors -update-vectors` regenerates
   `contract/examples/signing/vectors.json`, which the Android tests also check.
+- `internal/proxy/fuzz_test.go` fuzzes the app socket's frame checks: whatever the bridge
+  forwards must come out the same when checked again, never answer a server request and never
+  name a method outside the allowlist. Its seeds run with every `go test`; CI fuzzes it for a
+  minute, and `go test ./internal/proxy -run '^$' -fuzz FuzzFromApp -fuzztime 5m` runs longer.
+- `scripts/coverage-floor.sh coverage.out` (after `go test -coverprofile=coverage.out ./...`)
+  fails below the coverage floors: 70% overall without the fake gateway, more for the packages
+  that guard approvals, sign-in and the socket. CI runs it.
 
 ## Android (`android/`)
 
@@ -41,6 +48,10 @@ golangci-lint run ./...
   and compare them with the references in `src/screenshotTestDefaultFossDebug/reference`.
   After an intended UI change, update the references and review the new images in the diff.
 - Sample data shared by previews and tests is in `ui/preview/SampleThreads.kt`.
+- **Coverage floors**: `./gradlew createFossDebugUnitTestCoverageReport` then
+  `python3 ../scripts/app-coverage-floor.py` fails when the reducer and repositories, the RPC
+  engine, sign-in or the bridge client drop below their floors. Screens are covered by the
+  screenshot tests instead, which JaCoCo doesn't count.
 
 ## End to end on an emulator
 
