@@ -152,14 +152,18 @@ object TurtleSprites {
     "..KSSsssSSsSSSsssSSK..",
     ".KSSSSsSSsssSSsSSSSSK.",
     ".KSsSSSSSSsSSSSSSsSSK.",
+    "KSSSsSSSSSSSSSSSSsSSSK",
+    "KSSSSSSSSSSSSSSSSSSSSK",
     "KHHHHHHHHHHHHHHHHHHHHK",
     "KKKKKKBBBBBBBBBBKKKKKK",
     "KBBBKBBWEBBBBWEBBKBBBK",
     "KBBBKBBEEBBBBEEBBKBBBK",
-    ".KKKKBPBBKBBKBBPBKKKK.",
+    ".KKKKBPBBBBBBBBPBKKKK.",
+    "....KBBBBKBBKBBBBK....",
     "....KBBBBBKKBBBBBK....",
-    ".....KKBBBBBBBBKK.....",
-    ".......KKKKKKKK.......",
+    "...KKKBBBBBBBBBBKKK...",
+    "..KBBKKKKKKKKKKKKBBK..",
+    "..KKKK..........KKKK..",
   )
 
   /** A "!" above the head. */
