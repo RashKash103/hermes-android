@@ -45,6 +45,14 @@ import io.github.rashkash103.hermes.data.HermesSkin
 import io.github.rashkash103.hermes.data.ThinkingStyle
 import io.github.rashkash103.hermes.data.SettingsStore
 import io.github.rashkash103.hermes.data.SettingsSync
+import io.github.rashkash103.hermes.data.Versions
+import io.github.rashkash103.hermes.data.Gateway
+import io.github.rashkash103.hermes.core.rpc.ConnectionState
+import io.github.rashkash103.hermes.core.bridge.BridgeApi
+import io.github.rashkash103.hermes.BuildConfig
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.serialization.json.jsonObject
 import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -60,6 +68,7 @@ data class SettingsUiState(
   val autoFile: Boolean = true,
   /** False until the stored settings are read: the switches wait for them rather than flip into place. */
   val loaded: Boolean = true,
+  val versions: Versions? = null,
 )
 
 /** What the settings screen can change. */
@@ -78,12 +87,30 @@ class SettingsViewModel @Inject constructor(
   private val settings: SettingsStore,
   private val sync: SettingsSync,
   global: GlobalEvents,
+  private val bridge: BridgeApi,
+  private val gateway: Gateway,
 ) : ViewModel() {
+  private val versions = MutableStateFlow(Versions(BuildConfig.VERSION_NAME))
+
   val state: StateFlow<SettingsUiState> =
     combine(settings.useHermesColors, global.state, settings.credentials, settings.thinkingStyle, settings.autoFile) { on, g, creds, thinking, file ->
       SettingsUiState(on, g.skin, creds?.bridgeUrl, thinking, file)
     }
+      .combine(versions) { s, v -> s.copy(versions = v) }
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState(loaded = false))
+
+  init {
+    // Each asked on its own: a bridge or a plugin too old to say leaves just that one unknown.
+    viewModelScope.launch {
+      val creds = settings.currentCredentials() ?: return@launch
+      runCatching { bridge.about(creds) }.getOrNull()?.let { b -> versions.value = versions.value.copy(bridge = b) }
+    }
+    viewModelScope.launch {
+      gateway.state.first { it is ConnectionState.Connected }
+      runCatching { gateway.call(Versions.ABOUT_METHOD).jsonObject }.getOrNull()
+        ?.let(Versions::hermesOf)?.let { h -> versions.value = versions.value.copy(hermes = h) }
+    }
+  }
 
   fun setUseHermesColors(on: Boolean) {
     viewModelScope.launch {
@@ -236,6 +263,17 @@ fun SettingsScreen(state: SettingsUiState, onBack: (() -> Unit)?, actions: Setti
       ) { Text("Devices") }
       certificate()
       OutlinedButton(onClick = actions.onUnpair, modifier = Modifier.testTag("settings-unpair")) { Text("Unpair this phone") }
+      state.versions?.let { v ->
+        SectionHeader("About")
+        val rows = listOf("App" to v.app, "Bridge" to v.bridge, "Hermes" to v.hermes)
+        rows.forEachIndexed { i, (name, version) ->
+          SegmentedListItem(
+            shapes = ListItemDefaults.segmentedShapes(index = i, count = rows.size),
+            trailingContent = { Text(version ?: "…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+            modifier = Modifier.testTag("settings-version-${name.lowercase()}"),
+          ) { Text(name) }
+        }
+      }
     }
   }
 }

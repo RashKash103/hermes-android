@@ -60,12 +60,24 @@ class PluginTest(unittest.TestCase):
 
     def test_registers_hooks_and_rpc(self):
         self.assertEqual(set(self.ctx.hooks), {"on_session_prompt", "on_session_prompt_settled", "on_session_end"})
-        self.assertEqual(set(self.ctx.rpcs), {"prompts", "transcribe", "artifact", "image", "cron_runs", "memory_verdict", "artifacts", "archived_sessions", "progress"})
+        self.assertEqual(set(self.ctx.rpcs), {"prompts", "transcribe", "artifact", "image", "cron_runs", "memory_verdict", "artifacts", "archived_sessions", "progress", "about"})
         toolset, schema, _, kw = self.ctx.tools["show_artifact"]
         self.assertEqual(schema["name"], "show_artifact")
         # Only on the surface that can show it, never on messaging platforms.
         self.assertEqual(tuple(kw["default_platforms"]), ("cli",))
         self.assertEqual(set(self.ctx.tools), {"show_artifact", "show_progress"})
+
+    def test_about_says_which_hermes_runs(self):
+        info = types.ModuleType("hermes_cli.version_info")
+
+        class Info:
+            display_version, commit = "1.0.8", "a6a705983d77e1f"
+        info.get_version_info = lambda: Info()
+        sys.modules["hermes_cli.version_info"] = info
+        self.addCleanup(lambda: sys.modules.pop("hermes_cli.version_info", None))
+        self.assertEqual(self.ctx.rpcs["about"]({}), {"hermes": "1.0.8", "commit": "a6a705983d77"})
+        info.get_version_info = lambda: 1 / 0
+        self.assertEqual(self.ctx.rpcs["about"](None), {"hermes": "unknown", "commit": None})
 
     def test_the_oldest_are_dropped_but_never_a_skills_own(self):
         folder = os.path.join(os.environ["HERMES_HOME"], "hermes-android", "artifacts")

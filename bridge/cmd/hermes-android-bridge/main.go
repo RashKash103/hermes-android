@@ -203,6 +203,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 		},
 	}
 	server := &api.Server{
+		Version:    version,
 		UserAuth:   userAuth,
 		Store:      s,
 		Verifier:   &auth.Verifier{Store: s, Log: log},

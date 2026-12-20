@@ -76,6 +76,37 @@ class ThreadListRepositoryTest {
   }
 
   @Test
+  fun aThreadLeftBeforeAnythingWasSentIsNotListed() = runTest {
+    val g = ThreadRepositoryTest.FakeGateway().apply {
+      handlers["session.list"] = {
+        GatewayJson.parseToJsonElement(
+          """{"sessions":[{"id":"c1","session_id":"c1","title":"","source":"tui","started_at":5.0,"message_count":0,"running":false},
+            {"session_id":"s1","title":"Garden","source":"gui","message_count":2,"preview":"plan","last_reply":"ok"}]}""",
+        )
+      }
+    }
+    assertEquals(listOf("s1"), ThreadListRepository(g) { null }.load().threads.map { it.id })
+  }
+
+  @Test
+  fun aThreadOpenedHereKeepsItsReplyWhenOnlyTheTreeHasIt() = runTest {
+    var listed = page
+    val g = gateway().apply {
+      handlers["session.list"] = { GatewayJson.parseToJsonElement(listed) }
+      handlers["projects.tree"] = {
+        GatewayJson.parseToJsonElement(
+          """{"projects":[{"previewSessions":[{"id":"s1","source":"gui","title":"Garden","preview":"plan the beds","message_count":4,"last_active":200.0}]}]}""",
+        )
+      }
+    }
+    val repo = ThreadListRepository(g) { "dm" }
+    assertEquals("Here is a plan.", repo.load().threads.first { it.id == "s1" }.lastReply)
+    // Opened on this phone: session.list leaves it out while it's open, the tree still has it.
+    listed = page.replace("\"session_id\":\"s1\",\"id\":\"s1\"", "\"session_id\":\"gone\",\"id\":\"gone\"")
+    assertEquals("Here is a plan.", repo.load().threads.first { it.id == "s1" }.lastReply)
+  }
+
+  @Test
   fun mainLookupFailureLeavesTheList() = runTest {
     val result = ThreadListRepository(gateway()) { error("bridge down") }.load()
     assertNull(result.main)

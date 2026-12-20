@@ -15,6 +15,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
@@ -295,6 +296,14 @@ class BridgeApi(
   suspend fun progress(creds: BridgeCredentials, ref: String): io.github.rashkash103.hermes.data.Tracker? = try {
     (GatewayJson.parseToJsonElement(signed(creds, "GET", "/v1/progress/${enc(ref)}", null)) as? JsonObject)
       ?.let(io.github.rashkash103.hermes.data.Tracker::parse)
+  } catch (e: BridgeException) {
+    if (e.status == 404) null else throw e
+  }
+
+  /** The bridge's own version (GET /v1/about); null from a bridge too old to say. */
+  suspend fun about(creds: BridgeCredentials): String? = try {
+    (GatewayJson.parseToJsonElement(signed(creds, "GET", "/v1/about", null)) as? JsonObject)
+      ?.get("bridge")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull }
   } catch (e: BridgeException) {
     if (e.status == 404) null else throw e
   }

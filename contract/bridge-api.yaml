@@ -439,6 +439,22 @@ paths:
           description: The plugin keeps no artifact by that id (error `not_found`)
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "503": { $ref: "#/components/responses/Error" }
+  /v1/about:
+    get:
+      summary: The bridge's version, for the app's About section
+      description: >-
+        Signed like every other read; /healthz doesn't tell the version. Hermes' own version comes
+        from plugin.hermes-android.about over the WebSocket.
+      responses:
+        "200":
+          description: The version
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [bridge]
+                properties:
+                  bridge: { type: string }
   /v1/progress/{ref}:
     get:
       summary: A progress tracker the hermes-android plugin keeps, by its ref

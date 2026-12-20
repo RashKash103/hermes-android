@@ -103,6 +103,8 @@ var allowed = map[string]check{
 	archivedMethod: archivedRule,
 	// Progress trackers the show_progress tool keeps, read-only (progress.go).
 	progressMethod: progressRule,
+	// Which Hermes is running, for the app's About section (about.go).
+	aboutMethod: aboutRule,
 	// Settings the app may change, and reading them.
 	"config.get": nil,
 	"config.set": configSet,

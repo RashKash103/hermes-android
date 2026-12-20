@@ -53,6 +53,13 @@ class ThreadListRepository(
 ) {
   @Volatile private var lastMainId: String? = null
 
+  /**
+   * The newest reply each thread was listed with. A thread open somewhere (this phone just opened
+   * it) drops out of session.list and comes back only from the tree, which carries no reply: the
+   * row would switch from Hermes' reply to the user's opening message.
+   */
+  private val replies = java.util.concurrent.ConcurrentHashMap<String, String>()
+
   suspend fun load(query: String? = null, cursor: String? = null): ThreadPage {
     val q = query?.trim()?.take(MAX_QUERY)?.ifEmpty { null }
     var page = loadPage(q, cursor)
@@ -77,8 +84,10 @@ class ThreadListRepository(
     ).jsonObject
     val next = result.string("next_cursor")
     val listed = parse(result)
+    listed.forEach { if (it.lastReply.isNotBlank()) replies[it.id] = it.lastReply }
+    if (replies.size > MAX_REPLIES) replies.clear()
     if (q != null) return ThreadPage(null, listed.filterNot { it.silentRun }, next)
-    val all = if (cursor != null) listed else merge(listed, treeRows())
+    val all = if (cursor != null) listed else merge(listed, treeRows().map { t -> replies[t.id]?.let { t.copy(lastReply = it) } ?: t })
     val rows = all.filterNot { it.source == ROUTINE_SOURCE || it.silentRun }
     if (cursor != null) return ThreadPage(null, rows, next)
     val runs = all.filter { it.source == ROUTINE_SOURCE }
@@ -109,6 +118,7 @@ class ThreadListRepository(
     const val PAGE = 50
     private const val MAX_QUERY = 200
     private const val MAX_SKIPPED_PAGES = 4
+    private const val MAX_REPLIES = 2000
 
     /** [listed] rows (they carry the last reply and whether it's running) plus the tree's others, newest first. */
     internal fun merge(listed: List<ThreadSummary>, tree: List<ThreadSummary>): List<ThreadSummary> {
@@ -122,6 +132,13 @@ class ThreadListRepository(
 
     fun parse(result: JsonObject): List<ThreadSummary> = result.objects("sessions").mapNotNull { row ->
       val id = row.string("session_id") ?: row.string("id") ?: return@mapNotNull null
+      // A thread opened and left before anything was sent: Hermes lists it as closed and unviewed
+      // until something opens it again, and it would show as "Untitled thread".
+      if (row.string("title").isNullOrBlank() && row.string("preview").isNullOrBlank() &&
+        row.string("last_reply").isNullOrBlank() && (row.double("message_count") ?: 0.0) == 0.0
+      ) {
+        return@mapNotNull null
+      }
       ThreadSummary(
         id = id,
         title = row.string("title"),

@@ -31,6 +31,8 @@ content, for the app's Library; each opens with ``plugin.hermes-android.artifact
 start times from Hermes' own state database, read-only, so the app can show a routine's runs as one
 timeline. Their messages come the usual way (``session.transcript``).
 
+``plugin.hermes-android.about`` says which Hermes is running, for the app's About section.
+
 ``plugin.hermes-android.memory_verdict`` approves or rejects one staged memory write, by id, with
 Hermes' own ``/memory approve|reject`` handler and an on-disk memory store, as the gateway's
 sessionless review does. Since v1.0.7 that slash command runs only inside a live session; this
@@ -588,6 +590,18 @@ def memory_verdict(params=None, **_ignored) -> dict:
     return {"output": out or ""}
 
 
+def about(params=None, **_ignored) -> dict:
+    """``plugin.hermes-android.about``: no params → ``{"hermes": version, "commit": sha or None}``,
+    the running Hermes' own version (``hermes_cli.version_info``), for the app's About section."""
+    try:
+        from hermes_cli.version_info import get_version_info
+        info = get_version_info()
+        return {"hermes": str(info.display_version), "commit": (info.commit or None) and str(info.commit)[:12]}
+    except Exception as exc:  # an unknown version is not worth failing the call over
+        logger.debug("hermes-android: about failed: %s", exc)
+        return {"hermes": "unknown", "commit": None}
+
+
 def register(ctx) -> None:
     ctx.register_hook("on_session_prompt", on_prompt)
     ctx.register_hook("on_session_prompt_settled", on_prompt_settled)
@@ -601,6 +615,7 @@ def register(ctx) -> None:
     ctx.register_rpc("memory_verdict", memory_verdict)
     ctx.register_rpc("archived_sessions", archived_sessions)
     ctx.register_rpc("progress", list_progress)
+    ctx.register_rpc("about", about)
     # Only where the app can show it: gateway sessions run with the CLI's toolsets.
     ctx.register_tool(
         name="show_artifact", toolset="hermes-android", schema=SHOW_ARTIFACT_SCHEMA, handler=show_artifact,

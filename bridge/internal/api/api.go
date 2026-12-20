@@ -45,6 +45,8 @@ type GatewayStatus func(ctx context.Context) error
 
 // Server holds the API's dependencies.
 type Server struct {
+	// Version is the bridge's own version, for the app's About section.
+	Version string
 	// UserAuth is the sign-in every request but /healthz and GET /v1/auth must carry, on top of
 	// the device signature. Nil means none.
 	UserAuth  userauth.Checker
@@ -135,6 +137,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /v1/sessions/recent", authed(http.HandlerFunc(s.threadsRecent)))
 	mux.Handle("GET /v1/artifacts/{id}", authed(http.HandlerFunc(s.artifact)))
 	mux.Handle("GET /v1/progress/{ref}", authed(http.HandlerFunc(s.progress)))
+	mux.Handle("GET /v1/about", authed(http.HandlerFunc(s.about)))
 	mux.Handle("GET /v1/sessions/{id}/summary", authed(http.HandlerFunc(s.threadSummary)))
 	mux.Handle("POST /v1/sessions/{id}/messages", authed(http.HandlerFunc(s.threadSend)))
 	mux.Handle("POST /v1/sessions/{id}/interrupt", authed(http.HandlerFunc(s.threadInterrupt)))
@@ -505,4 +508,14 @@ func (s *Server) main(w http.ResponseWriter, r *http.Request) {
 func (s *Server) authMethod(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, s.UserAuth.Method())
+}
+
+// about says which bridge this is, for the app's About section. Signed, like every other read:
+// /healthz, which anyone may ask, doesn't tell its version.
+func (s *Server) about(w http.ResponseWriter, _ *http.Request) {
+	v := s.Version
+	if v == "" {
+		v = "dev"
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"bridge": v})
 }

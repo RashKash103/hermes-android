@@ -430,6 +430,21 @@ fun SettingsNoSkin() = HermesTheme(dynamicColor = false) {
   SettingsScreen(SettingsUiState(bridgeUrl = "https://hermes-bridge.example.com"), null, SettingsActions())
 }
 
+/** All of Settings, down to About's versions. */
+@PreviewTest
+@Preview(name = "light", device = "spec:width=411dp,height=1700dp")
+@Composable
+fun SettingsAbout() = HermesTheme(dynamicColor = false) {
+  SettingsScreen(
+    SettingsUiState(
+      bridgeUrl = "https://hermes-bridge.example.com",
+      versions = io.github.rashkash103.hermes.data.Versions("0.1.6", "0.1.6", null),
+    ),
+    null,
+    SettingsActions(),
+  )
+}
+
 @PreviewTest
 @PhonePreviews
 @Composable
