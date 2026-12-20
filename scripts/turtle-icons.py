@@ -25,8 +25,7 @@ MARK = "#2E6B4B"
 EYE = "#1F3D2B"
 
 ROTATION = -20  # degrees: swimming up and to the left
-SCALE = 0.86  # keeps the flipper tips inside the adaptive icon's 66-unit safe zone
-SHELL_CENTRE = (0.0, 4.0)
+SCALE = 0.78  # keeps the flipper tips well inside the adaptive icon's 66-unit safe zone
 
 FRONT_FLIPPER = "M10,-14 C22,-24 36,-22 40,-12 C30,-10 20,-6 12,-2 Z"
 BACK_FLIPPER = "M10,18 C18,18 25,23 27,31 C20,31 13,28 8,24 Z"
@@ -92,10 +91,57 @@ def one_colour(fill: str):
     )
 
 
+def _bezier_outline(path: str) -> list:
+    """Points along a flipper path: an M, then C segments, then Z."""
+    nums = [float(n) for n in path.replace("M", " ").replace("C", " ").replace("Z", " ").replace(",", " ").split()]
+    pts = [(nums[0], nums[1])]
+    rest = nums[2:]
+    for i in range(0, len(rest), 6):
+        p0 = pts[-1]
+        c1, c2, p3 = (rest[i], rest[i + 1]), (rest[i + 2], rest[i + 3]), (rest[i + 4], rest[i + 5])
+        for k in range(1, 17):
+            t = k / 16
+            u = 1 - t
+            pts.append(tuple(u**3 * a + 3 * u * u * t * b + 3 * u * t * t * c + t**3 * d for a, b, c, d in zip(p0, c1, c2, p3)))
+    return pts
+
+
+def _inside(pts: list, x: float, y: float) -> bool:
+    hit = False
+    for (x1, y1), (x2, y2) in zip(pts, pts[1:] + pts[:1]):
+        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+            hit = not hit
+    return hit
+
+
+def centre_of_mass() -> tuple:
+    """Where the turtle's filled area balances, in its own coordinates: the icon centres on this,
+    so the head and flippers don't pull it off to one side."""
+    front, back = _bezier_outline(FRONT_FLIPPER), _bezier_outline(BACK_FLIPPER)
+    shapes = [
+        lambda x, y: x * x / 21**2 + (y - 4) ** 2 / 25**2 <= 1,  # shell
+        lambda x, y: x * x + (y + 26) ** 2 <= 10.5**2,  # head
+        lambda x, y: -5.5 <= x <= 5.5 and -26 <= y <= -17,  # neck
+        lambda x, y: 27 <= y <= 34 and abs(x) <= 3.5 * (34 - y) / 7,  # tail
+        lambda x, y: _inside(front, abs(x), y) or _inside(back, abs(x), y),  # flippers, both sides
+    ]
+    sx = sy = n = 0
+    step = 0.25
+    y = -37.0
+    while y <= 35:
+        x = -41.0
+        while x <= 41:
+            if any(f(x, y) for f in shapes):
+                sx, sy, n = sx + x, sy + y, n + 1
+            x += step
+        y += step
+    return sx / n, sy / n
+
+
 def placed(body, centre: float, scale: float) -> str:
-    """The turtle rotated and scaled about its own origin, moved so its shell is at (centre, centre)."""
+    """The turtle rotated and scaled about its own origin, moved so its centre of mass is at (centre, centre)."""
     a = math.radians(ROTATION)
-    sx, sy = SHELL_CENTRE
+    sx, sy = centre_of_mass()
     x = (sx * math.cos(a) - sy * math.sin(a)) * scale
     y = (sx * math.sin(a) + sy * math.cos(a)) * scale
     return (

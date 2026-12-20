@@ -5,7 +5,7 @@
     android:height="24dp"
     android:viewportWidth="80"
     android:viewportHeight="80">
-  <group android:translateX="38.659" android:translateY="36.316">
+  <group android:translateX="40.312" android:translateY="40.856">
     <group android:rotation="-20" android:scaleX="0.98" android:scaleY="0.98">
       <path android:fillColor="#FFFFFF" android:pathData="M10,-14 C22,-24 36,-22 40,-12 C30,-10 20,-6 12,-2 Z" />
       <path android:fillColor="#FFFFFF" android:pathData="M10,18 C18,18 25,23 27,31 C20,31 13,28 8,24 Z" />
