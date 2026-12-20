@@ -61,18 +61,28 @@ unlock
 wait_for_ui
 unlock
 adb shell am start -a android.settings.FINGERPRINT_ENROLL >/dev/null
-sleep 4
-if dump | grep -qi 'PIN'; then
-  adb shell input text 1111
-  adb shell input keyevent KEYCODE_ENTER
-  sleep 4
-fi
+sleep 2
 
+pin_tries=0
 for _ in $(seq 1 60); do
   if enrolled; then
     tap_text "Done" || true
     echo "Fingerprint 1 enrolled."
     exit 0
+  fi
+  # Settings asks for the PIN first, whenever it gets there (a slow emulator may take a while).
+  # The PIN screen is a secure window: it captures black, but uiautomator still reads it.
+  if dump | grep -q 'password_entry'; then
+    # Five wrong PINs lock the emulator out, so stop well before that.
+    ((pin_tries++ < 3)) || break
+    adb shell input text 1111
+    adb shell input keyevent KEYCODE_ENTER
+    # Wait for the PIN screen to go before looking again, so one entry isn't typed twice.
+    for _ in $(seq 1 15); do
+      dump | grep -q 'password_entry' || break
+      sleep 1
+    done
+    continue
   fi
   # Through the intro ("More" until "I agree"), then touch the sensor until enrollment ends.
   tap_text "I agree" || tap_text "More" || tap_text "Start" || tap_text "Next" || adb emu finger touch 1
