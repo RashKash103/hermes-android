@@ -87,6 +87,7 @@ refuses messages that begin with `/`, because a messaging session would run them
 | `/secret` | Sends a `secret` server request for `OPENWEATHER_API_KEY` |
 | `/slow` | Streams a long reply slowly, so Stop can be tried |
 | `/fail` | Ends the turn with an error |
+| `/vanish` | Starts the turn, then drops it without a reply, as a restart mid-turn would; restart the bridge to make the app read the thread again, and it shows "No reply". Sent again, it's answered |
 | `/remember <text>` | Stages a memory write under `<dir>/pending/memory`, as Hermes does with `memory.write_approval` on; the thread list then shows it under "Needs you" |
 | `/artifacts` | Replies with a Mermaid diagram, a Vega-Lite chart, an SVG and an HTML page; the HTML tries a fetch and says whether it got out (it must say offline) |
 | `/dashboard` | Calls `show_artifact` with a dashboard of every section type: tiles, a note, stacked and area charts, a table, progress, a list, a timeline. Each call is a newer version (the success rate goes up by one), from any thread, so a pinned or open copy shows it |
