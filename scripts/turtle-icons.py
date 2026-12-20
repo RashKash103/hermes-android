@@ -66,12 +66,12 @@ def vector(size_dp: int, viewport: tuple[int, int], body: str) -> str:
 
 
 def group(rows: list[str], span: float, fills: dict[str, str]) -> str:
-    """The turtle centred in a square [span] units wide, 62% of its width."""
+    """The turtle centred in a square [span] units wide, 60% of its width."""
     width, height = max(map(len, rows)), len(rows)
     # The adaptive icon's safe zone is the middle 66 of 108; keep the turtle well inside it.
-    scale = span * 0.62 / width
+    scale = span * 0.6 / width
     dx = (span - width * scale) / 2
-    dy = (span - height * scale) / 2 + scale * 0.5
+    dy = (span - height * scale) / 2
     paths = "".join(
         f'    <path android:fillColor="{color}" android:pathData="{data}" />\n'
         for color, data in fills.items()
@@ -86,7 +86,7 @@ def group(rows: list[str], span: float, fills: dict[str, str]) -> str:
 
 
 def main() -> None:
-    rows = [r.rstrip(".") for r in frame("idle")]
+    rows = frame("front")
     colours = palette()
     used = sorted({c for r in rows for c in r if c != "."})
     colour_paths = {colours[c]: runs(rows, lambda ch, c=c: ch == c) for c in used}
