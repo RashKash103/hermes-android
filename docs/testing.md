@@ -12,7 +12,7 @@ golangci-lint run ./...
 
 - Unit tests cover signing, the store, push senders (against the shared schema in `contract/`),
   config and the CLI.
-- `internal/fakegateway` is an in-process Hermes v1.0.7 gateway: control socket with tickets,
+- `internal/fakegateway` is an in-process Hermes v1.0.8 gateway: control socket with tickets,
   WebSocket with the same handshake, replay, sessions, prompts, approvals and clarify. Its tests
   run Hermes' own control-socket vectors and check that it serves only methods and events listed
   in the vendored upstream OpenRPC contract (`contract/upstream/hermes`).

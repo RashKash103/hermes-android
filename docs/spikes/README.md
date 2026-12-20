@@ -1,7 +1,8 @@
 # M0 spike results
 
-All answers come from reading the Hermes Agent source at **v1.0.7** (commit `364f658`), the version
-deployed in production. Nothing here was observed against a live gateway yet; items marked
+All answers come from reading the Hermes Agent source at **v1.0.7** (commit `364f658`). Production
+now runs **v1.0.8** (commit `a6a7059`); see [Re-checked against v1.0.8](#re-checked-against-v108)
+below for what changed that matters here. `path:line` citations in the notes are v1.0.7's. Nothing here was observed against a live gateway yet; items marked
 UNCONFIRMED in the detailed notes need a check against the running instance.
 
 Detailed notes, with `path:line` citations into the Hermes source and example frames:
@@ -34,3 +35,27 @@ cron:
   wrap_response: false
   mirror_delivery: true
 ```
+
+## Re-checked against v1.0.8
+
+Diffed v1.0.7 against v1.0.8 (2026-12-20) for everything the bridge, the plugin and the app rely
+on. Nothing they use was removed or renamed. What changed:
+
+- **Gateway contract** (`contract/upstream/hermes`, re-copied): adds `projects.set_agents` and
+  `prompt.recheck_detached_hold`, which the proxy doesn't allow. `session.interrupt` now answers
+  with `CanonicalInterruptResult`, the old handle plus an optional `hold_stored`.
+- **Approvals**: `gateway/run_busy.py` changed (superseded follow-ups, prepared authorization), but
+  not the routing of a bare approval word; `approval/slash_confirm.py` and the locales' approval
+  words are unchanged (`scripts/approval-words.py` output is the same set).
+- **`session.control`**: a new `goal.edit` action, outside the proxy's allowlist. `subgoals` in the
+  goal snapshot may now carry a "✓ " or "○ " mark once the judge records evidence; removal is
+  still by index. A `needs_external` verdict shows as `blocked`, like `needs_user`.
+- **Plugins**: tool handlers still get context kwargs by signature inspection
+  (`tools/registry.py` dispatch), so `show_progress` receives `session_id`.
+  `broadcast_plugin_event`, `register_rpc`, the session-prompt hooks, `picker_session_facts`
+  and `open_persistence_reader` keep their signatures; `plugin_events.py` only adds dashboard
+  plugin types.
+- **Silence**: `is_intentional_silence_response`, `is_autonomous_silence_response` and the
+  markers are unchanged (the app's `AutonomousSilence` port still matches).
+- **Unchanged**: `tui_gateway/methods_session.py` (archive, delete), `tools/memory_tool.py`,
+  `hermes_cli/commands.py`, `hermes_cli/write_approval_commands.py`, `hermes_cli/plugin_rpc.py`.
