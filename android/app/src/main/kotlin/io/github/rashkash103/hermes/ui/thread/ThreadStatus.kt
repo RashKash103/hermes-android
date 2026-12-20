@@ -508,12 +508,10 @@ internal fun WorkingRow(t: Transcript, modifier: Modifier = Modifier) {
   ) {
     val waiting = waitingOnYou(t) != null
     if (waiting) {
-      // Hermes is paused on the person: nothing is spinning.
-      Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
-        Icon(painterResource(R.drawable.ic_pending), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-      }
+      // Hermes is paused on the person: the turtle looks up at them.
+      io.github.rashkash103.hermes.ui.mascot.Turtle(io.github.rashkash103.hermes.ui.mascot.TurtleMood.Alert, size = 48.dp)
     } else {
-      LoadingIndicator(Modifier.size(32.dp))
+      io.github.rashkash103.hermes.ui.mascot.Turtle(io.github.rashkash103.hermes.ui.mascot.TurtleMood.Working, size = 48.dp)
     }
     val motion = MaterialTheme.motionScheme
     AnimatedContent(

@@ -65,12 +65,19 @@ internal fun InboxSection(
     modifier = modifier.testTag("inbox"),
   ) {
     Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-      Text(
-        "Needs you",
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.error,
-        modifier = Modifier.padding(start = 12.dp, top = 6.dp, bottom = 8.dp).semantics { heading() },
-      )
+      Row(
+        Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 2.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          "Needs you",
+          style = MaterialTheme.typography.titleSmall,
+          color = MaterialTheme.colorScheme.error,
+          modifier = Modifier.weight(1f).semantics { heading() },
+        )
+        // Waiting on you: the turtle looks up with a "!".
+        io.github.rashkash103.hermes.ui.mascot.Turtle(io.github.rashkash103.hermes.ui.mascot.TurtleMood.Alert, size = 48.dp)
+      }
       val rows = items.size + if (memory > 0) 1 else 0
       items.forEachIndexed { index, item -> InboxRow(item, segmentShape(index, rows), onClick = { onOpen(item) }) }
       if (memory > 0) MemoryRow(memory, segmentShape(rows - 1, rows), onOpenMemory)

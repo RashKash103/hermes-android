@@ -217,7 +217,7 @@ class Notifier(private val context: Context, private val push: PushState? = null
       PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
     val n = Notification.Builder(context, CHANNEL_WORKING)
-      .setSmallIcon(R.drawable.ic_notifications)
+      .setSmallIcon(R.drawable.ic_turtle)
       .setContentTitle(note ?: "Hermes is working")
       .setContentText(title?.takeIf { it.isNotBlank() } ?: "Tap to watch it.")
       .setStyle(Notification.ProgressStyle().setProgressIndeterminate(true))
@@ -234,7 +234,7 @@ class Notifier(private val context: Context, private val push: PushState? = null
       .setContentIntent(open(sessionId, tag))
       .setVisibility(Notification.VISIBILITY_PRIVATE)
       .setPublicVersion(
-        Notification.Builder(context, CHANNEL_WORKING).setSmallIcon(R.drawable.ic_notifications)
+        Notification.Builder(context, CHANNEL_WORKING).setSmallIcon(R.drawable.ic_turtle)
           .setContentTitle("Hermes is working").build(),
       )
       .addAction(Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_stop_filled), "Stop", stop).build())
@@ -310,14 +310,14 @@ class Notifier(private val context: Context, private val push: PushState? = null
 
   private fun publicVersion(channel: String = CHANNEL_PROMPTS, title: String = "Hermes is waiting for you") =
     NotificationCompat.Builder(context, channel)
-      .setSmallIcon(R.drawable.ic_notifications)
+      .setSmallIcon(R.drawable.ic_turtle)
       .setContentTitle(title)
       .setContentText("Unlock to see it.")
       .build()
 
   private fun post(tag: String, builder: NotificationCompat.Builder) {
     if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-    builder.setSmallIcon(R.drawable.ic_notifications).setAutoCancel(true).setOnlyAlertOnce(true)
+    builder.setSmallIcon(R.drawable.ic_turtle).setAutoCancel(true).setOnlyAlertOnce(true)
     manager.notify(tag, ID, builder.build())
   }
 

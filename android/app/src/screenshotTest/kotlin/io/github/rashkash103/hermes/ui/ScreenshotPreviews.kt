@@ -3,6 +3,7 @@ package io.github.rashkash103.hermes.ui
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.rashkash103.hermes.ui.threads.MoveToFolderContent
@@ -937,5 +938,26 @@ fun ScheduledJobsList() = HermesTheme(dynamicColor = false) {
 fun ThreadExportOptions() = HermesTheme {
   androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow) {
     io.github.rashkash103.hermes.ui.thread.ExportOptions(tools = true, onTools = {}, note = null, onSave = {}, onShare = {})
+  }
+}
+
+/** The mascot in each of its moods, as the app shows them. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun TurtleMoods() = HermesTheme(dynamicColor = false) {
+  androidx.compose.material3.Surface {
+    androidx.compose.foundation.layout.Column(
+      androidx.compose.ui.Modifier.padding(24.dp),
+      verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp),
+    ) {
+      io.github.rashkash103.hermes.ui.mascot.TurtleMood.entries.forEach { mood ->
+        androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+          io.github.rashkash103.hermes.ui.mascot.Turtle(mood, size = 120.dp)
+          androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.width(24.dp))
+          androidx.compose.material3.Text(mood.name, style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
+        }
+      }
+    }
   }
 }

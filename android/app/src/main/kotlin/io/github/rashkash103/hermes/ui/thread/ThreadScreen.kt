@@ -691,7 +691,8 @@ internal fun ConnectionBanner(connection: ConnectionState) {
         if (connection == ConnectionState.Unauthorized) {
           Icon(painterResource(R.drawable.ic_error), null, Modifier.size(20.dp))
         } else {
-          Icon(painterResource(R.drawable.ic_cloud_off), null, Modifier.size(20.dp))
+          // Out of reach: the turtle tucks in and peeks out.
+          io.github.rashkash103.hermes.ui.mascot.Turtle(io.github.rashkash103.hermes.ui.mascot.TurtleMood.Offline, size = 32.dp)
         }
         Text(text.orEmpty(), style = MaterialTheme.typography.bodyMedium)
       }
@@ -737,6 +738,18 @@ internal fun TranscriptList(transcript: Transcript, actions: TranscriptActions, 
   LaunchedEffect(listState) {
     snapshotFlow { listState.layoutInfo.viewportSize.height }.collect { if (stuck) listState.scrollToEnd() }
   }
+  // When a turn ends the turtle reacts for a moment: a hop, or a worried look if the run failed.
+  var reaction by remember { mutableStateOf<io.github.rashkash103.hermes.ui.mascot.TurtleMood?>(null) }
+  var wasRunning by remember { mutableStateOf(transcript.running) }
+  LaunchedEffect(transcript.running) {
+    if (wasRunning && !transcript.running) {
+      val failed = (transcript.items.lastOrNull() as? io.github.rashkash103.hermes.data.TranscriptItem.Notice)?.isError == true
+      reaction = if (failed) io.github.rashkash103.hermes.ui.mascot.TurtleMood.Worried else io.github.rashkash103.hermes.ui.mascot.TurtleMood.Happy
+      kotlinx.coroutines.delay(2_400)
+      reaction = null
+    }
+    wasRunning = transcript.running
+  }
   LazyColumn(
     state = listState,
     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
@@ -754,6 +767,11 @@ internal fun TranscriptList(transcript: Transcript, actions: TranscriptActions, 
     if (transcript.running) {
       item(key = "working") {
         WorkingRow(transcript, Modifier.animateItem().testTag("awaiting-reply"))
+      }
+    }
+    reaction?.takeIf { !transcript.running }?.let { mood ->
+      item(key = "reaction") {
+        io.github.rashkash103.hermes.ui.mascot.Turtle(mood, Modifier.animateItem().testTag("turn-reaction"), size = 48.dp)
       }
     }
   }

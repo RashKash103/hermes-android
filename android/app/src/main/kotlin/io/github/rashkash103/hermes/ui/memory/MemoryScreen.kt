@@ -195,7 +195,7 @@ private fun NothingToReview(error: String?) {
         Modifier.size(96.dp).background(MaterialTheme.colorScheme.tertiaryContainer, MaterialShapes.Cookie9Sided.toShape()),
         contentAlignment = Alignment.Center,
       ) {
-        Icon(painterResource(R.drawable.ic_neurology), null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onTertiaryContainer)
+        io.github.rashkash103.hermes.ui.mascot.Turtle(io.github.rashkash103.hermes.ui.mascot.TurtleMood.Asleep, size = 84.dp)
       }
       Spacer(Modifier.size(24.dp))
       Text(

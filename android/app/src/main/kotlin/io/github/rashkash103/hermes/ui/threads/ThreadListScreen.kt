@@ -490,12 +490,14 @@ private fun CenteredLoading() {
 
 @Composable
 private fun EmptyNote(text: String) {
-  Text(
-    text,
-    style = MaterialTheme.typography.bodyLarge,
-    color = MaterialTheme.colorScheme.onSurfaceVariant,
-    modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp, horizontal = 8.dp).testTag("threads-empty"),
-  )
+  Column(
+    Modifier.fillMaxWidth().padding(vertical = 32.dp, horizontal = 8.dp).testTag("threads-empty"),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(16.dp),
+  ) {
+    io.github.rashkash103.hermes.ui.mascot.Turtle(io.github.rashkash103.hermes.ui.mascot.TurtleMood.Asleep, size = 96.dp)
+    Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+  }
 }
 
 /** Expressive segmented list: the group is rounded at its ends, the rows between only slightly. */

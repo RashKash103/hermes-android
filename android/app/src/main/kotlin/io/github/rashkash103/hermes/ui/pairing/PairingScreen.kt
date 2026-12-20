@@ -126,12 +126,7 @@ fun PairingScreen(
           .background(MaterialTheme.colorScheme.primaryContainer),
         contentAlignment = Alignment.Center,
       ) {
-        Icon(
-          painterResource(R.drawable.ic_link),
-          contentDescription = null,
-          tint = MaterialTheme.colorScheme.onPrimaryContainer,
-          modifier = Modifier.size(44.dp),
-        )
+        io.github.rashkash103.hermes.ui.mascot.Turtle(io.github.rashkash103.hermes.ui.mascot.TurtleMood.Happy, size = 84.dp)
       }
       Text(
         "Pair with your bridge",

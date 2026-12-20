@@ -41,3 +41,6 @@ See [docs/testing.md](docs/testing.md) for the emulator loop.
   rather than spinners, shapes from `MaterialShapes`. Icons are Material Symbols Rounded vector
   drawables in `res/drawable`.
 - Update screenshot references only for intended UI changes, and look at them.
+- The mascot is a pixel turtle in `ui/mascot`: `TurtleSprites.kt` is the only drawing of it. The
+  launcher, monochrome and notification icons come from it: rerun `scripts/turtle-icons.py` after
+  changing it, rather than editing those drawables. Don't make it resemble another product's mascot.

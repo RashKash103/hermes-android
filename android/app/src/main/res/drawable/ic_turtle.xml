@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Drawn by scripts/turtle-icons.py from TurtleSprites.kt: change the turtle there. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="23"
+    android:viewportHeight="23">
+  <group android:translateY="5.000">
+    <path android:fillColor="#FFFFFF" android:pathData="M6,0h6v1h-6zM4,1h10v1h-10zM3,2h3v1h-3zM7,2h4v1h-4zM12,2h3v1h-3zM17,2h4v1h-4zM2,3h3v1h-3zM8,3h2v1h-2zM13,3h9v1h-9zM2,4h4v1h-4zM7,4h4v1h-4zM12,4h11v1h-11zM1,5h19v1h-19zM22,5h1v1h-1zM1,6h2v1h-2zM4,6h3v1h-3zM10,6h3v1h-3zM14,6h6v1h-6zM22,6h1v1h-1zM1,7h1v1h-1zM5,7h3v1h-3zM9,7h3v1h-3zM15,7h4v1h-4zM20,7h3v1h-3zM0,8h22v1h-22zM0,9h21v1h-21zM1,10h19v1h-19zM3,11h4v1h-4zM12,11h4v1h-4zM3,12h4v1h-4zM12,12h4v1h-4z" />
+  </group>
+</vector>
