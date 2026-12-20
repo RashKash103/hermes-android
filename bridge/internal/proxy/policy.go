@@ -101,10 +101,24 @@ var allowed = map[string]check{
 	cronRunsMethod: cronRunsRule,
 	// Archived threads, which session.list leaves out (archive.go).
 	archivedMethod: archivedRule,
+	// The same archive and delete, for a Hermes whose serve mode refuses those methods (archive.go).
+	archiveSessionMethod: sessionArchiveRule,
+	deleteSessionMethod:  sessionDeleteRule,
 	// Progress trackers the show_progress tool keeps, read-only (progress.go).
 	progressMethod: progressRule,
 	// Which Hermes is running, for the app's About section (about.go).
 	aboutMethod: aboutRule,
+	// The app's Usage and Memory & Learning screens, reads only (admin.go): what Hermes' dashboard
+	// shows, from the plugin; one learned node's text; MCP servers (secrets as env-key names) and
+	// their cached status, neither connecting nor probing; and plugins.manage's list, nothing else.
+	usageMethod:          usageRule,
+	memoryStatusMethod:   noParams(memoryStatusMethod),
+	learningMethod:       noParams(learningMethod),
+	soulMethod:           noParams(soulMethod),
+	"learning.detail":    learningDetailRule,
+	"mcp.servers.list":   noParams("mcp.servers.list"),
+	"mcp.servers.status": noParams("mcp.servers.status"),
+	"plugins.manage":     pluginsListRule,
 	// Settings the app may change, and reading them.
 	"config.get": nil,
 	"config.set": configSet,

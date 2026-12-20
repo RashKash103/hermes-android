@@ -1,0 +1,89 @@
+package proxy
+
+import (
+	"encoding/json"
+	"unicode"
+	"unicode/utf8"
+)
+
+// The app's Usage and Memory & Learning screens: reads only. Every write (a memory's edit, the
+// soul, the curator) goes through the bridge's REST endpoints, signed with the approval key, never
+// through here. None of these runs a turn or touches a prompt, so none can answer or turn off an
+// approval, and none takes a profile, so each reads the gateway's own.
+const (
+	// The hermes-android plugin's reads of what Hermes' dashboard shows (admin.py).
+	usageMethod        = "plugin.hermes-android.usage"
+	memoryStatusMethod = "plugin.hermes-android.memory_status"
+	learningMethod     = "plugin.hermes-android.learning"
+	soulMethod         = "plugin.hermes-android.soul"
+)
+
+// noParams allows a method with no params, null or {}.
+func noParams(method string) check {
+	return func(_ *connState, params json.RawMessage) *refusal {
+		var p map[string]json.RawMessage
+		if len(params) == 0 || string(params) == "null" || (json.Unmarshal(params, &p) == nil && len(p) == 0) {
+			return nil
+		}
+		return &refusal{"invalid_params", method + " takes no params"}
+	}
+}
+
+func usageRule(_ *connState, params json.RawMessage) *refusal {
+	var p map[string]json.RawMessage
+	if len(params) == 0 || string(params) == "null" {
+		return nil
+	}
+	if json.Unmarshal(params, &p) != nil || len(p) > 1 || (len(p) == 1 && p["days"] == nil) {
+		return &refusal{"invalid_params", usageMethod + " takes only days"}
+	}
+	if raw := p["days"]; raw != nil {
+		var days int
+		if json.Unmarshal(raw, &days) != nil || days < 1 || days > 365 {
+			return &refusal{"invalid_params", "days must be 1-365"}
+		}
+	}
+	return nil
+}
+
+func learningDetailRule(_ *connState, params json.RawMessage) *refusal {
+	var p struct {
+		ID string `json:"id"`
+	}
+	var keys map[string]json.RawMessage
+	if json.Unmarshal(params, &keys) != nil || len(keys) != 1 || json.Unmarshal(params, &p) != nil || !learningID(p.ID) {
+		return &refusal{"invalid_params", "learning.detail takes one node's id"}
+	}
+	return nil
+}
+
+// learningID is a skill's name or a memory node's id (memory:<memory|profile>:<n>:<fingerprint>).
+func learningID(id string) bool {
+	if id == "" || len(id) > 256 || !utf8.ValidString(id) {
+		return false
+	}
+	for _, r := range id {
+		if unicode.IsControl(r) {
+			return false
+		}
+	}
+	return true
+}
+
+func pluginsListRule(_ *connState, params json.RawMessage) *refusal {
+	var p map[string]json.RawMessage
+	if len(params) == 0 || string(params) == "null" {
+		return nil
+	}
+	if json.Unmarshal(params, &p) != nil {
+		return &refusal{"invalid_params", "plugins.manage takes {action: list}"}
+	}
+	var action string
+	switch {
+	case len(p) == 0:
+		return nil
+	case len(p) == 1 && p["action"] != nil && json.Unmarshal(p["action"], &action) == nil && action == "list":
+		return nil
+	}
+	return &refusal{"method_not_allowed", "only plugins.manage's list is allowed; installs and switches go through the installer"}
+}

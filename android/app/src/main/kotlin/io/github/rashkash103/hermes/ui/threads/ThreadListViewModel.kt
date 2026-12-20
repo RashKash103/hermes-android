@@ -13,6 +13,7 @@ import io.github.rashkash103.hermes.data.Gateway
 import io.github.rashkash103.hermes.data.GlobalEvents
 import io.github.rashkash103.hermes.data.GlobalState
 import io.github.rashkash103.hermes.data.ThreadListRepository
+import io.github.rashkash103.hermes.data.ThreadArchiveException
 import io.github.rashkash103.hermes.data.ThreadSummary
 import javax.inject.Inject
 import kotlinx.coroutines.Job
@@ -218,7 +219,7 @@ class ThreadListViewModel @Inject constructor(
           s.copy(
             threads = s.threads.restore(before.threads),
             folderThreads = s.folderThreads.restore(before.folderThreads),
-            error = (e as? RpcException)?.describe() ?: "Couldn't archive the thread.",
+            error = (e as? RpcException)?.describe() ?: (e as? ThreadArchiveException)?.message ?: "Couldn't archive the thread.",
           )
         }
       }
@@ -233,7 +234,7 @@ class ThreadListViewModel @Inject constructor(
         repo.archive(thread.id, archived = false)
       } catch (e: Exception) {
         if (e is kotlinx.coroutines.CancellationException) throw e
-        _state.update { it.copy(error = (e as? RpcException)?.describe() ?: "Couldn't bring the thread back.") }
+        _state.update { it.copy(error = (e as? RpcException)?.describe() ?: (e as? ThreadArchiveException)?.message ?: "Couldn't bring the thread back.") }
       }
       load(showRefresh = false, keepLoaded = true)
       loadFolder()

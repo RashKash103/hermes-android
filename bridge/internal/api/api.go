@@ -80,6 +80,8 @@ type Server struct {
 	// Invite builds the pairing link for a code (config.PairingURI). Nil disables POST
 	// /v1/pairing-codes: the bridge has no public URL to put in it.
 	Invite func(code string) string
+	// Hermes makes the approval-key edits to Hermes' soul, memory and curator. Nil: 503.
+	Hermes HermesAdmin
 	// Approvals answers approvals for POST /v1/requests/{id}/respond. Nil: 503.
 	Approvals ApprovalResponder
 	// Inbox lists the prompts open across every thread, for GET /v1/inbox. Nil: always empty.
@@ -134,6 +136,10 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /v1/memory/pending", authed(http.HandlerFunc(s.memoryPending)))
 	mux.Handle("POST /v1/memory/pending/{id}/approve", authed(http.HandlerFunc(s.memoryApprove)))
 	mux.Handle("POST /v1/memory/pending/{id}/reject", authed(http.HandlerFunc(s.memoryReject)))
+	mux.Handle("PUT /v1/hermes/soul", authed(http.HandlerFunc(s.saveSoul)))
+	mux.Handle("POST /v1/hermes/memory/edit", authed(http.HandlerFunc(s.editMemory)))
+	mux.Handle("POST /v1/hermes/memory/forget", authed(http.HandlerFunc(s.forgetMemory)))
+	mux.Handle("POST /v1/hermes/curator", authed(http.HandlerFunc(s.pauseCurator)))
 	mux.Handle("GET /v1/sessions/recent", authed(http.HandlerFunc(s.threadsRecent)))
 	mux.Handle("GET /v1/artifacts/{id}", authed(http.HandlerFunc(s.artifact)))
 	mux.Handle("GET /v1/progress/{ref}", authed(http.HandlerFunc(s.progress)))
@@ -227,9 +233,12 @@ func readDeadline(next http.Handler) http.Handler {
 	})
 }
 
-// decodeStrict reads a JSON object, rejecting unknown fields and trailing data.
-func decodeStrict(r io.Reader, v any) error {
-	dec := json.NewDecoder(io.LimitReader(r, 64<<10))
+// decodeStrict reads a JSON object of up to 64 KiB, rejecting unknown fields and trailing data.
+func decodeStrict(r io.Reader, v any) error { return decodeStrictN(r, v, 64<<10) }
+
+// decodeStrictN is decodeStrict for a body of up to limit bytes.
+func decodeStrictN(r io.Reader, v any, limit int64) error {
+	dec := json.NewDecoder(io.LimitReader(r, limit))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
 		return err

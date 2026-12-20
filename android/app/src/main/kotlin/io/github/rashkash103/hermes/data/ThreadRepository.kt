@@ -294,7 +294,8 @@ class ThreadRepository(
 
   /** [created] is true for a session this app just created, as gui, which shows reasoning already. */
   private suspend fun adopt(snapshot: JsonObject, created: Boolean = false) {
-    val t = TranscriptReducer.fromSnapshot(snapshot)
+    val previous = _transcript.value
+    val t = TranscriptReducer.fromSnapshot(snapshot).let { fresh -> previous?.let { TranscriptReducer.keepUnsaved(it, fresh) } ?: fresh }
     wantedSession = t.sessionId
     _transcript.value = t
     if (!created) showReasoning(t.sessionId, snapshot.obj("info")?.string("source"))
@@ -403,6 +404,8 @@ class ThreadRepository(
       throw e
     } catch (e: Exception) {
       lock.withLock {
+        // Hermes refused it, so the edited message isn't kept across the reload (keepUnsaved).
+        _transcript.value = t
         runCatching { adopt(gateway.call("session.resume", resumeParams(t.sessionId)).jsonObject) }
       }
       when ((e as? RpcException)?.code) {

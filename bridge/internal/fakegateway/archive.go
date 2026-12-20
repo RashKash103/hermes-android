@@ -1,6 +1,9 @@
 package fakegateway
 
-import "sort"
+import (
+	"encoding/json"
+	"sort"
+)
 
 // archiveOrDelete is Hermes v1.0.7's session.archive (set or clear the archived flag; the session
 // leaves session.list and the project tree) and session.delete (gone for good, refused while it
@@ -38,6 +41,38 @@ func (s *Server) archiveOrDelete(method string, params []byte) (any, *rpcError) 
 	}
 	sess.archived = p.Archived == nil || *p.Archived
 	return map[string]any{"archived": sess.archived, "session_key": sess.id}, nil
+}
+
+// pluginArchiveOrDelete is the hermes-android plugin's archive_session and delete_session, which
+// the app uses because v1.0.8's serve mode refuses session.archive and session.delete. Like the
+// plugin, it answers refusals as {error, reason}, and deletes only archived threads.
+func (s *Server) pluginArchiveOrDelete(method string, params []byte) (any, *rpcError) {
+	var p struct {
+		SessionID string `json:"session_id"`
+	}
+	_ = json.Unmarshal(params, &p)
+	if method == "plugin.hermes-android.delete_session" {
+		s.mu.Lock()
+		sess := s.sessions[p.SessionID]
+		archived := sess != nil && !sess.deleted && sess.archived
+		s.mu.Unlock()
+		if sess != nil && !sess.deleted && !archived {
+			return map[string]any{"error": "Archive the thread before deleting it.", "reason": "not_archived"}, nil
+		}
+	}
+	legacy := map[string]string{"plugin.hermes-android.archive_session": "session.archive", "plugin.hermes-android.delete_session": "session.delete"}[method]
+	v, e := s.archiveOrDelete(legacy, params)
+	if e == nil {
+		if m, ok := v.(map[string]any); ok && legacy == "session.archive" {
+			return map[string]any{"archived": m["archived"], "session_id": m["session_key"]}, nil
+		}
+		return v, nil
+	}
+	reason := map[int]string{4001: "not_found", 4007: "not_found", 4023: "still_open"}[e.Code]
+	if reason == "" {
+		return nil, e
+	}
+	return map[string]any{"error": e.Message, "reason": reason}, nil
 }
 
 // archivedSessions is the hermes-android plugin's archived_sessions: archived threads, most

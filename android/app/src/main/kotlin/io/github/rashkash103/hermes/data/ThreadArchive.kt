@@ -19,15 +19,18 @@ data class ArchivedPage(val threads: List<ThreadSummary>, val more: Boolean)
  */
 class ThreadArchive @Inject constructor(private val gateway: Gateway) {
   suspend fun archive(id: String, archived: Boolean = true) {
-    call("session.archive") {
-      put("session_id", id)
-      put("archived", archived)
-    }
+    viaPluginIfRefused(
+      { call("session.archive") { put("session_id", id); put("archived", archived) } },
+      { call(ARCHIVE_METHOD) { put("session_id", id); put("archived", archived) } },
+    )
   }
 
   suspend fun delete(id: String) {
     try {
-      call("session.delete") { put("session_id", id) }
+      viaPluginIfRefused(
+        { call("session.delete") { put("session_id", id) } },
+        { call(DELETE_METHOD) { put("session_id", id) } },
+      )
     } catch (e: RpcException) {
       throw ThreadArchiveException(
         when (e.code) {
@@ -37,6 +40,30 @@ class ThreadArchive @Inject constructor(private val gateway: Gateway) {
         },
       )
     }
+  }
+
+  /**
+   * Hermes v1.0.8's serve mode refuses session.archive and session.delete as unknown methods, so
+   * then the hermes-android plugin does the same through Hermes' own session store. Its refusals
+   * come back as {error, reason}.
+   */
+  private suspend fun viaPluginIfRefused(hermes: suspend () -> JsonObject, plugin: suspend () -> JsonObject) {
+    try {
+      hermes()
+      return
+    } catch (e: RpcException) {
+      if (e.code != METHOD_NOT_FOUND) throw e
+    }
+    val r = try {
+      plugin()
+    } catch (e: RpcException) {
+      throw when {
+        e.code == METHOD_NOT_FOUND || e.reason == "unknown_method" -> ThreadArchiveException(NEEDS_PLUGIN_TO_CHANGE)
+        e.reason == "method_not_allowed" -> ThreadArchiveException(NEEDS_BRIDGE_TO_CHANGE)
+        else -> e
+      }
+    }
+    r.string("error")?.let { throw ThreadArchiveException(it) }
   }
 
   suspend fun archived(offset: Int = 0): ArchivedPage {
@@ -61,12 +88,16 @@ class ThreadArchive @Inject constructor(private val gateway: Gateway) {
 
   companion object {
     const val LIST_METHOD = "plugin.hermes-android.archived_sessions"
+    const val ARCHIVE_METHOD = "plugin.hermes-android.archive_session"
+    const val DELETE_METHOD = "plugin.hermes-android.delete_session"
     const val PAGE = 50
     private const val METHOD_NOT_FOUND = -32601
     private const val NOT_FOUND = 4007
     private const val STILL_OPEN = 4023
     const val NEEDS_PLUGIN = "Hermes needs the newer hermes-android plugin to list archived threads."
     const val NEEDS_BRIDGE = "The bridge needs an update to list archived threads."
+    const val NEEDS_PLUGIN_TO_CHANGE = "This Hermes can't archive or delete threads until the bridge is updated."
+    const val NEEDS_BRIDGE_TO_CHANGE = "The bridge needs an update to archive or delete threads."
   }
 }
 

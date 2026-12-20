@@ -128,6 +128,10 @@ object AppModule {
 
   @Provides
   @Singleton
+  fun admin(gateway: Gateway) = io.github.rashkash103.hermes.data.AdminRepository(gateway)
+
+  @Provides
+  @Singleton
   fun globalEvents(gateway: Gateway, @AppScope scope: CoroutineScope, settings: SettingsStore) = GlobalEvents(gateway, scope, settings)
 
   @Provides
@@ -220,6 +224,23 @@ object AppModule {
     gateway = gateway,
     scope = scope,
   )
+
+  @Provides
+  @Singleton
+  fun adminEdits(settings: SettingsStore, signer: RequestSigner, gate: BiometricGate, bridge: BridgeApi) =
+    io.github.rashkash103.hermes.data.AdminEdits(
+      remote = object : io.github.rashkash103.hermes.data.AdminRemote {
+        override suspend fun saveSoul(creds: BridgeCredentials, text: String, base: String, sign: (ByteArray) -> ByteArray) =
+          bridge.saveSoul(creds, text, base, sign)
+        override suspend fun changeMemory(creds: BridgeCredentials, id: String, content: String?, sign: (ByteArray) -> ByteArray) =
+          bridge.changeMemory(creds, id, content, sign)
+        override suspend fun pauseCurator(creds: BridgeCredentials, paused: Boolean, sign: (ByteArray) -> ByteArray) =
+          bridge.pauseCurator(creds, paused, sign)
+      },
+      credentials = { settings.currentCredentials() },
+      newSignature = { (signer as KeystoreSigner).approvalSignature() },
+      unlock = gate::unlock,
+    )
 
   @Provides
   @Singleton

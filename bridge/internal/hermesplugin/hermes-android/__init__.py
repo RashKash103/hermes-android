@@ -31,6 +31,9 @@ content, for the app's Library; each opens with ``plugin.hermes-android.artifact
 start times from Hermes' own state database, read-only, so the app can show a routine's runs as one
 timeline. Their messages come the usual way (``session.transcript``).
 
+``plugin.hermes-android.usage``, ``.memory_status``, ``.learning`` and ``.soul`` read what Hermes'
+dashboard shows on its usage, memory, curator, learning and profile panels (admin.py), for the app's screens of them.
+
 ``plugin.hermes-android.about`` says which Hermes is running, for the app's About section.
 
 ``plugin.hermes-android.memory_verdict`` approves or rejects one staged memory write, by id, with
@@ -477,6 +480,46 @@ def _progress():
     return progress
 
 
+def _admin():
+    try:
+        from . import admin
+    except ImportError:  # loaded as a lone module in tests
+        import admin  # type: ignore[no-redef]
+    return admin
+
+
+def usage(params=None, **kw) -> dict:
+    """``plugin.hermes-android.usage``: admin.usage."""
+    return _admin().usage(params, **kw)
+
+
+def learning(params=None, **kw) -> dict:
+    """``plugin.hermes-android.learning``: admin.learning."""
+    return _admin().learning(params, **kw)
+
+
+def soul(params=None, **kw) -> dict:
+    """``plugin.hermes-android.soul``: admin.soul."""
+    return _admin().soul(params, **kw)
+
+
+def memory_status(params=None, **kw) -> dict:
+    """``plugin.hermes-android.memory_status``: admin.memory_status."""
+    return _admin().memory_status(params, **kw)
+
+
+def soul_write(params=None, **kw) -> dict:
+    return _admin().soul_write(params, **kw)
+
+
+def memory_change(params=None, **kw) -> dict:
+    return _admin().memory_change(params, **kw)
+
+
+def curator_pause(params=None, **kw) -> dict:
+    return _admin().curator_pause(params, **kw)
+
+
 def _progress_dir() -> str:
     return os.path.join(os.path.dirname(_artifacts_dir()), "progress")
 
@@ -566,6 +609,78 @@ def archived_sessions(params=None, **_ignored) -> dict:
     return {"sessions": rows, "more": len(found) > limit}
 
 
+def _session_id(p) -> str | None:
+    sid = p.get("session_id") if isinstance(p, dict) else None
+    return sid if isinstance(sid, str) and 0 < len(sid) <= 256 and sid.isprintable() and "/" not in sid else None
+
+
+def archive_session(params=None, **_ignored) -> dict:
+    """``plugin.hermes-android.archive_session``: ``{session_id, archived: bool}`` →
+    ``{archived, session_id}``. What session.archive does to a stored thread (methods_session.py):
+    sets ``archived`` on it and its lineage, messages kept, and fires on_session_delete for an archive.
+    Hermes v1.0.8's serve mode refuses session.archive (-32601, serve_handler_ledger.json "undecided"),
+    so the app archives here instead."""
+    p = params if isinstance(params, dict) else {}
+    sid, archived = _session_id(p), p.get("archived")
+    if sid is None or not isinstance(archived, bool):
+        return {"error": "archive_session takes a session_id and archived true or false"}
+    try:
+        from persistence_assembly import open_persistence, profile_scope
+        from session_retention import emit_session_deleted
+        store = open_persistence(profile_scope())
+        try:
+            key = store.sessions.resolve_id(sid)
+            if not key:
+                return {"error": "That thread no longer exists.", "reason": "not_found"}
+            change = store.sessions.set_archived(key, archived)
+            emit_session_deleted(store.scope.profile_dir, change.archived_ids, reason="archive", primary=key)
+        finally:
+            store.close()
+    except Exception as exc:
+        logger.warning("hermes-android: archive_session failed: %s", exc)
+        return {"error": "Hermes couldn't archive that thread right now"}
+    return {"archived": archived, "session_id": str(key)}
+
+
+def delete_session(params=None, **_ignored) -> dict:
+    """``plugin.hermes-android.delete_session``: ``{session_id}`` → ``{deleted}``. Deletes an archived
+    thread for good, as session.delete does (methods_session.py, methods_onboarding.py
+    _delete_unfinished_chat): refused while a turn holds it (SessionWriteGuarded), then the transcript
+    files and retired media go. Only archived threads: the app deletes from its Archived list, and a
+    thread open in a runtime is almost never archived. v1.0.8's serve mode refuses session.delete."""
+    sid = _session_id(params)
+    if sid is None:
+        return {"error": "delete_session takes a session_id"}
+    try:
+        from hermes_constants import get_hermes_home
+        from persistence.core.errors import SessionWriteGuarded
+        from persistence_assembly import open_persistence, profile_scope
+        from session_retention import after_sessions_removed
+        from gateway.session_ingress_media import native_inputs_root
+        store = open_persistence(profile_scope())
+        try:
+            key = store.sessions.resolve_id(sid)
+            row = store.sessions.get(key) if key else None
+            if not key or row is None:
+                return {"error": "That thread is already gone.", "reason": "not_found"}
+            if not row.archived:
+                return {"error": "Archive the thread before deleting it.", "reason": "not_archived"}
+            try:
+                removed = store.sessions.delete(key, refuse_guarded=True, media_root=str(native_inputs_root()))
+            except SessionWriteGuarded:
+                return {"error": "Hermes still has that thread open. Try again in a few minutes.", "reason": "still_open"}
+            after_sessions_removed(store, store.scope.profile_dir, removed, reason="delete", primary=str(key),
+                                   sessions_dir=get_hermes_home() / "sessions")
+        finally:
+            store.close()
+    except Exception as exc:
+        logger.warning("hermes-android: delete_session failed: %s", exc)
+        return {"error": "Hermes couldn't delete that thread right now"}
+    if not removed:
+        return {"error": "That thread is already gone.", "reason": "not_found"}
+    return {"deleted": sid}
+
+
 #: A staged write's id (approval/write_approval.py): hex, as the bridge checks too. Never "all".
 _WRITE_ID = re.compile(r"^[0-9a-f]{4,32}$")
 
@@ -614,8 +729,17 @@ def register(ctx) -> None:
     ctx.register_rpc("artifacts", list_artifacts)
     ctx.register_rpc("memory_verdict", memory_verdict)
     ctx.register_rpc("archived_sessions", archived_sessions)
+    ctx.register_rpc("archive_session", archive_session)
+    ctx.register_rpc("delete_session", delete_session)
     ctx.register_rpc("progress", list_progress)
     ctx.register_rpc("about", about)
+    ctx.register_rpc("usage", usage)
+    ctx.register_rpc("memory_status", memory_status)
+    ctx.register_rpc("learning", learning)
+    ctx.register_rpc("soul", soul)
+    ctx.register_rpc("soul_write", soul_write)
+    ctx.register_rpc("memory_change", memory_change)
+    ctx.register_rpc("curator_pause", curator_pause)
     # Only where the app can show it: gateway sessions run with the CLI's toolsets.
     ctx.register_tool(
         name="show_artifact", toolset="hermes-android", schema=SHOW_ARTIFACT_SCHEMA, handler=show_artifact,

@@ -43,6 +43,16 @@ func sessionDeleteRule(_ *connState, params json.RawMessage) *refusal {
 	return nil
 }
 
+// Hermes v1.0.8's serve mode refuses session.archive and session.delete as unknown methods
+// (tests/hermes_cli/serve_handler_ledger.json: "authority refuses (-32601)"), so the hermes-android
+// plugin does the same through Hermes' own session store (internal/hermesplugin/hermes-android
+// archive_session, delete_session), with the same parameters. delete_session takes only archived
+// threads, and refuses one a turn still holds.
+const (
+	archiveSessionMethod = "plugin.hermes-android.archive_session"
+	deleteSessionMethod  = "plugin.hermes-android.delete_session"
+)
+
 // archivedMethod is the hermes-android plugin's list of archived threads
 // (internal/hermesplugin/hermes-android archived_sessions), read through Hermes' read-only store
 // reader: session.list never lists archived sessions. It runs no turn and changes nothing.

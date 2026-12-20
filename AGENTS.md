@@ -34,7 +34,8 @@ Before pushing, `scripts/ci-local.sh` runs all of CI here, the e2e on an emulato
   allows only the methods in `bridge/internal/proxy/policy.go`: nothing that answers or turns off
   an approval (`approval.respond`, `/approve` or `/yolo` by command or message, `config.set` of the
   approval mode, a bare "yes" while an approval is open). Add a method only after checking in the
-  Hermes source that it can't do either; update `scripts/approval-words.py` output with Hermes.
+  Hermes source that it can't do either, and that serve mode serves it
+  (`tests/hermes_cli/serve_handler_ledger.json`, see docs/spikes/README.md); update `scripts/approval-words.py` output with Hermes.
 - Never commit `google-services.json`, keystores, or `HANDOFF.md`.
 - Hermes protocol facts come from the source at the pinned version. When the deployed version
   changes, re-check `docs/spikes` and the vendored contract before relying on them.

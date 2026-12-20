@@ -455,6 +455,96 @@ paths:
                 required: [bridge]
                 properties:
                   bridge: { type: string }
+  /v1/hermes/soul:
+    put:
+      summary: Replace Hermes' SOUL.md
+      description: >-
+        Signed with the approval key, which biometrics unlock for one use (403
+        approval_key_required otherwise), and audited. base is the sha256 that
+        plugin.hermes-android.soul gave with the soul being replaced: if SOUL.md changed since,
+        nothing is written (409 stale). New threads read the new soul.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [text, base]
+              properties:
+                text: { type: string, maxLength: 32768 }
+                base: { type: string, description: hex sha256 of the soul it replaces }
+      responses:
+        "200": { $ref: "#/components/responses/EditDone" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/EditRefused" }
+        "503": { $ref: "#/components/responses/Error" }
+  /v1/hermes/memory/edit:
+    post:
+      summary: Rewrite one learned memory entry
+      description: >-
+        Approval key, audited, like /v1/hermes/soul. id is a memory node from
+        plugin.hermes-android.learning (memory:<memory|profile>:<index>:<fingerprint>); skills
+        aren't edited here. Hermes applies it with its own journey mutations, under the memory
+        tool's lock and budget.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [id, content]
+              properties:
+                id: { type: string, pattern: "^memory:(memory|profile):[0-9a-fA-F]+(:[0-9a-fA-F]+)?$" }
+                content: { type: string, minLength: 1, maxLength: 8192 }
+      responses:
+        "200": { $ref: "#/components/responses/EditDone" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/EditRefused" }
+        "503": { $ref: "#/components/responses/Error" }
+  /v1/hermes/memory/forget:
+    post:
+      summary: Forget one learned memory entry
+      description: Approval key, audited, like /v1/hermes/memory/edit.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [id]
+              properties:
+                id: { type: string, pattern: "^memory:(memory|profile):[0-9a-fA-F]+(:[0-9a-fA-F]+)?$" }
+      responses:
+        "200": { $ref: "#/components/responses/EditDone" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/EditRefused" }
+        "503": { $ref: "#/components/responses/Error" }
+  /v1/hermes/curator:
+    post:
+      summary: Pause or resume the skill curator
+      description: Approval key, audited. It never starts a curator run.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [paused]
+              properties:
+                paused: { type: boolean }
+      responses:
+        "200": { $ref: "#/components/responses/EditDone" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/EditRefused" }
+        "503": { $ref: "#/components/responses/Error" }
   /v1/progress/{ref}:
     get:
       summary: A progress tracker the hermes-android plugin keeps, by its ref
@@ -692,6 +782,18 @@ components:
   responses:
     Error:
       description: Error
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    EditDone:
+      description: Hermes made the edit
+      content:
+        application/json:
+          schema: { type: object, required: [ok], properties: { ok: { type: boolean } } }
+    EditRefused:
+      description: >-
+        Not made: `stale` when it changed since the phone read it (reload and try again), else
+        `not_applied` with Hermes' reason
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }

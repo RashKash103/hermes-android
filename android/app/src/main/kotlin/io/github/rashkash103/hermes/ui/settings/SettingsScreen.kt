@@ -80,6 +80,10 @@ class SettingsActions(
   val onUnpair: () -> Unit = {},
   val onDevices: () -> Unit = {},
   val onMemory: () -> Unit = {},
+  val onUsage: () -> Unit = {},
+  val onLearning: () -> Unit = {},
+  val onSoul: () -> Unit = {},
+  val onExtensions: () -> Unit = {},
 )
 
 @HiltViewModel
@@ -147,13 +151,17 @@ fun SettingsRoute(
   onUnpair: () -> Unit,
   onDevices: () -> Unit,
   onMemory: () -> Unit = {},
+  onUsage: () -> Unit = {},
+  onLearning: () -> Unit = {},
+  onSoul: () -> Unit = {},
+  onExtensions: () -> Unit = {},
   viewModel: SettingsViewModel = hiltViewModel(),
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
   SettingsScreen(
     state,
     onBack,
-    SettingsActions(viewModel::setUseHermesColors, viewModel::setThinkingWords, viewModel::setThinkingFaces, viewModel::setAutoFile, onUnpair, onDevices, onMemory),
+    SettingsActions(viewModel::setUseHermesColors, viewModel::setThinkingWords, viewModel::setThinkingFaces, viewModel::setAutoFile, onUnpair, onDevices, onMemory, onUsage, onLearning, onSoul, onExtensions),
     certificate = { ClientCertificateSection(Modifier.padding(bottom = 16.dp)) },
   )
 }
@@ -240,14 +248,23 @@ fun SettingsScreen(state: SettingsUiState, onBack: (() -> Unit)?, actions: Setti
       ) { Text("File new threads") }
 
       SectionHeader("Hermes")
-      SegmentedListItem(
-        onClick = actions.onMemory,
-        shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
-        leadingContent = { Icon(painterResource(R.drawable.ic_psychology), null) },
-        supportingContent = { Text("What Hermes asked to remember, waiting for your yes or no.") },
-        trailingContent = { Icon(painterResource(R.drawable.ic_chevron_right), null) },
-        modifier = Modifier.testTag("settings-memory"),
-      ) { Text("Memory") }
+      val hermesRows = listOf(
+        HermesRow("Memory to review", "What Hermes asked to remember, waiting for your yes or no.", R.drawable.ic_psychology, "settings-memory", actions.onMemory),
+        HermesRow("Memory & learning", "What Hermes remembers and the skills it learned.", R.drawable.ic_hub, "settings-learning", actions.onLearning),
+        HermesRow("Soul", "Hermes' personality and standing instructions.", R.drawable.ic_neurology, "settings-soul", actions.onSoul),
+        HermesRow("Usage", "What Hermes spent, and on what.", R.drawable.ic_bar_chart, "settings-usage", actions.onUsage),
+        HermesRow("Plugins & MCP", "What Hermes has installed and connected.", R.drawable.ic_extension, "settings-extensions", actions.onExtensions),
+      )
+      hermesRows.forEachIndexed { i, row ->
+        SegmentedListItem(
+          onClick = row.onClick,
+          shapes = ListItemDefaults.segmentedShapes(index = i, count = hermesRows.size),
+          leadingContent = { Icon(painterResource(row.icon), null) },
+          supportingContent = { Text(row.supporting) },
+          trailingContent = { Icon(painterResource(R.drawable.ic_chevron_right), null) },
+          modifier = Modifier.testTag(row.tag),
+        ) { Text(row.title) }
+      }
 
       SectionHeader("Bridge")
       state.bridgeUrl?.let {
@@ -277,6 +294,8 @@ fun SettingsScreen(state: SettingsUiState, onBack: (() -> Unit)?, actions: Setti
     }
   }
 }
+
+private class HermesRow(val title: String, val supporting: String, val icon: Int, val tag: String, val onClick: () -> Unit)
 
 @Composable
 private fun SectionHeader(text: String) {

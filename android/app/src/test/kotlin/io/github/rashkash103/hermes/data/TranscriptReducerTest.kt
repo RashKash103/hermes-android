@@ -33,6 +33,26 @@ class TranscriptReducerTest {
   private fun Transcript.apply(vararg events: GatewayEvent) = events.fold(this) { t, e -> TranscriptReducer.apply(t, e) }
 
   @Test
+  fun aSentMessageOutlivesASnapshotTakenBeforeHermesStoredIt() {
+    val sent = TranscriptReducer.localSubmit(base, "c1", "plan the beds").apply(ev("message.start", """{"turn_id":"t2"}"""))
+    // Mid-turn, the stored history still ends at "hello": the message stays, after the stored rows.
+    val midTurn = TranscriptReducer.keepUnsaved(sent, base)
+    assertEquals(listOf("hi", "hello", "plan the beds"), midTurn.items.filter { it is User || it is Assistant }.map { (it as? User)?.text ?: (it as Assistant).text })
+    // Once Hermes stored the turn, the stored row stands in for it.
+    val stored = TranscriptReducer.fromSnapshot(
+      obj(
+        """{"session_id":"s1","messages":[{"role":"user","content":"hi","row_id":1},{"role":"assistant","content":"hello","row_id":2},
+        {"role":"user","content":"plan the beds","row_id":4},{"role":"assistant","content":"Here's a plan.","row_id":5}],"running":false,"prompts":[]}""",
+      ),
+    )
+    val after = TranscriptReducer.keepUnsaved(midTurn, stored)
+    assertEquals(1, after.items.count { it is User && it.text == "plan the beds" })
+    assertTrue(after.items.none { it.key.startsWith("local-") })
+    // Another thread's snapshot takes nothing from this one.
+    assertEquals(base.copy(sessionId = "s2"), TranscriptReducer.keepUnsaved(sent, base.copy(sessionId = "s2")))
+  }
+
+  @Test
   fun snapshotBuildsHistory() {
     assertEquals("Garden", base.title)
     assertEquals(listOf(User("row-1", "hi", rowId = 1), Assistant("row-2", "hello", streaming = false, rowId = 2)), base.items)

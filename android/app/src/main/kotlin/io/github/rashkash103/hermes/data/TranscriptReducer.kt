@@ -147,6 +147,27 @@ object TranscriptReducer {
   )
 
   /** Marks a local submission as failed to send. */
+  /**
+   * A fresh snapshot of the same thread ([adopted]) with the messages this phone sent that Hermes
+   * hasn't stored yet, from [previous]. Hermes stores a turn's user message when the turn ends
+   * (message.complete's persisted_turn), so a snapshot taken mid-turn (a reconnect, the app coming
+   * back) doesn't have it, and the message would vanish until the thread was opened again. One is
+   * dropped once the snapshot's newest user messages include its text.
+   */
+  fun keepUnsaved(previous: Transcript, adopted: Transcript): Transcript {
+    if (previous.sessionId != adopted.sessionId) return adopted
+    val local = previous.items.filterIsInstance<TranscriptItem.User>().filter { it.key.startsWith("local-") }
+    if (local.isEmpty()) return adopted
+    val stored = adopted.items.filter { it.key.startsWith("row-") }
+    val recent = stored.filterIsInstance<TranscriptItem.User>().takeLast(local.size).map { it.text.trim() }.toMutableList()
+    val keep = local.filter { u -> !recent.remove(u.text.trim()) }
+    if (keep.isEmpty()) return adopted
+    // After the stored rows, before what's open now (prompts, requests), where the turn would be.
+    val at = adopted.items.indexOfLast { it.key.startsWith("row-") } + 1
+    val items = adopted.items.toMutableList().apply { addAll(at, keep) }
+    return adopted.copy(items = items)
+  }
+
   fun submitFailed(t: Transcript, submissionId: String, reason: String): Transcript = t.copy(
     items = t.items.filterNot { it.key == "local-$submissionId" } +
       TranscriptItem.Notice("fail-$submissionId", "Not sent: $reason", isError = true),

@@ -220,6 +220,9 @@ func decode(params json.RawMessage, allowed []string, into any) *rpcError {
 var serverRequestKinds = []string{"approval", "clarify", "secret", "sudo"}
 
 func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, *rpcError) {
+	if v, err, ok := s.adminCall(method, params); ok {
+		return v, err
+	}
 	switch method {
 	case "gateway.ping":
 		return map[string]any{"ok": true}, nil
@@ -593,7 +596,13 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 		}
 		return s.memoryVerdict(params)
 	case "session.archive", "session.delete":
-		return s.archiveOrDelete(method, params)
+		// Hermes v1.0.8's serve mode, as deployed: both refused as unknown (serve_handler_ledger.json).
+		return nil, unknownMethod(method)
+	case "plugin.hermes-android.archive_session", "plugin.hermes-android.delete_session":
+		if s.opts.NoPlugin {
+			return nil, unknownMethod(method)
+		}
+		return s.pluginArchiveOrDelete(method, params)
 	case "plugin.hermes-android.about":
 		if s.opts.NoPlugin {
 			return nil, unknownMethod(method)

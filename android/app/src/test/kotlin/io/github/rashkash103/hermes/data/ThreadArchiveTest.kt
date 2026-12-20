@@ -23,6 +23,37 @@ class ThreadArchiveTest {
   }
 
   @Test
+  fun aHermesThatRefusesArchiveAndDeleteGoesThroughThePlugin() = runTest {
+    // Hermes v1.0.8's serve mode: session.archive and session.delete are unknown methods.
+    val unknown: suspend (kotlinx.serialization.json.JsonObject) -> kotlinx.serialization.json.JsonElement = { throw RpcException(-32601, "unknown method", null) }
+    val g = ThreadRepositoryTest.FakeGateway().apply {
+      handlers["session.archive"] = unknown
+      handlers["session.delete"] = unknown
+      handlers[ThreadArchive.ARCHIVE_METHOD] = { buildJsonObject { put("archived", true); put("session_id", "s1") } }
+      handlers[ThreadArchive.DELETE_METHOD] = { buildJsonObject { put("error", "Hermes still has that thread open. Try again in a few minutes."); put("reason", "still_open") } }
+    }
+    ThreadArchive(g).archive("s1")
+    assertEquals(listOf("session.archive", ThreadArchive.ARCHIVE_METHOD), g.calls.map { it.first })
+    assertEquals("""{"session_id":"s1","archived":true}""", g.calls.last().second.toString())
+    val refused = try {
+      ThreadArchive(g).delete("s1")
+      null
+    } catch (e: ThreadArchiveException) {
+      e.message
+    }
+    assertEquals("Hermes still has that thread open. Try again in a few minutes.", refused)
+    // A bridge that doesn't pass the plugin's calls yet says so, not "unknown method".
+    g.handlers[ThreadArchive.ARCHIVE_METHOD] = { throw RpcException(-32000, "not allowed", buildJsonObject { put("reason", "method_not_allowed") }) }
+    val old = try {
+      ThreadArchive(g).archive("s1")
+      null
+    } catch (e: ThreadArchiveException) {
+      e.message
+    }
+    assertEquals(ThreadArchive.NEEDS_BRIDGE_TO_CHANGE, old)
+  }
+
+  @Test
   fun listsArchivedThreadsAndWhetherThereAreMore() = runTest {
     val g = ThreadRepositoryTest.FakeGateway().apply {
       handlers[ThreadArchive.LIST_METHOD] = {

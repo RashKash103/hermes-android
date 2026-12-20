@@ -1081,3 +1081,107 @@ fun ThreadListProgress() = Threads(
     waitingTrackers = listOf(sampleTracker("waiting", "Which branch should it go to?")),
   ),
 )
+
+
+// ---------- Hermes admin screens ----------
+
+private val sampleUsage = io.github.rashkash103.hermes.data.HermesUsage(
+  days = 30,
+  totals = io.github.rashkash103.hermes.data.HermesUsage.Totals(47_000.0, 26_000.0, 2_500_000.0, 3_600.0, 4.55, 41, 151),
+  daily = listOf(0.12, 0.3, 0.05, 0.0, 0.18, 0.42, 0.19, 0.05, 0.05, 1.0).mapIndexed { i, c ->
+    io.github.rashkash103.hermes.data.HermesUsage.Day(java.time.LocalDate.parse("2026-12-11").plusDays(i.toLong()), c, 50_000.0, 2, 8)
+  },
+  models = listOf(io.github.rashkash103.hermes.data.HermesUsage.Model("claude-opus-5-5", 4.83, 76_000.0, 40, 165)),
+  tasks = listOf(
+    io.github.rashkash103.hermes.data.HermesUsage.Task("background_review", 0.19, 6, listOf("claude-opus-5-5")),
+    io.github.rashkash103.hermes.data.HermesUsage.Task("prompt_suggestion", 0.06, 4, listOf("claude-opus-5-5")),
+  ),
+  skills = listOf("release-tracker" to 1, "propose-config-change" to 1),
+  tools = listOf("terminal" to 92, "web_search" to 33, "read_file" to 4),
+)
+
+@PreviewTest
+@Preview(name = "light", device = "spec:width=411dp,height=2000dp")
+@Preview(name = "dark", device = "spec:width=411dp,height=2000dp", uiMode = UI_MODE_NIGHT_YES)
+@Composable
+fun AdminUsage() = HermesTheme(dynamicColor = false) {
+  io.github.rashkash103.hermes.ui.admin.UsageScreen(
+    io.github.rashkash103.hermes.ui.admin.Loadable.Ready(sampleUsage), 30, {}, {}, today = java.time.LocalDate.parse("2026-12-20"),
+  )
+}
+
+private val sampleLearning = io.github.rashkash103.hermes.data.Learning(
+  nodes = listOf(
+    io.github.rashkash103.hermes.data.Learning.Node("release-tracker", "release-tracker", false, "productivity", 14, "agent", false),
+    io.github.rashkash103.hermes.data.Learning.Node("google-workspace", "google-workspace", false, "productivity", 6, "agent", true),
+    io.github.rashkash103.hermes.data.Learning.Node("commute", "commute", false, "travel", 2, "agent", false),
+    io.github.rashkash103.hermes.data.Learning.Node("propose-config-change", "propose-config-change", false, "devops", 3, "agent", false),
+    io.github.rashkash103.hermes.data.Learning.Node("m1", "Prefers short, concise answers", true, "memory", 0, "user", false),
+    io.github.rashkash103.hermes.data.Learning.Node("m2", "Video games: always PC (Steam)", true, "memory", 0, "memory", false),
+    io.github.rashkash103.hermes.data.Learning.Node("m3", "Calendar events: never add attendees", true, "memory", 0, "memory", false),
+  ),
+  edges = listOf("release-tracker" to "m2", "google-workspace" to "m3", "release-tracker" to "google-workspace"),
+)
+
+@PreviewTest
+@Preview(name = "light", device = "spec:width=411dp,height=1900dp")
+@Preview(name = "dark", device = "spec:width=411dp,height=1900dp", uiMode = UI_MODE_NIGHT_YES)
+@Composable
+fun AdminLearning() = HermesTheme(dynamicColor = false) {
+  io.github.rashkash103.hermes.ui.admin.LearningScreen(
+    io.github.rashkash103.hermes.ui.admin.Loadable.Ready(
+      io.github.rashkash103.hermes.ui.admin.LearningState(
+        sampleLearning,
+        io.github.rashkash103.hermes.data.MemoryStatus(2048, 1024, "", io.github.rashkash103.hermes.data.MemoryStatus.Curator(true, false, 168, "2026-12-17T18:56:00", 3)),
+      ),
+    ),
+    {}, {}, {}, {},
+  )
+}
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun AdminSoul() = HermesTheme(dynamicColor = false) {
+  io.github.rashkash103.hermes.ui.admin.SoulScreen(io.github.rashkash103.hermes.ui.admin.Loadable.Ready(sampleSoul), {})
+}
+
+private val sampleSoul = io.github.rashkash103.hermes.data.Soul(
+  "You are Hermes Agent. Be direct: match the length of your reply to the weight of the ask. No filler, no restating the request back. " +
+    "Plain claims over adjectives; when unsure, say so plainly.",
+  "9f2c",
+  truncated = false,
+)
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun AdminSoulEditing() = HermesTheme(dynamicColor = false) {
+  io.github.rashkash103.hermes.ui.admin.SoulScreen(io.github.rashkash103.hermes.ui.admin.Loadable.Ready(sampleSoul), {}, startEditing = true)
+}
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun AdminExtensions() = HermesTheme(dynamicColor = false) {
+  io.github.rashkash103.hermes.ui.admin.ExtensionsScreen(
+    io.github.rashkash103.hermes.ui.admin.Loadable.Ready(
+      io.github.rashkash103.hermes.ui.admin.ExtensionsState(
+        plugins = listOf(
+          io.github.rashkash103.hermes.data.InstalledPlugin("hermes-android", "0.1.0", "Tells the Hermes Android bridge which prompts are open and which turns ended.", "user", true, "enabled"),
+          io.github.rashkash103.hermes.data.InstalledPlugin("email-platform", "1.0.0", "Email gateway adapter: polls an IMAP mailbox and replies over SMTP.", "bundled", true, "enabled"),
+          io.github.rashkash103.hermes.data.InstalledPlugin("disk-cleanup", "2.0.0", "Auto-track and clean up ephemeral files created during sessions.", "bundled", false, "disabled"),
+        ),
+        servers = listOf(io.github.rashkash103.hermes.data.McpServer("github", "http", "https://api.githubcopilot.com/mcp/", true, "connected", 41, false)),
+      ),
+    ),
+    {},
+  )
+}
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun AdminFailed() = HermesTheme(dynamicColor = false) {
+  io.github.rashkash103.hermes.ui.admin.SoulScreen(io.github.rashkash103.hermes.ui.admin.Loadable.Failed("Hermes' soul can't be read right now"), {})
+}

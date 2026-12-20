@@ -95,6 +95,16 @@ tap() {
   adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2))
 }
 
+# Scrolls down until something called $1 is on screen (a list longer than the phone).
+scroll_to() {
+  for _ in 1 2 3 4 5; do
+    grep -q "\(text\|content-desc\)=\"$1\"" <<<"$(dump)" && return
+    adb shell input swipe 540 1600 540 800 300
+    sleep 1
+  done
+  fail "\"$1\" never scrolled into view"
+}
+
 # Closes the on-screen keyboard if it's open; it stays up after Send and can cover what's
 # below the transcript (Back with no keyboard would leave the screen instead).
 hide_keyboard() {
@@ -247,11 +257,62 @@ tap "Library"
 # The plugin's artifact list, through the bridge: empty here, and not an error.
 wait_for "are kept here" 30
 tap "Settings"
-wait_for 'text="Memory"' 15
-tap "Memory"
+wait_for 'text="Memory to review"' 15
+tap "Memory to review"
 # The Memory screen's own count, which Settings doesn't show.
 wait_for "to review" 15
 adb shell input keyevent KEYCODE_BACK
 wait_for 'text="Hermes"' 15
+
+echo "== Hermes' usage, what it learned, and its plugins"
+scroll_to "Memory &amp; learning"
+tap "Memory &amp; learning"
+wait_for "Constellation" 30
+# The skills list is under the constellation and the memory cards.
+scroll_to "release-tracker"
+tap "release-tracker"
+# The skill's own text, read with learning.detail through the bridge.
+wait_for "Track game, movie and TV releases." 30
+adb shell input keyevent KEYCODE_BACK
+sleep 1
+adb shell input keyevent KEYCODE_BACK
+# Settings keeps its scroll position, so its header may be off screen: scroll_to checks instead.
+sleep 2
+scroll_to "Usage"
+tap "Usage"
+wait_for "list-price estimate" 30
+scroll_to "Cost by model"
+adb shell input keyevent KEYCODE_BACK
+# Settings keeps its scroll position, so its header may be off screen: scroll_to checks instead.
+sleep 2
+scroll_to "Plugins &amp; MCP"
+tap "Plugins &amp; MCP"
+wait_for "41 tools" 30
+adb shell input keyevent KEYCODE_BACK
+
+echo "== Hermes' soul, edited with biometrics"
+sleep 2
+scroll_to "Soul"
+tap "Soul"
+wait_for "Be direct" 30
+wait_for 'text="Edit"' 15
+tap "Edit"
+wait_for "Saving asks for biometrics" 15
+# Focus the field, append to the soul and save behind the fingerprint. Save sits in the top bar,
+# above the keyboard, so the keyboard stays up: Back here would cancel the edit.
+tap "You are Hermes Agent. Be direct: match the length of your reply to the weight of the ask."
+sleep 1
+adb shell input keyevent KEYCODE_MOVE_END
+adb shell input text "%sBe%skind."
+wait_for "Be kind." 15
+tap "Save"
+deadline=$((SECONDS + 60))
+until grep -qF "New threads use it" <<<"$(dump)"; do
+  ((SECONDS < deadline)) || fail "the soul wasn't saved"
+  adb emu finger touch 1 >/dev/null 2>&1 || true
+  sleep 2
+done
+wait_for "Be kind." 15
+adb shell input keyevent KEYCODE_BACK
 
 echo "PASS"

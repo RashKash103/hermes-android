@@ -96,6 +96,8 @@ type Server struct {
 	cron []map[string]any
 	// cronRuns are each job's run sessions, oldest first (plugin.hermes-android.cron_runs).
 	cronRuns map[string][]string
+	// admin is what the app's admin edits changed.
+	admin adminState
 }
 
 // Start launches the control socket and the WebSocket listener.

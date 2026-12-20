@@ -75,6 +75,19 @@ data object MemoryKey : NavKey
 @Serializable
 data object DevicesKey : NavKey
 
+/** Settings' screens of Hermes itself: usage, what it learned, its soul, its plugins and MCP servers. */
+@Serializable
+data object UsageKey : NavKey
+
+@Serializable
+data object LearningKey : NavKey
+
+@Serializable
+data object SoulKey : NavKey
+
+@Serializable
+data object ExtensionsKey : NavKey
+
 @Serializable
 data object JobsKey : NavKey
 
@@ -304,7 +317,16 @@ private fun PairedDisplay(
         )
       }
       entry<SettingsKey>(metadata = ListDetailSceneStrategy.listPane(detailPlaceholder = { NothingOpen(R.drawable.ic_settings, "Pick a setting.") })) {
-        SettingsRoute(onBack = null, onUnpair = onUnpair, onDevices = { push(DevicesKey) }, onMemory = { push(MemoryKey) })
+        SettingsRoute(
+          onBack = null,
+          onUnpair = onUnpair,
+          onDevices = { push(DevicesKey) },
+          onMemory = { push(MemoryKey) },
+          onUsage = { push(UsageKey) },
+          onLearning = { push(LearningKey) },
+          onSoul = { push(SoulKey) },
+          onExtensions = { push(ExtensionsKey) },
+        )
       }
       entry<ArchivedKey>(metadata = ListDetailSceneStrategy.listPane(detailPlaceholder = { NoThreadOpen() })) {
         io.github.rashkash103.hermes.ui.threads.ArchivedRoute(onBack = pop, onOpen = { push(ThreadKey(it.id)) })
@@ -314,6 +336,18 @@ private fun PairedDisplay(
       }
       entry<MemoryKey>(metadata = ListDetailSceneStrategy.detailPane()) {
         io.github.rashkash103.hermes.ui.memory.MemoryRoute(onBack = pop)
+      }
+      entry<UsageKey>(metadata = ListDetailSceneStrategy.detailPane()) {
+        io.github.rashkash103.hermes.ui.admin.UsageRoute(onBack = pop)
+      }
+      entry<LearningKey>(metadata = ListDetailSceneStrategy.detailPane()) {
+        io.github.rashkash103.hermes.ui.admin.LearningRoute(onBack = pop, onReview = { push(MemoryKey) })
+      }
+      entry<SoulKey>(metadata = ListDetailSceneStrategy.detailPane()) {
+        io.github.rashkash103.hermes.ui.admin.SoulRoute(onBack = pop)
+      }
+      entry<ExtensionsKey>(metadata = ListDetailSceneStrategy.detailPane()) {
+        io.github.rashkash103.hermes.ui.admin.ExtensionsRoute(onBack = pop)
       }
       entry<JobsKey>(metadata = ListDetailSceneStrategy.listPane(detailPlaceholder = { NothingOpen(R.drawable.ic_event_repeat, "Pick a routine to see its runs.") })) {
         io.github.rashkash103.hermes.ui.jobs.JobsRoute(

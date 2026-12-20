@@ -429,6 +429,25 @@ class BridgeApi(
     signed(creds, "POST", "/v1/memory/pending/${enc(id)}/reject", JsonObject(emptyMap()))
   }
 
+  /** Replaces Hermes' SOUL.md with [text]; [base] is the sha256 of the soul it replaces. */
+  suspend fun saveSoul(creds: BridgeCredentials, text: String, base: String, sign: (ByteArray) -> ByteArray) {
+    approvalRequest(creds, "PUT", "/v1/hermes/soul", buildJsonObject { put("text", text); put("base", base) }, sign)
+  }
+
+  /** Rewrites a learned memory entry, or forgets it when [content] is null. */
+  suspend fun changeMemory(creds: BridgeCredentials, id: String, content: String?, sign: (ByteArray) -> ByteArray) {
+    if (content == null) {
+      approvalPost(creds, "/v1/hermes/memory/forget", buildJsonObject { put("id", id) }, sign)
+    } else {
+      approvalPost(creds, "/v1/hermes/memory/edit", buildJsonObject { put("id", id); put("content", content) }, sign)
+    }
+  }
+
+  /** Pauses or resumes Hermes' skill curator. */
+  suspend fun pauseCurator(creds: BridgeCredentials, paused: Boolean, sign: (ByteArray) -> ByteArray) {
+    approvalPost(creds, "/v1/hermes/curator", buildJsonObject { put("paused", paused) }, sign)
+  }
+
   /**
    * Answers a sudo or secret request with its value, signed with the approval key the user just
    * unlocked (POST /v1/requests/{id}/value). The value goes only into this request's body.

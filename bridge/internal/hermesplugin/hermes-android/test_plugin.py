@@ -60,7 +60,7 @@ class PluginTest(unittest.TestCase):
 
     def test_registers_hooks_and_rpc(self):
         self.assertEqual(set(self.ctx.hooks), {"on_session_prompt", "on_session_prompt_settled", "on_session_end"})
-        self.assertEqual(set(self.ctx.rpcs), {"prompts", "transcribe", "artifact", "image", "cron_runs", "memory_verdict", "artifacts", "archived_sessions", "progress", "about"})
+        self.assertEqual(set(self.ctx.rpcs), {"prompts", "transcribe", "artifact", "image", "cron_runs", "memory_verdict", "artifacts", "archived_sessions", "archive_session", "delete_session", "progress", "about", "usage", "memory_status", "learning", "soul", "soul_write", "memory_change", "curator_pause"})
         toolset, schema, _, kw = self.ctx.tools["show_artifact"]
         self.assertEqual(schema["name"], "show_artifact")
         # Only on the surface that can show it, never on messaging platforms.
@@ -480,6 +480,87 @@ class ArchivedSessionsTest(unittest.TestCase):
     def test_an_unreadable_store_is_an_error_not_a_crash(self):
         self.broken = True
         self.assertIn("error", self.mod.archived_sessions({}))
+
+
+class ArchiveAndDeleteTest(unittest.TestCase):
+    """archive_session and delete_session write through Hermes' own session store; a fake one stands in."""
+
+    def setUp(self):
+        self.mod = load()
+        self.events = []
+        test = self
+
+        class Guarded(RuntimeError):
+            pass
+        self.Guarded = Guarded
+        self.rows = {"s1": types.SimpleNamespace(archived=False), "s2": types.SimpleNamespace(archived=True),
+                     "s3": types.SimpleNamespace(archived=True)}
+
+        class Sessions:
+            @staticmethod
+            def resolve_id(sid):
+                return sid if sid in test.rows else None
+
+            @staticmethod
+            def get(sid):
+                return test.rows.get(sid)
+
+            @staticmethod
+            def set_archived(sid, archived):
+                test.rows[sid].archived = archived
+                return types.SimpleNamespace(changed=True, archived_ids=(sid,))
+
+            @staticmethod
+            def delete(sid, refuse_guarded=False, media_root=""):
+                test.events.append(("delete", sid, refuse_guarded, media_root))
+                if sid == "s3":
+                    raise Guarded("live lease")
+                return (test.rows.pop(sid) and (sid,))
+
+        class Store:
+            sessions = Sessions
+            scope = types.SimpleNamespace(profile_dir="/home/h")
+
+            @staticmethod
+            def close():
+                test.events.append(("close",))
+
+        modules = {
+            "hermes_constants": types.SimpleNamespace(get_hermes_home=lambda: pathlib.Path("/home/h")),
+            "persistence": types.ModuleType("persistence"),
+            "persistence.core": types.ModuleType("persistence.core"),
+            "persistence.core.errors": types.SimpleNamespace(SessionWriteGuarded=Guarded),
+            "persistence_assembly": types.SimpleNamespace(open_persistence=lambda scope: Store, profile_scope=lambda: "scope"),
+            "session_retention": types.SimpleNamespace(
+                emit_session_deleted=lambda home, ids, reason, primary: test.events.append(("hook", reason, tuple(ids), primary)),
+                after_sessions_removed=lambda store, home, ids, reason, primary, sessions_dir: test.events.append(
+                    ("after", reason, tuple(ids), str(sessions_dir)))),
+            "gateway": types.ModuleType("gateway"),
+            "gateway.session_ingress_media": types.SimpleNamespace(native_inputs_root=lambda: "/home/h/media"),
+        }
+        for name, m in modules.items():
+            sys.modules[name] = m
+            self.addCleanup(sys.modules.pop, name, None)
+
+    def test_archive_and_unarchive_fire_the_archive_hook(self):
+        self.assertEqual(self.mod.archive_session({"session_id": "s1", "archived": True}), {"archived": True, "session_id": "s1"})
+        self.assertTrue(self.rows["s1"].archived)
+        self.assertEqual(self.mod.archive_session({"session_id": "s1", "archived": False}), {"archived": False, "session_id": "s1"})
+        self.assertFalse(self.rows["s1"].archived)
+        self.assertEqual(self.events, [("hook", "archive", ("s1",), "s1"), ("close",), ("hook", "archive", ("s1",), "s1"), ("close",)])
+        self.assertEqual(self.mod.archive_session({"session_id": "gone", "archived": True})["reason"], "not_found")
+        for bad in ({"session_id": "s1"}, {"session_id": "s1", "archived": "yes"}, {"session_id": "../s1", "archived": True}, {}):
+            self.assertIn("error", self.mod.archive_session(bad), bad)
+
+    def test_delete_takes_only_archived_threads_that_nothing_holds(self):
+        self.assertEqual(self.mod.delete_session({"session_id": "s1"})["reason"], "not_archived")
+        self.assertEqual(self.mod.delete_session({"session_id": "s3"})["reason"], "still_open")
+        self.assertIn("s3", self.rows)
+        self.assertEqual(self.mod.delete_session({"session_id": "s2"}), {"deleted": "s2"})
+        self.assertNotIn("s2", self.rows)
+        self.assertIn(("delete", "s2", True, "/home/h/media"), self.events)
+        self.assertIn(("after", "delete", ("s2",), "/home/h/sessions"), self.events)
+        self.assertEqual(self.mod.delete_session({"session_id": "s2"})["reason"], "not_found")
 
 
 class MemoryVerdictTest(unittest.TestCase):

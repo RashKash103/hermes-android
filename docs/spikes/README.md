@@ -59,3 +59,10 @@ on. Nothing they use was removed or renamed. What changed:
   markers are unchanged (the app's `AutonomousSilence` port still matches).
 - **Unchanged**: `tui_gateway/methods_session.py` (archive, delete), `tools/memory_tool.py`,
   `hermes_cli/commands.py`, `hermes_cli/write_approval_commands.py`, `hermes_cli/plugin_rpc.py`.
+- **Served or not** (missed by the diff above, found when archiving failed on the deployed
+  gateway): the handler code is the same, but v1.0.8's serve mode routes each method by
+  `tests/hermes_cli/serve_handler_ledger.json`. `session.archive` and `session.delete` are
+  "authority refuses (-32601)", so the deployed gateway answers them as unknown. The hermes-android
+  plugin's `archive_session` and `delete_session` do the same through Hermes' session store, and
+  the app falls back to them. Every other method the proxy allows or the bridge calls is
+  "authority" or "legacy fallback" (served). Check this ledger for each new method.
