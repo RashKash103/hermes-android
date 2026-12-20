@@ -86,6 +86,8 @@ func (s *Server) memoryVerdict(w http.ResponseWriter, r *http.Request, verb stri
 	case err == nil:
 	case errors.Is(err, memwrites.ErrNotFound):
 		outcome = "not_found"
+	case errors.As(err, &failed) && failed.Stale:
+		outcome = "stale"
 	case errors.As(err, &failed):
 		outcome = "failed"
 	default:
@@ -105,6 +107,8 @@ func (s *Server) memoryVerdict(w http.ResponseWriter, r *http.Request, verb stri
 		writeJSON(w, http.StatusOK, map[string]any{"report": report})
 	case errors.Is(err, memwrites.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "it was approved or rejected elsewhere")
+	case failed != nil && failed.Stale:
+		writeError(w, http.StatusConflict, "stale", failed.Output)
 	case failed != nil:
 		writeError(w, http.StatusConflict, "not_applied", failed.Output)
 	default:

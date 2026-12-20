@@ -53,3 +53,25 @@ func TestListReadsHermesRecords(t *testing.T) {
 		t.Fatalf("get bad id: %v", err)
 	}
 }
+
+func TestApproveFailure(t *testing.T) {
+	for _, c := range []struct {
+		name, out, reason string
+		stale             bool
+	}{
+		{"entry changed", "Approved 0 memory write(s).\nFailed:\n  0229f517: Operation 1 (patch): Entry changed since it was staged, so this write was not applied.",
+			"Operation 1 (patch): Entry changed since it was staged, so this write was not applied.", true},
+		{"before pinning", "Approved 0 memory write(s).\nFailed:\n  0229f517: This destructive pending write predates entry pinning and cannot be verified.",
+			"This destructive pending write predates entry pinning and cannot be verified.", true},
+		{"over the limit", "Approved 0 memory write(s).\nFailed:\n  0229f517: Memory at 1400/1375 chars.", "Memory at 1400/1375 chars.", false},
+		{"another write's line", "Approved 0 memory write(s).\nFailed:\n  ffffffff: other", "Approved 0 memory write(s).\nFailed:\n  ffffffff: other", false},
+		{"no report", "Usage: /memory approve|reject <id>", "Usage: /memory approve|reject <id>", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := approveFailure("0229f517", c.out)
+			if got.Output != c.reason || got.Stale != c.stale {
+				t.Fatalf("got %+v", got)
+			}
+		})
+	}
+}

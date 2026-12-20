@@ -33,7 +33,15 @@ data class MemoryReviewState(
   /** Writes with a verdict on its way, by id. */
   val busy: Set<String> = emptySet(),
   val error: String? = null,
+  /** Writes Hermes refused to apply, by id, until they're discarded or gone. */
+  val problems: Map<String, MemoryProblem> = emptyMap(),
 )
+
+/**
+ * Why Hermes didn't apply a write. [stale]: it no longer matches memory (an entry it edits
+ * changed after Hermes asked), so approving it again can't work; only discarding clears it.
+ */
+data class MemoryProblem(val stale: Boolean, val reason: String)
 
 /** How a verdict went. */
 sealed interface MemoryOutcome {
@@ -87,7 +95,10 @@ class MemoryReview(
     val creds = credentials() ?: return@withLock
     try {
       val writes = remote.memoryPending(creds)
-      _state.update { it.copy(writes = writes, loaded = true, error = null) }
+      _state.update { s ->
+        val ids = writes.mapTo(HashSet()) { it.id }
+        s.copy(writes = writes, loaded = true, error = null, problems = s.problems.filterKeys { it in ids })
+      }
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
@@ -130,6 +141,7 @@ class MemoryReview(
 
   private suspend fun verdict(id: String, send: suspend () -> MemoryOutcome): MemoryOutcome {
     _state.update { it.copy(busy = it.busy + id) }
+    var problem: MemoryProblem? = null
     val outcome = try {
       send()
     } catch (e: CancellationException) {
@@ -137,7 +149,11 @@ class MemoryReview(
     } catch (e: BridgeException) {
       when {
         e.status == 404 -> MemoryOutcome.Gone
-        e.status == 409 -> MemoryOutcome.Failed(e.message.ifBlank { "Hermes didn't apply it." })
+        e.status == 409 -> {
+          // The bridge sends Hermes' own reason; the card keeps it, the snackbar says it short.
+          problem = MemoryProblem(stale = e.error == "stale", reason = e.message.ifBlank { "Hermes didn't say why." })
+          MemoryOutcome.Failed(if (problem.stale) "Out of date: discard it" else "Hermes didn't apply it")
+        }
         else -> MemoryOutcome.Failed(e.message)
       }
     } catch (e: Exception) {
@@ -145,7 +161,15 @@ class MemoryReview(
     }
     _state.update { s ->
       val settled = outcome is MemoryOutcome.Remembered || outcome == MemoryOutcome.Discarded || outcome == MemoryOutcome.Gone
-      s.copy(busy = s.busy - id, writes = if (settled) s.writes.filterNot { it.id == id } else s.writes)
+      s.copy(
+        busy = s.busy - id,
+        writes = if (settled) s.writes.filterNot { it.id == id } else s.writes,
+        problems = when {
+          problem != null -> s.problems + (id to problem)
+          settled -> s.problems - id
+          else -> s.problems
+        },
+      )
     }
     return outcome
   }

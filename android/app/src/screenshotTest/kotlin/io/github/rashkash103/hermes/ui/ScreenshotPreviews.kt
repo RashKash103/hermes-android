@@ -648,7 +648,10 @@ private val sampleWrites = listOf(
 fun MemoryReviewList() = HermesTheme(dynamicColor = false) {
   io.github.rashkash103.hermes.ui.memory.MemoryScreen(
     io.github.rashkash103.hermes.ui.memory.MemoryUiState(
-      io.github.rashkash103.hermes.data.MemoryReviewState(sampleWrites, loaded = true, busy = setOf("b2c3d4e5")),
+      io.github.rashkash103.hermes.data.MemoryReviewState(
+        sampleWrites, loaded = true, busy = setOf("b2c3d4e5"),
+        problems = mapOf("a1b2c3d4" to io.github.rashkash103.hermes.data.MemoryProblem(stale = true, reason = "Entry changed since it was staged")),
+      ),
     ),
     onBack = {}, onRefresh = {}, onRemember = {}, onDiscard = {}, now = now,
   )

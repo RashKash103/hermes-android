@@ -54,6 +54,7 @@ import io.github.rashkash103.hermes.R
 import io.github.rashkash103.hermes.core.bridge.MemoryOp
 import io.github.rashkash103.hermes.core.bridge.MemoryWrite
 import io.github.rashkash103.hermes.data.MemoryOutcome
+import io.github.rashkash103.hermes.data.MemoryProblem
 import io.github.rashkash103.hermes.data.MemoryReview
 import io.github.rashkash103.hermes.data.MemoryReviewState
 import io.github.rashkash103.hermes.ui.threads.relativeTime
@@ -178,7 +179,15 @@ fun MemoryScreen(
             item(key = "error") { Text(e, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
           }
           items(writes, key = { it.id }) { w ->
-            WriteCard(w, busy = w.id in state.review.busy, now = now, onRemember = { onRemember(w) }, onDiscard = { onDiscard(w) }, Modifier.animateItem())
+            WriteCard(
+              w,
+              busy = w.id in state.review.busy,
+              problem = state.review.problems[w.id],
+              now = now,
+              onRemember = { onRemember(w) },
+              onDiscard = { onDiscard(w) },
+              Modifier.animateItem(),
+            )
           }
         }
       }
@@ -215,6 +224,7 @@ internal fun targetLabel(target: String) = if (target == "user") "About you" els
 private fun WriteCard(
   write: MemoryWrite,
   busy: Boolean,
+  problem: MemoryProblem?,
   now: Instant,
   onRemember: () -> Unit,
   onDiscard: () -> Unit,
@@ -242,21 +252,57 @@ private fun WriteCard(
       }
       write.ops.forEach { OpView(it) }
       if (write.ops.isEmpty()) Text(write.summary, style = MaterialTheme.typography.bodyLarge)
+      problem?.let { ProblemNote(it) }
+      val stale = problem?.stale == true
       Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
         if (busy) {
           LoadingIndicator(Modifier.size(40.dp).testTag("memory-busy"))
           Spacer(Modifier.width(8.dp))
         }
-        OutlinedButton(onClick = onDiscard, enabled = !busy, shapes = ButtonDefaults.shapes(), modifier = Modifier.testTag("memory-discard")) {
-          Text("Discard")
-        }
-        Spacer(Modifier.width(8.dp))
-        Button(onClick = onRemember, enabled = !busy, shapes = ButtonDefaults.shapes(), modifier = Modifier.testTag("memory-remember")) {
-          Icon(painterResource(R.drawable.ic_fingerprint), null, Modifier.size(ButtonDefaults.IconSize))
-          Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-          Text("Remember")
+        if (stale) {
+          // Approving again can't work: Discard is the way out, so it's the main action.
+          Button(onClick = onDiscard, enabled = !busy, shapes = ButtonDefaults.shapes(), modifier = Modifier.testTag("memory-discard")) {
+            Text("Discard")
+          }
+        } else {
+          OutlinedButton(onClick = onDiscard, enabled = !busy, shapes = ButtonDefaults.shapes(), modifier = Modifier.testTag("memory-discard")) {
+            Text("Discard")
+          }
+          Spacer(Modifier.width(8.dp))
+          Button(onClick = onRemember, enabled = !busy, shapes = ButtonDefaults.shapes(), modifier = Modifier.testTag("memory-remember")) {
+            Icon(painterResource(R.drawable.ic_fingerprint), null, Modifier.size(ButtonDefaults.IconSize))
+            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+            Text(if (problem != null) "Try again" else "Remember")
+          }
         }
       }
+    }
+  }
+}
+
+/** Why Hermes didn't apply the write: in plain words when it's out of date, else Hermes' own. */
+@Composable
+private fun ProblemNote(problem: MemoryProblem) {
+  Surface(
+    color = MaterialTheme.colorScheme.errorContainer,
+    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+    shape = MaterialTheme.shapes.large,
+    modifier = Modifier.fillMaxWidth().testTag("memory-problem"),
+  ) {
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      Text(
+        if (problem.stale) "Out of date" else "Hermes didn't apply this",
+        style = MaterialTheme.typography.titleSmall,
+      )
+      Text(
+        if (problem.stale) {
+          "Memory changed after Hermes asked, so this can't be applied as shown. Discard it: " +
+            "if Hermes still wants to remember it, it will ask again."
+        } else {
+          problem.reason
+        },
+        style = MaterialTheme.typography.bodyMedium,
+      )
     }
   }
 }

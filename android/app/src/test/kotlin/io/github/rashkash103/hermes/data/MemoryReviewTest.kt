@@ -68,12 +68,26 @@ class MemoryReviewTest {
 
   @Test
   fun aWriteHermesWontApplyStaysWithItsReason() = runTest {
-    val remote = Remote(mutableListOf(add)).apply { fail = BridgeException(409, "not_applied", "the entry changed since it was staged") }
+    val remote = Remote(mutableListOf(add)).apply { fail = BridgeException(409, "not_applied", "Memory at 1400/1375 chars.") }
     val r = review(remote)
     r.refresh()
-    assertEquals(MemoryOutcome.Failed("the entry changed since it was staged"), r.remember(add))
+    assertEquals(MemoryOutcome.Failed("Hermes didn't apply it"), r.remember(add))
     assertEquals(1, r.state.value.writes.size)
     assertTrue(r.state.value.busy.isEmpty())
+    assertEquals(MemoryProblem(stale = false, reason = "Memory at 1400/1375 chars."), r.state.value.problems[add.id])
+  }
+
+  @Test
+  fun aStaleWriteIsMarkedUntilItsGone() = runTest {
+    val remote = Remote(mutableListOf(add)).apply { fail = BridgeException(409, "stale", "Entry changed since it was staged") }
+    val r = review(remote)
+    r.refresh()
+    assertEquals(MemoryOutcome.Failed("Out of date: discard it"), r.remember(add))
+    assertEquals(true, r.state.value.problems[add.id]?.stale)
+    // Discarded elsewhere: the next load drops its problem with it.
+    remote.writes.clear()
+    r.refresh()
+    assertTrue(r.state.value.problems.isEmpty())
   }
 
   @Test

@@ -86,9 +86,10 @@ func TestPendingMemoryWrites(t *testing.T) {
 	if res, body := d.do("POST", "/v1/memory/pending/"+got[1].ID+"/reject", map[string]any{}); res.StatusCode != http.StatusOK {
 		t.Fatalf("reject: %d %s", res.StatusCode, body)
 	}
-	// Hermes refusing to apply one is a conflict, with its words.
+	// Hermes refusing one whose entry changed is a stale conflict, with its reason alone.
 	res, body := d.doApproval("POST", "/v1/memory/pending/"+got[2].ID+"/approve", map[string]any{})
-	if res.StatusCode != http.StatusConflict || !strings.Contains(string(body), "changed since") {
+	if res.StatusCode != http.StatusConflict || !strings.Contains(string(body), `"error":"stale"`) ||
+		!strings.Contains(string(body), "Entry changed since") || strings.Contains(string(body), "Approved 0") {
 		t.Fatalf("failed approve: %d %s", res.StatusCode, body)
 	}
 	if left := d.pending(t); len(left) != 1 || left[0].ID != got[2].ID {

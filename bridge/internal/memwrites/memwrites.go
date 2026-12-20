@@ -57,8 +57,14 @@ type Write struct {
 // ErrNotFound means no staged write has that id: approved, rejected or never there.
 var ErrNotFound = errors.New("no such pending write")
 
-// FailedError is Hermes not applying an approved write, e.g. because its entry changed since.
-type FailedError struct{ Output string }
+// FailedError is Hermes not applying an approved write. Output is Hermes' reason for this write
+// alone where its report gives one, else the whole report. Stale means the write no longer
+// matches memory (an entry it edits changed since it was staged, or it predates entry pinning):
+// approving it again can't work, and only rejecting it clears it.
+type FailedError struct {
+	Output string
+	Stale  bool
+}
 
 func (e *FailedError) Error() string { return "hermes did not apply it: " + e.Output }
 
@@ -201,7 +207,29 @@ func (s *Store) Approve(ctx context.Context, id string) (string, error) {
 	case strings.HasPrefix(out, "Approved 1 ") && !strings.Contains(out, "\nFailed:"):
 		return out, nil
 	}
-	return "", &FailedError{Output: out}
+	return "", approveFailure(id, out)
+}
+
+// staleReasons are how Hermes (v1.0.7 tools/memory_tool.py) says a write no longer matches memory.
+var staleReasons = []string{"changed since it was staged", "predates entry pinning", "is no longer in memory"}
+
+// approveFailure reads Hermes' report of a refused approval: "Approved 0 memory write(s).",
+// then "Failed:" and a line "  <id>: <reason>" per write.
+func approveFailure(id, out string) *FailedError {
+	reason := out
+	if _, failed, ok := strings.Cut(out, "\nFailed:\n"); ok {
+		for line := range strings.SplitSeq(failed, "\n") {
+			if r, ok := strings.CutPrefix(strings.TrimSpace(line), id+": "); ok {
+				reason = r
+				break
+			}
+		}
+	}
+	stale := false
+	for _, s := range staleReasons {
+		stale = stale || strings.Contains(reason, s)
+	}
+	return &FailedError{Output: reason, Stale: stale}
 }
 
 // Reject has Hermes drop the write.

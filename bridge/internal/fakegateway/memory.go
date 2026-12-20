@@ -73,7 +73,7 @@ func (s *Server) memoryCommand(arg string) string {
 		}
 		_ = json.Unmarshal(data, &rec)
 		if strings.Contains(rec.Payload.Content, "conflict") {
-			return "Approved 0 memory write(s).\nFailed:\n  " + id + ": the entry changed since it was staged"
+			return "Approved 0 memory write(s).\nFailed:\n  " + id + ": Operation 1 (patch): Entry changed since it was staged, so this write was not applied: 'Old entry' is no longer in memory as reviewed. Recreate the change against the current entry or reject it; the pending record has been preserved. No operations were applied (batch is all-or-nothing)."
 		}
 		mem := filepath.Join(s.opts.Dir, "memories")
 		_ = os.MkdirAll(mem, 0o700)
