@@ -479,7 +479,14 @@ private fun RoutinesCard(routine: ThreadSummary, now: Instant, onClick: () -> Un
           Text("Routines", style = MaterialTheme.typography.titleMediumEmphasized, modifier = Modifier.weight(1f))
           routine.lastActive?.let { Text(relativeTime(it, now), style = MaterialTheme.typography.labelMedium) }
         }
-        val said = if (routine.silentRun) "nothing new" else routine.lastReply.ifBlank { null }
+        // One plain line: the reply is Markdown, and the list flattens it as it is.
+        val said = if (routine.silentRun) {
+          "nothing new"
+        } else {
+          remember(routine.lastReply) {
+            io.github.rashkash103.hermes.data.Speech.plain(routine.lastReply).split(Regex("\\s+")).joinToString(" ").ifBlank { null }
+          }
+        }
         Text(
           listOfNotNull(routine.title?.takeIf { it.isNotBlank() }, said).joinToString(": "),
           style = MaterialTheme.typography.bodyMedium,

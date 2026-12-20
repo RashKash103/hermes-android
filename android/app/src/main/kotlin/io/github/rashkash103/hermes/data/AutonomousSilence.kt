@@ -25,10 +25,10 @@ internal object AutonomousSilence {
   private const val MARKER_LENGTH_CAP = 64
   private const val SILENT_LETTERS = "silent"
 
-  // (?U): \s is Unicode whitespace, as in Python's str patterns.
-  private val OPEN_PADDING = Regex("(?U)\\[\\s+")
-  private val CLOSE_PADDING = Regex("(?U)\\s+]")
-  private val DAMAGED_SHAPE = Regex("(?U)\\[\\s*([^\\s\\[\\]]*)\\s*(]?)")
+  // A canonical form's only whitespace is single spaces. No (?U) or \s here: Android's ICU regex
+  // rejects the flag, and the JVM's \s is ASCII only.
+  private val OPEN_PADDING = Regex("\\[ +")
+  private val CLOSE_PADDING = Regex(" +\\]")
 
   /** Python's str.splitlines() boundaries. */
   private val LINE_BREAKS = Regex("\r\n|[\n\r\u000b\u000c\u001c\u001d\u001e\u0085\u2028\u2029]")
@@ -106,10 +106,26 @@ internal object AutonomousSilence {
     val folded = Normalizer.normalize(stripFormat(text), Normalizer.Form.NFKC).lowercase(Locale.ROOT)
     val form = stripEdgePunctuation(stripCodeWrap(folded))
     if (form.codePointCount(0, form.length) > MARKER_LENGTH_CAP) return false
-    val shape = DAMAGED_SHAPE.matchEntire(form) ?: return false
-    val (letters, closed) = shape.destructured
-    val truncated = closed.isEmpty() && SILENT_LETTERS.startsWith(letters)
+    val (letters, closed) = bracketedToken(form) ?: return false
+    val truncated = !closed && SILENT_LETTERS.startsWith(letters)
     return truncated || withinOneEdit(letters, SILENT_LETTERS)
+  }
+
+  /**
+   * Python's fullmatch of `\[\s*([^\s\[\]]*)\s*(\]?)`: the token between `[` and an optional `]`,
+   * with whitespace around it, and whether the bracket closed. Null when [form] isn't that shape.
+   */
+  private fun bracketedToken(form: String): Pair<String, Boolean>? {
+    if (!form.startsWith("[")) return null
+    var i = 1
+    while (i < form.length && form[i].isPyWhitespace()) i++
+    val start = i
+    while (i < form.length && !form[i].isPyWhitespace() && form[i] != '[' && form[i] != ']') i++
+    val letters = form.substring(start, i)
+    while (i < form.length && form[i].isPyWhitespace()) i++
+    val closed = i < form.length && form[i] == ']'
+    if (closed) i++
+    return if (i == form.length) letters to closed else null
   }
 
   /** Optimal-string-alignment distance of at most one: a dropped, extra, replaced or swapped letter. */

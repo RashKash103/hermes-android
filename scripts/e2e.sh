@@ -7,8 +7,9 @@
 # Needs a booted emulator with a fingerprint enrolled (scripts/enroll-fingerprint.sh), Go, and
 # adb; set ANDROID_SERIAL to pick the emulator. The APK defaults to the foss debug build. It
 # pairs the app by deep link, opens a thread, sends a message and reads the streamed reply, then
-# answers an approval with biometrics through the bridge's signed endpoint. On failure it leaves
-# a screenshot, the screen's text and the logs in $E2E_OUT (default: a temporary directory).
+# answers an approval with biometrics through the bridge's signed endpoint, then opens a routine's
+# runs. On failure it leaves a screenshot, the screen's text and the logs in $E2E_OUT (default: a
+# temporary directory).
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -153,5 +154,39 @@ until dump | grep -qF "You said: 7732"; do
   adb emu finger touch 1 >/dev/null 2>&1 || true
   sleep 2
 done
+
+echo "== A routine's runs as one timeline"
+hide_keyboard
+# Back to the thread list, and no further: Back there would leave the app.
+for _ in 1 2 3; do
+  dump | grep -qF 'text="Search threads"' && break
+  adb shell input keyevent KEYCODE_BACK
+  sleep 1
+done
+wait_for 'text="Search threads"' 30
+tap "More options"
+wait_for 'text="Routines"' 15
+tap "Routines"
+wait_for "Morning brief" 30
+tap "Morning brief"
+# The newest run's reply, through the plugin's cron_runs and the run's transcript.
+wait_for "Clear skies" 30
+wait_for "nothing new" 10
+
+echo "== Runs stay out of Recent, under the Routines row"
+for _ in 1 2 3; do
+  dump | grep -qF 'text="Search threads"' && break
+  adb shell input keyevent KEYCODE_BACK
+  sleep 1
+done
+wait_for 'text="Search threads"' 30
+# Pull to refresh: the list reads the runs (and judges which are silent) on the device.
+adb shell input swipe 540 700 540 1700 400
+wait_for 'text="Routines"' 30
+# A thread row would show the run's title alone; the Routines row says "Morning brief: Today …".
+dump | grep -qF 'text="Morning brief"' && fail "a routine's run is listed as a thread"
+wait_for "Morning brief: Today" 10
+tap "Routines"
+wait_for "Morning brief" 30
 
 echo "PASS"

@@ -18,7 +18,9 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class PairingScreenTest {
-  @get:Rule val compose = createComposeRule()
+  @get:Rule(order = 0) val retry = io.github.rashkash103.hermes.testing.RetryReentrantMeasure()
+
+  @get:Rule(order = 1) val compose = createComposeRule()
 
   private val manual = mutableListOf<Pair<String, String>>()
   private var confirms = 0
