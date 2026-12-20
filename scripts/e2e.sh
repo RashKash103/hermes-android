@@ -45,7 +45,7 @@ unlock() {
   adb shell input keyevent KEYCODE_WAKEUP
   adb shell wm dismiss-keyguard >/dev/null 2>&1 || true
   sleep 1
-  if adb shell dumpsys window 2>/dev/null | grep -q 'mDreamingLockscreen=true\|isKeyguardShowing=true\|mShowingLockscreen=true'; then
+  if grep -q 'mDreamingLockscreen=true\|isKeyguardShowing=true\|mShowingLockscreen=true' <<<"$(adb shell dumpsys window 2>/dev/null)"; then
     adb shell input swipe 540 1800 540 500 200
     sleep 1
     adb shell input text 1111
@@ -57,7 +57,7 @@ unlock() {
 # Waits up to two minutes for a readable UI tree, as a just-booted emulator may not give one.
 wait_for_ui() {
   for _ in $(seq 1 60); do
-    dump | grep -q '<node' && return 0
+    grep -q '<node' <<<"$(dump)" && return 0
     sleep 2
   done
   echo "No readable UI tree after two minutes." >&2
@@ -79,7 +79,7 @@ fail() {
 wait_for() {
   local deadline=$((SECONDS + ${2:-30}))
   while ((SECONDS < deadline)); do
-    dump | grep -qF -- "$1" && return 0
+    grep -qF -- "$1" <<<"$(dump)" && return 0
     sleep 1
   done
   fail "\"$1\" didn't show within ${2:-30}s"
@@ -90,6 +90,7 @@ tap() {
   local bounds
   bounds=$(dump | grep -o "<node[^>]*\(text\|content-desc\)=\"$1\"[^>]*>" | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' ') || true
   [ -n "$bounds" ] || fail "nothing to tap called \"$1\""
+  # shellcheck disable=SC2086 # split into the four coordinates
   set -- $bounds
   adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2))
 }
@@ -97,7 +98,7 @@ tap() {
 # Closes the on-screen keyboard if it's open; it stays up after Send and can cover what's
 # below the transcript (Back with no keyboard would leave the screen instead).
 hide_keyboard() {
-  if adb shell dumpsys input_method | grep -q 'mInputShown=true'; then
+  if grep -q 'mInputShown=true' <<<"$(adb shell dumpsys input_method)"; then
     adb shell input keyevent KEYCODE_BACK
     sleep 1
   fi
@@ -113,8 +114,8 @@ pids+=($!)
 sleep 1
 "$work/bridge" serve > "$work/bridge.log" 2>&1 &
 pids+=($!)
-for _ in $(seq 1 30); do curl -sf "http://127.0.0.1:$port/healthz" | grep -q '"connected"' && break; sleep 1; done
-curl -sf "http://127.0.0.1:$port/healthz" | grep -q '"connected"' || fail "the bridge didn't reach the fake gateway"
+for _ in $(seq 1 30); do grep -q '"connected"' <<<"$(curl -sf "http://127.0.0.1:$port/healthz")" && break; sleep 1; done
+grep -q '"connected"' <<<"$(curl -sf "http://127.0.0.1:$port/healthz")" || fail "the bridge didn't reach the fake gateway"
 
 echo "== Installing the app"
 adb uninstall "$package" >/dev/null 2>&1 || true
@@ -149,7 +150,7 @@ wait_for "Allow once" 60
 hide_keyboard
 tap "Allow once"
 deadline=$((SECONDS + 60))
-until dump | grep -qF "You said: 7732"; do
+until grep -qF "You said: 7732" <<<"$(dump)"; do
   ((SECONDS < deadline)) || fail "the approved turn didn't finish"
   adb emu finger touch 1 >/dev/null 2>&1 || true
   sleep 2
@@ -159,7 +160,7 @@ echo "== A routine's runs as one timeline"
 hide_keyboard
 # Back to the thread list, and no further: Back there would leave the app.
 for _ in 1 2 3; do
-  dump | grep -qF 'text="Search threads"' && break
+  grep -qF 'text="Search threads"' <<<"$(dump)" && break
   adb shell input keyevent KEYCODE_BACK
   sleep 1
 done
@@ -181,7 +182,7 @@ wait_for 'text="Search threads"' 30
 # Pull to refresh: the list reads the runs (and judges which are silent) on the device.
 adb shell input swipe 540 700 540 1700 400
 sleep 3
-dump | grep -qF 'text="Morning brief"' && fail "a routine's run is listed as a thread"
+grep -qF 'text="Morning brief"' <<<"$(dump)" && fail "a routine's run is listed as a thread"
 
 echo "== Library and Settings tabs"
 tap "Library"
