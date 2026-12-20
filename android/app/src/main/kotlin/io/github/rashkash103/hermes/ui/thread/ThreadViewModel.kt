@@ -42,6 +42,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
@@ -60,6 +61,9 @@ data class ModelPickerState(
 
 /** An approval answered here: [choice] sent (or being sent), or why it wasn't. */
 data class ApprovalAnswer(val choice: String?, val sending: Boolean = false, val error: String? = null)
+
+/** The tracker floating over the composer, and whether the user pinned it. */
+data class ProgressDockState(val tracker: io.github.rashkash103.hermes.data.Tracker, val pinned: Boolean)
 
 data class ThreadUiState(
   val transcript: Transcript? = null,
@@ -121,7 +125,30 @@ class ThreadViewModel @Inject constructor(
   private val restorer: CheckpointRestorer? = null,
   private val pins: io.github.rashkash103.hermes.data.PinRepository? = null,
   private val stars: io.github.rashkash103.hermes.data.StarredModels? = null,
+  private val progress: io.github.rashkash103.hermes.data.ProgressRepository? = null,
 ) : ViewModel() {
+  /** Trackers the user put away for now, by ref, with the status they had: back when it changes. */
+  private val putAway = MutableStateFlow<Map<String, io.github.rashkash103.hermes.data.Tracker.Status>>(emptyMap())
+
+  /** The tracker over the composer: this thread's newest that is shown and not concluded. */
+  @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+  val tracker: StateFlow<ProgressDockState?> = repository.transcript.map { it?.sessionId }.distinctUntilChanged()
+    .flatMapLatest { id -> if (id == null || progress == null) kotlinx.coroutines.flow.flowOf(emptyList()) else progress.watchThread(id) }
+    .combine(putAway) { list, away -> list.firstOrNull { !it.hidden && !it.status.concluded && away[it.ref] != it.status } }
+    .combine(progress?.pins ?: MutableStateFlow(emptyList())) { t, pins -> t?.let { ProgressDockState(it, pins.any { p -> p.ref == it.ref }) } }
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+  /** Pins a tracker to the thread list and (on each of the user's phones) the lock screen, or unpins it. */
+  fun pinTracker(t: io.github.rashkash103.hermes.data.Tracker, pinned: Boolean) {
+    val p = progress ?: return
+    viewModelScope.launch { p.setPinned(t.ref, t.sessionId ?: repository.transcript.value?.sessionId, pinned)?.let { notice.value = it } }
+  }
+
+  /** Puts the tracker away until its status changes. */
+  fun hideTracker(t: io.github.rashkash103.hermes.data.Tracker) {
+    putAway.value = putAway.value + (t.ref to t.status)
+  }
+
   /** The models starred on any of the user's phones ("provider/model"), first in the picker. */
   val starred: StateFlow<Set<String>> = stars?.starred ?: MutableStateFlow(emptySet())
 
@@ -198,6 +225,7 @@ class ThreadViewModel @Inject constructor(
   private var started = false
 
   init {
+    progress?.let { p -> viewModelScope.launch { p.loadPins() } }
     // Pinned artifacts follow their newest version as the thread changes.
     pins?.let { p ->
       viewModelScope.launch {

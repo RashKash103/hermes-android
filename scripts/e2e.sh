@@ -156,6 +156,30 @@ until grep -qF "You said: 7732" <<<"$(dump)"; do
   sleep 2
 done
 
+echo "== A progress tracker over the composer, pinned"
+tap "Message Hermes"
+adb shell input text "7733%s/progress"
+tap "Send"
+# The fake moves through its steps, then waits on the user: the dock says what it asks.
+wait_for "Which branch should it go to?" 60
+hide_keyboard
+tap "Which branch should it go to?"
+wait_for 'text="Open the pull request"' 15
+tap "Pin"
+wait_for 'text="Unpin"' 30
+adb shell input keyevent KEYCODE_BACK
+sleep 1
+hide_keyboard
+for _ in 1 2 3; do
+  grep -qF 'text="Search threads"' <<<"$(dump)" && break
+  adb shell input keyevent KEYCODE_BACK
+  sleep 1
+done
+wait_for 'text="Search threads"' 30
+# Waiting on the user, so under "Needs you"; and pinned, so on the list too.
+wait_for "Needs you" 30
+wait_for 'text="Ship the fix"' 30
+
 echo "== A routine's runs as one timeline"
 hide_keyboard
 # Back to the thread list, and no further: Back there would leave the app.

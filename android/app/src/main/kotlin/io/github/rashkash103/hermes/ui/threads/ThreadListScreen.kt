@@ -129,7 +129,7 @@ fun ThreadListRoute(
       onMove = viewModel::moveThread,
       onDismissNotice = viewModel::dismissNotice,
     ),
-    pinActions = PinActions(onRefresh = viewModel::refreshPin, onUnpin = viewModel::unpin),
+    pinActions = PinActions(onRefresh = viewModel::refreshPin, onUnpin = viewModel::unpin, onPinTracker = viewModel::pinTracker),
     archiveActions = ArchiveActions(
       onArchive = viewModel::archiveThread,
       onUndo = viewModel::unarchiveThread,
@@ -148,7 +148,11 @@ data class ArchiveActions(
 )
 
 /** What the pinned row can do: fetch a pin's newest version, and unpin it. */
-data class PinActions(val onRefresh: (String) -> Unit = {}, val onUnpin: (String) -> Unit = {})
+data class PinActions(
+  val onRefresh: (String) -> Unit = {},
+  val onUnpin: (String) -> Unit = {},
+  val onPinTracker: (io.github.rashkash103.hermes.data.Tracker, Boolean) -> Unit = { _, _ -> },
+)
 
 @Composable
 fun ThreadListScreen(
@@ -175,6 +179,20 @@ fun ThreadListScreen(
   var creating by remember { mutableStateOf(false) }
   var editing by remember { mutableStateOf<Folder?>(null) }
   var deleting by remember { mutableStateOf<Folder?>(null) }
+  var trackerOpen by remember { mutableStateOf<String?>(null) }
+  fun openThread(id: String) {
+    val known = (listOfNotNull(state.main) + state.threads).firstOrNull { it.id == id }
+    onOpen(known ?: ThreadSummary(id, null, "", "", null, false, null), id == state.main?.id)
+  }
+  (state.trackers + state.waitingTrackers).firstOrNull { it.ref == trackerOpen }?.let { t ->
+    io.github.rashkash103.hermes.ui.progress.ProgressSheet(
+      t,
+      pinned = state.trackers.any { it.ref == t.ref },
+      onPin = { pinActions.onPinTracker(t, it) },
+      onClose = { trackerOpen = null },
+      onOpenThread = t.sessionId?.let { id -> { trackerOpen = null; openThread(id) } },
+    )
+  }
   val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
   val listState = rememberLazyListState()
   val snackbar = remember { SnackbarHostState() }
@@ -274,7 +292,7 @@ fun ThreadListScreen(
           }
           val threads = state.visibleThreads
           val waiting = state.inbox.items
-          if ((waiting.isNotEmpty() || state.memoryPending > 0) && folder == null && !state.searching) {
+          if ((waiting.isNotEmpty() || state.memoryPending > 0 || state.waitingTrackers.isNotEmpty()) && folder == null && !state.searching) {
             item(key = "inbox") {
               InboxSection(
                 waiting,
@@ -282,7 +300,19 @@ fun ThreadListScreen(
                 Modifier.padding(bottom = 24.dp).animateItem(),
                 memory = state.memoryPending,
                 onOpenMemory = onOpenMemory,
+                trackers = state.waitingTrackers,
+                onOpenTracker = { t -> t.sessionId?.let(::openThread) ?: run { trackerOpen = t.ref } },
               )
+            }
+          }
+          if (state.trackers.isNotEmpty() && folder == null && !state.searching) {
+            item(key = "trackers") {
+              androidx.compose.foundation.layout.Column(
+                Modifier.padding(bottom = 16.dp).animateItem(),
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+              ) {
+                state.trackers.forEach { t -> io.github.rashkash103.hermes.ui.progress.TrackerCard(t, onClick = { trackerOpen = t.ref }) }
+              }
             }
           }
           if (state.pins.isNotEmpty() && folder == null && !state.searching) {

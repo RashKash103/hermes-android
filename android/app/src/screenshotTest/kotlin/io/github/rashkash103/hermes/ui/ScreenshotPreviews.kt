@@ -1002,3 +1002,67 @@ fun TurtleMomentsPreview() = HermesTheme(dynamicColor = false) {
     }
   }
 }
+
+private fun sampleTracker(status: String, note: String? = null, ref: String = "0123456789abcdef") = io.github.rashkash103.hermes.data.Tracker.parse(
+  io.github.rashkash103.hermes.core.rpc.GatewayJson.parseToJsonElement(
+    """{"ref":"$ref","session_id":"s1","title":"Ship the fix","status":"$status","version":3,"hidden":false,
+    "note":${note?.let { "\"$it\"" } ?: "null"},"percent":null,
+    "steps":[{"label":"Read the code","state":"done"},{"label":"Make the change","state":"done"},
+    {"label":"Run the tests","state":"active"},{"label":"Update the docs","state":"skipped"},{"label":"Open the pull request","state":"pending"}]}""",
+  ) as kotlinx.serialization.json.JsonObject,
+)!!
+
+/** A tracker over the composer while Hermes works through its steps. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ThreadProgressDock() = HermesTheme(dynamicColor = false) {
+  ThreadScreen(
+    ThreadUiState(SampleThreads.finished, ConnectionState.Connected), onSend = {}, onStop = {}, onAnswer = { _, _, _ -> }, onNewThread = {}, onDismissError = {}, onUnpair = {}, onBack = {},
+    progress = io.github.rashkash103.hermes.ui.thread.ProgressDockState(sampleTracker("running"), pinned = true),
+  )
+}
+
+/** Waiting on the user: amber, with Hermes' question. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ThreadProgressWaiting() = HermesTheme(dynamicColor = false) {
+  ThreadScreen(
+    ThreadUiState(SampleThreads.finished, ConnectionState.Connected), onSend = {}, onStop = {}, onAnswer = { _, _, _ -> }, onNewThread = {}, onDismissError = {}, onUnpair = {}, onBack = {},
+    progress = io.github.rashkash103.hermes.ui.thread.ProgressDockState(sampleTracker("waiting", "Which branch should it go to?"), pinned = false),
+  )
+}
+
+/** The steps, opened from the dock; with the conclusion card and a pinned card beneath for comparison. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ProgressPieces() = HermesTheme(dynamicColor = false) {
+  androidx.compose.material3.Surface {
+    androidx.compose.foundation.layout.Column(
+      androidx.compose.ui.Modifier.padding(vertical = 16.dp),
+      verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+    ) {
+      io.github.rashkash103.hermes.ui.progress.ProgressDetail(sampleTracker("waiting", "Which branch should it go to?"), pinned = false, onPin = {}, onHide = {})
+      androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.padding(horizontal = 16.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+        io.github.rashkash103.hermes.ui.progress.TrackerCard(sampleTracker("running"), onClick = {})
+        io.github.rashkash103.hermes.ui.progress.ProgressConclusionCard(
+          io.github.rashkash103.hermes.data.ProgressConclusion("ship-the-fix", "Ship the fix", io.github.rashkash103.hermes.data.Tracker.Status.Done, 4, 4, "Merged and deployed"),
+        )
+      }
+    }
+  }
+}
+
+/** The thread list with a tracker waiting under "Needs you" and one pinned. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ThreadListProgress() = Threads(
+  ThreadListUiState(
+    sampleMain, sampleThreads, loading = false, connection = ConnectionState.Connected,
+    trackers = listOf(sampleTracker("running", ref = "fedcba9876543210")),
+    waitingTrackers = listOf(sampleTracker("waiting", "Which branch should it go to?")),
+  ),
+)

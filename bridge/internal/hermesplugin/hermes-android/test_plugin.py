@@ -60,12 +60,12 @@ class PluginTest(unittest.TestCase):
 
     def test_registers_hooks_and_rpc(self):
         self.assertEqual(set(self.ctx.hooks), {"on_session_prompt", "on_session_prompt_settled", "on_session_end"})
-        self.assertEqual(set(self.ctx.rpcs), {"prompts", "transcribe", "artifact", "image", "cron_runs", "memory_verdict", "artifacts", "archived_sessions"})
+        self.assertEqual(set(self.ctx.rpcs), {"prompts", "transcribe", "artifact", "image", "cron_runs", "memory_verdict", "artifacts", "archived_sessions", "progress"})
         toolset, schema, _, kw = self.ctx.tools["show_artifact"]
         self.assertEqual(schema["name"], "show_artifact")
         # Only on the surface that can show it, never on messaging platforms.
         self.assertEqual(tuple(kw["default_platforms"]), ("cli",))
-        self.assertEqual(set(self.ctx.tools), {"show_artifact"})
+        self.assertEqual(set(self.ctx.tools), {"show_artifact", "show_progress"})
 
     def test_the_oldest_are_dropped_but_never_a_skills_own(self):
         folder = os.path.join(os.environ["HERMES_HOME"], "hermes-android", "artifacts")
@@ -161,6 +161,25 @@ class PluginTest(unittest.TestCase):
         hook = self.ctx.hooks["on_session_end"]
         hook(session_id="s1", turn_id="t1", completed=True, failed=False, interrupted=False, platform="cron")
         self.assertEqual([p["outcome"] for _, _, p in self.sent], ["done"])
+
+    def test_progress_tool_tells_the_app_by_ref_only(self):
+        _, schema, handler, kw = self.ctx.tools["show_progress"]
+        self.assertEqual(schema["name"], "show_progress")
+        self.assertEqual(kw["default_platforms"], ("cli",))
+        answer = json.loads(handler({"title": "Refactor the secret-auth module", "steps": ["Read", "Change", "Test"], "current": 1},
+                                    session_id="s1"))
+        self.assertEqual(answer["progress_id"], "refactor-the-secret-auth-module")
+        (pid, event, payload), = self.sent
+        self.assertEqual((pid, event), ("hermes-android", "progress.updated"))
+        self.assertEqual(set(payload), {"ref", "session_id", "status"})
+        self.assertNotIn("secret", json.dumps(payload))
+        listed = self.ctx.rpcs["progress"]({"session_id": "s1"})["trackers"]
+        self.assertEqual([s["state"] for s in listed[0]["steps"]], ["done", "active", "pending"])
+        self.assertEqual(self.ctx.rpcs["progress"]({"ref": payload["ref"]})["trackers"][0]["title"], "Refactor the secret-auth module")
+
+        # A refused call says why and tells no one.
+        self.assertIn("error", json.loads(handler({"progress_id": "nope"}, session_id="s1")))
+        self.assertEqual(len(self.sent), 1)
 
     def test_bad_input_is_ignored(self):
         self.ctx.hooks["on_session_prompt"](session_id=None, kind="approval", prompt_id="p1")

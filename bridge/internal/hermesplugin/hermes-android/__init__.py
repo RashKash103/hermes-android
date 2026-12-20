@@ -467,6 +467,36 @@ def show_artifact(args=None, **_ignored) -> str:
     })
 
 
+def _progress():
+    try:
+        from . import progress
+    except ImportError:  # loaded as a lone module in tests
+        import progress  # type: ignore[no-redef]
+    return progress
+
+
+def _progress_dir() -> str:
+    return os.path.join(os.path.dirname(_artifacts_dir()), "progress")
+
+
+def show_progress(args=None, session_id=None, **_ignored) -> str:
+    """The ``show_progress`` tool (progress.py): makes or updates a tracker, and tells the app."""
+    try:
+        answer, record = _progress().show(args, session_id, _progress_dir())
+    except Exception:
+        logger.warning("hermes-android: show_progress failed", exc_info=True)
+        return json.dumps({"error": "couldn't keep the tracker"})
+    if record:
+        # IDs and a status word only: phones read the rest from the plugin, pushes carry no text.
+        _broadcast("progress.updated", {"ref": record["ref"], "session_id": record.get("session_id"), "status": record["status"]})
+    return json.dumps(answer)
+
+
+def list_progress(params=None, **_ignored) -> dict:
+    """``plugin.hermes-android.progress``: trackers by ref, by thread, or every current one."""
+    return _progress().listed(params, _progress_dir())
+
+
 #: A scheduled job's id as Hermes mints it (12 hex digits), or an imported one of the same alphabet.
 _JOB_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 MAX_RUNS = 50
@@ -570,10 +600,16 @@ def register(ctx) -> None:
     ctx.register_rpc("artifacts", list_artifacts)
     ctx.register_rpc("memory_verdict", memory_verdict)
     ctx.register_rpc("archived_sessions", archived_sessions)
+    ctx.register_rpc("progress", list_progress)
     # Only where the app can show it: gateway sessions run with the CLI's toolsets.
     ctx.register_tool(
         name="show_artifact", toolset="hermes-android", schema=SHOW_ARTIFACT_SCHEMA, handler=show_artifact,
         description="Show the user a dashboard, document, page, diagram, chart, image or table in the Android app.",
         emoji="🖼️", default_platforms=("cli",),
+    )
+    ctx.register_tool(
+        name="show_progress", toolset="hermes-android", schema=_progress().SCHEMA, handler=show_progress,
+        description="Show the user a progress bar over this thread in the Android app, and keep it current.",
+        emoji="📶", default_platforms=("cli",),
     )
 

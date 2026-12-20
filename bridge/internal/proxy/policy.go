@@ -101,6 +101,8 @@ var allowed = map[string]check{
 	cronRunsMethod: cronRunsRule,
 	// Archived threads, which session.list leaves out (archive.go).
 	archivedMethod: archivedRule,
+	// Progress trackers the show_progress tool keeps, read-only (progress.go).
+	progressMethod: progressRule,
 	// Settings the app may change, and reading them.
 	"config.get": nil,
 	"config.set": configSet,

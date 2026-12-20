@@ -439,6 +439,47 @@ paths:
           description: The plugin keeps no artifact by that id (error `not_found`)
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "503": { $ref: "#/components/responses/Error" }
+  /v1/progress/{ref}:
+    get:
+      summary: A progress tracker the hermes-android plugin keeps, by its ref
+      description: >-
+        Read-only, from the plugin's file under HERMES_HOME, for a phone that got a progress push
+        (which carries only the ref) and shows a pinned tracker on its lock screen. The app itself
+        uses plugin.hermes-android.progress. The bridge never asks the gateway for it.
+      parameters:
+        - { name: ref, in: path, required: true, schema: { type: string, pattern: "^[0-9a-f]{16}$" } }
+      responses:
+        "200":
+          description: The tracker
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ref, title, status, steps, version]
+                properties:
+                  ref: { type: string }
+                  session_id: { type: [string, "null"] }
+                  title: { type: string }
+                  status: { type: string, enum: [running, paused, waiting, done, cancelled, failed] }
+                  steps:
+                    type: array
+                    items:
+                      type: object
+                      required: [label, state]
+                      properties:
+                        label: { type: string }
+                        state: { type: string, enum: [done, active, pending, skipped, failed] }
+                  percent: { type: [number, "null"], minimum: 0, maximum: 100 }
+                  note: { type: [string, "null"] }
+                  hidden: { type: boolean }
+                  version: { type: integer }
+                  started_at: { type: number }
+                  updated_at: { type: number }
+        "400": { $ref: "#/components/responses/Error" }
+        "404":
+          description: No tracker by that ref (error `not_found`)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "503": { $ref: "#/components/responses/Error" }
   /v1/main:
     get:
       summary: Current session ID behind the Matrix DM

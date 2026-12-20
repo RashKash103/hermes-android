@@ -5,15 +5,27 @@
   "description": "Sent identically over FCM (as data-only message fields) and UnifiedPush (as the JSON body). Carries IDs only: the app fetches titles and text from the bridge and builds the notification itself.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["v", "kind", "id"],
+  "required": [
+    "v",
+    "kind",
+    "id"
+  ],
   "properties": {
     "v": {
       "description": "Payload version. The app ignores payloads with a version it does not know.",
       "const": 1
     },
     "kind": {
-      "description": "question/approval: a pending server request needs the operator. done: a run finished with no foreground client. error: a run failed. delivery: new proactive output in Main. resolved: a pending request was answered elsewhere; clear its notification.",
-      "enum": ["question", "approval", "done", "error", "delivery", "resolved"]
+      "description": "question/approval: a pending server request needs the operator. done: a run finished with no foreground client. error: a run failed. delivery: new proactive output in Main. resolved: a pending request was answered elsewhere; clear its notification. progress: a progress tracker changed; the app shows it only if it's pinned there.",
+      "enum": [
+        "question",
+        "approval",
+        "done",
+        "error",
+        "delivery",
+        "resolved",
+        "progress"
+      ]
     },
     "id": {
       "description": "Dedupe key, unique per notification event. Also used as the notification tag so updates replace in place.",
@@ -32,16 +44,63 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 256
+    },
+    "ref": {
+      "description": "A progress tracker's ref (a hash of its id), for progress.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{16}$"
     }
   },
   "allOf": [
     {
-      "if": { "properties": { "kind": { "enum": ["question", "approval", "resolved"] } } },
-      "then": { "required": ["request_id"] }
+      "if": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "question",
+              "approval",
+              "resolved"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "request_id"
+        ]
+      }
     },
     {
-      "if": { "properties": { "kind": { "enum": ["done", "error", "delivery"] } } },
-      "then": { "required": ["session_id"] }
+      "if": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "done",
+              "error",
+              "delivery"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "session_id"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "progress"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "ref"
+        ]
+      }
     }
   ]
 }

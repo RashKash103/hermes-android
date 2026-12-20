@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -68,11 +69,22 @@ type Watcher struct {
 	// Retry is the pause before reconnecting; NoPluginRetry the pause before asking again for a
 	// plugin that was missing. Defaults 5 s and 5 min.
 	Retry, NoPluginRetry time.Duration
+	// ProgressEvery is the least time between two pushes for one progress tracker while its status
+	// stays the same (default 20 s); the latest change still goes once it's up.
+	ProgressEvery time.Duration
 
-	mu    sync.Mutex
-	open  map[string]Prompt
-	state State
-	sends chan push.Payload
+	mu       sync.Mutex
+	open     map[string]Prompt
+	state    State
+	sends    chan push.Payload
+	progress map[string]*progressPush
+}
+
+// progressPush is when a tracker was last pushed, with what status, and a change held back.
+type progressPush struct {
+	at      time.Time
+	status  string
+	pending *push.Payload
 }
 
 // Run watches until ctx ends.
@@ -326,6 +338,20 @@ func (w *Watcher) event(e gateway.EventParams) {
 			w.Log.Info("prompt settled", "prompt", v.PromptID)
 			w.send(resolvedPayload(v.PromptID))
 		}
+	case "progress.updated":
+		var v struct {
+			Ref       string `json:"ref"`
+			SessionID string `json:"session_id"`
+			Status    string `json:"status"`
+		}
+		if json.Unmarshal(e.Payload, &v) != nil || !progressRef.MatchString(v.Ref) {
+			return
+		}
+		p := push.Payload{V: push.Version, Kind: push.KindProgress, ID: "progress:" + v.Ref, Ref: v.Ref}
+		if ident(v.SessionID) {
+			p.SessionID = v.SessionID
+		}
+		w.progressChanged(p, v.Status)
 	case "turn.ended":
 		var v struct {
 			SessionID string `json:"session_id"`
@@ -364,6 +390,53 @@ func promptPayload(p Prompt) push.Payload {
 // resolvedPayload carries the same notification id as the prompt's, so it replaces it.
 func resolvedPayload(id string) push.Payload {
 	return push.Payload{V: push.Version, Kind: push.KindResolved, ID: clip("prompt:" + id), RequestID: id}
+}
+
+var progressRef = regexp.MustCompile(`^[0-9a-f]{16}$`)
+
+// progressChanged pushes a tracker's change: at once when its status changed or it's been a
+// while, else once ProgressEvery is up, carrying the latest. Phones show only trackers pinned there.
+func (w *Watcher) progressChanged(p push.Payload, status string) {
+	every := w.ProgressEvery
+	if every == 0 {
+		every = 20 * time.Second
+	}
+	now := time.Now()
+	w.mu.Lock()
+	if w.progress == nil {
+		w.progress = map[string]*progressPush{}
+	}
+	last := w.progress[p.Ref]
+	if last != nil && last.status == status && now.Sub(last.at) < every {
+		held := last.pending != nil
+		last.pending = &p
+		wait := every - now.Sub(last.at)
+		w.mu.Unlock()
+		if !held {
+			time.AfterFunc(wait, func() { w.flushProgress(p.Ref) })
+		}
+		return
+	}
+	if len(w.progress) >= maxOpen {
+		clear(w.progress)
+	}
+	w.progress[p.Ref] = &progressPush{at: now, status: status}
+	w.mu.Unlock()
+	w.send(p)
+}
+
+func (w *Watcher) flushProgress(ref string) {
+	w.mu.Lock()
+	last := w.progress[ref]
+	if last == nil || last.pending == nil {
+		w.mu.Unlock()
+		return
+	}
+	p := *last.pending
+	last.pending = nil
+	last.at = time.Now()
+	w.mu.Unlock()
+	w.send(p)
 }
 
 func clip(id string) string {

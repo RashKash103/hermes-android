@@ -291,6 +291,14 @@ class BridgeApi(
     if (e.status == 404) null else throw e
   }
 
+  /** A progress tracker by ref (GET /v1/progress/{ref}), for a pinned one's lock-screen notification. Null if gone. */
+  suspend fun progress(creds: BridgeCredentials, ref: String): io.github.rashkash103.hermes.data.Tracker? = try {
+    (GatewayJson.parseToJsonElement(signed(creds, "GET", "/v1/progress/${enc(ref)}", null)) as? JsonObject)
+      ?.let(io.github.rashkash103.hermes.data.Tracker::parse)
+  } catch (e: BridgeException) {
+    if (e.status == 404) null else throw e
+  }
+
   /** The newest threads, as Hermes' own picker orders them. */
   suspend fun recent(creds: BridgeCredentials, limit: Int): List<RecentThread> =
     GatewayJson.decodeFromString<RecentThreads>(signed(creds, "GET", "/v1/sessions/recent?limit=$limit", null)).sessions

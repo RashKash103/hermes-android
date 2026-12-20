@@ -143,6 +143,7 @@ fun ThreadRoute(
   val state by viewModel.state.collectAsStateWithLifecycle()
   val pinned by viewModel.pinned.collectAsStateWithLifecycle()
   val starred by viewModel.starred.collectAsStateWithLifecycle()
+  val tracker by viewModel.tracker.collectAsStateWithLifecycle()
   LaunchedEffect(state.branchedTo) {
     state.branchedTo?.let {
       viewModel.branchOpened()
@@ -208,9 +209,17 @@ fun ThreadRoute(
         onRemoveAttachment = viewModel::removeAttachment,
       ),
       folders = ThreadFolderActions(viewModel::loadFolders, viewModel::moveToFolder, viewModel::createFolderAndMove, viewModel::undoFiling, viewModel::filedShown),
+      progress = tracker,
+      progressActions = ProgressActions(viewModel::pinTracker, viewModel::hideTracker),
     )
   }
 }
+
+/** What the tracker over the composer can ask for. */
+data class ProgressActions(
+  val onPin: (io.github.rashkash103.hermes.data.Tracker, Boolean) -> Unit = { _, _ -> },
+  val onHide: (io.github.rashkash103.hermes.data.Tracker) -> Unit = {},
+)
 
 /** Filing this thread in a folder. */
 data class ThreadFolderActions(
@@ -297,8 +306,25 @@ fun ThreadScreen(
   initialFind: String? = null,
   /** In tabletop posture, the height of the flat half: the composer sits there, the thread above. */
   tabletopFold: androidx.compose.ui.unit.Dp? = null,
+  /** The progress tracker floating over the composer, when Hermes keeps one here. */
+  progress: ProgressDockState? = null,
+  progressActions: ProgressActions = ProgressActions(),
+  initialProgressOpen: Boolean = false,
 ) {
   var sheetOpen by rememberSaveable { mutableStateOf(initialSheetOpen) }
+  var progressOpen by rememberSaveable { mutableStateOf(initialProgressOpen) }
+  if (progressOpen && progress != null) {
+    io.github.rashkash103.hermes.ui.progress.ProgressSheet(
+      progress.tracker,
+      progress.pinned,
+      onPin = { progressActions.onPin(progress.tracker, it) },
+      onClose = { progressOpen = false },
+      onHide = {
+        progressOpen = false
+        progressActions.onHide(progress.tracker)
+      },
+    )
+  }
   var processesOpen by rememberSaveable { mutableStateOf(initialProcessesOpen) }
   var moving by rememberSaveable { mutableStateOf(false) }
   var newFolder by rememberSaveable { mutableStateOf(false) }
@@ -458,6 +484,19 @@ fun ThreadScreen(
           Modifier.fillMaxWidth().then(if (tabletopFold != null) Modifier.heightIn(min = tabletopFold).testTag("tabletop-half") else Modifier),
           contentAlignment = Alignment.BottomCenter,
         ) {
+        Column {
+        androidx.compose.animation.AnimatedVisibility(
+          visible = progress != null,
+          enter = androidx.compose.animation.expandVertically(androidx.compose.material3.MaterialTheme.motionScheme.defaultSpatialSpec()) + androidx.compose.animation.fadeIn(),
+          exit = androidx.compose.animation.shrinkVertically(androidx.compose.material3.MaterialTheme.motionScheme.defaultSpatialSpec()) + androidx.compose.animation.fadeOut(),
+        ) {
+          // Kept while it leaves, so it doesn't blank as it folds away.
+          var last by androidx.compose.runtime.remember { mutableStateOf(progress) }
+          if (progress != null) last = progress
+          last?.let { p ->
+            io.github.rashkash103.hermes.ui.progress.ProgressDock(p.tracker, p.pinned, onClick = { progressOpen = true }, modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 6.dp))
+          }
+        }
         Composer(
         enabled = state.canSend || state.canQueue,
         running = state.transcript?.running == true,
@@ -494,6 +533,7 @@ fun ThreadScreen(
           null
         },
       )
+        }
         }
       }
     },

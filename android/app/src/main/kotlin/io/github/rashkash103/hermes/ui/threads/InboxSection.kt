@@ -57,6 +57,9 @@ internal fun InboxSection(
   modifier: Modifier = Modifier,
   memory: Int = 0,
   onOpenMemory: () -> Unit = {},
+  /** Progress trackers Hermes paused to wait on the user. */
+  trackers: List<io.github.rashkash103.hermes.data.Tracker> = emptyList(),
+  onOpenTracker: (io.github.rashkash103.hermes.data.Tracker) -> Unit = {},
 ) {
   // A tinted panel of its own, so what follows (Main, Routines) doesn't read as part of it.
   Surface(
@@ -78,8 +81,9 @@ internal fun InboxSection(
         // Waiting on you: the turtle looks up with a "!".
         io.github.rashkash103.hermes.ui.mascot.Turtle(io.github.rashkash103.hermes.ui.mascot.TurtleMood.Alert, size = 48.dp)
       }
-      val rows = items.size + if (memory > 0) 1 else 0
+      val rows = items.size + trackers.size + if (memory > 0) 1 else 0
       items.forEachIndexed { index, item -> InboxRow(item, segmentShape(index, rows), onClick = { onOpen(item) }) }
+      trackers.forEachIndexed { index, t -> TrackerRow(t, segmentShape(items.size + index, rows), onClick = { onOpenTracker(t) }) }
       if (memory > 0) MemoryRow(memory, segmentShape(rows - 1, rows), onOpenMemory)
     }
   }
@@ -110,6 +114,37 @@ private fun MemoryRow(count: Int, shape: androidx.compose.ui.graphics.Shape, onC
       Column(Modifier.weight(1f)) {
         Text(memoryHeadline(count), style = MaterialTheme.typography.titleSmallEmphasized)
         Text("Review before it goes into Hermes' memory", style = MaterialTheme.typography.labelMedium)
+      }
+      Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, modifier = Modifier.padding(start = 8.dp).size(20.dp))
+    }
+  }
+}
+
+/** A tracker Hermes paused on the user: amber, like its dock in the thread. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun TrackerRow(t: io.github.rashkash103.hermes.data.Tracker, shape: androidx.compose.ui.graphics.Shape, onClick: () -> Unit) {
+  val colors = io.github.rashkash103.hermes.ui.progress.trackerColors(t.status)
+  Surface(
+    color = colors.container,
+    contentColor = colors.content,
+    shape = shape,
+    modifier = Modifier
+      .fillMaxWidth()
+      .clickable(role = Role.Button, onClickLabel = "Open the thread", onClick = onClick)
+      .testTag("inbox-progress-${t.ref}"),
+  ) {
+    Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+      Box(
+        Modifier.size(40.dp).background(colors.accent, MaterialShapes.Cookie6Sided.toShape()),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(painterResource(R.drawable.ic_hourglass), contentDescription = null, tint = colors.container, modifier = Modifier.size(20.dp))
+      }
+      Spacer(Modifier.size(16.dp))
+      Column(Modifier.weight(1f)) {
+        Text(t.title, style = MaterialTheme.typography.titleSmallEmphasized, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        Text(t.note ?: "Hermes is waiting on you to go on", style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
       }
       Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, modifier = Modifier.padding(start = 8.dp).size(20.dp))
     }

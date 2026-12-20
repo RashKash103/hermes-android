@@ -54,6 +54,10 @@ data class ThreadListUiState(
   val memoryPending: Int = 0,
   /** Artifacts the user pinned, newest pin first. */
   val pins: List<io.github.rashkash103.hermes.data.PinnedArtifact> = emptyList(),
+  /** Progress trackers the user pinned, in pin order, as the plugin has them now. */
+  val trackers: List<io.github.rashkash103.hermes.data.Tracker> = emptyList(),
+  /** Trackers waiting on the user, pinned or not: they go under "Needs you". */
+  val waitingTrackers: List<io.github.rashkash103.hermes.data.Tracker> = emptyList(),
   /** The newest scheduled run worth a look, for the Routines row; runs aren't listed as threads. */
   val routine: ThreadSummary? = null,
   /** The thread just archived, once: the snackbar offers to undo it. */
@@ -83,6 +87,7 @@ class ThreadListViewModel @Inject constructor(
   private val memory: io.github.rashkash103.hermes.data.MemoryReview? = null,
   private val pinRepository: io.github.rashkash103.hermes.data.PinRepository? = null,
   private val archive: io.github.rashkash103.hermes.data.ThreadArchive? = null,
+  private val progress: io.github.rashkash103.hermes.data.ProgressRepository? = null,
 ) : ViewModel() {
   private val _state = MutableStateFlow(ThreadListUiState())
   val state: StateFlow<ThreadListUiState> = _state.asStateFlow()
@@ -98,6 +103,13 @@ class ThreadListViewModel @Inject constructor(
       viewModelScope.launch { p.pins.collect { list -> _state.update { it.copy(pins = list) } } }
       viewModelScope.launch { gateway.connectedCount.collect { p.load() } }
     }
+    progress?.let { p ->
+      viewModelScope.launch { p.pins.collect { loadTrackers() } }
+      viewModelScope.launch { gateway.connectedCount.collect { if (it > 0) { p.loadPins(); loadTrackers() } } }
+      viewModelScope.launch {
+        gateway.events.filter { it.type == io.github.rashkash103.hermes.data.ProgressRepository.EVENT }.debounce(CHANGE_DEBOUNCE).collect { loadTrackers() }
+      }
+    }
     // Each new socket: the list may have changed while the app was away.
     viewModelScope.launch { gateway.connectedCount.collect { if (it > 0) load(showRefresh = false) } }
     // Hermes broadcasts sessions.changed and projects.changed when state.db or projects.db moves,
@@ -110,10 +122,33 @@ class ThreadListViewModel @Inject constructor(
     }
   }
 
+  private var trackerJob: Job? = null
+
+  /** Reads the trackers: the pinned ones to show, and any waiting on the user. */
+  private fun loadTrackers() {
+    val p = progress ?: return
+    trackerJob?.cancel()
+    trackerJob = viewModelScope.launch {
+      if (gateway.state.value != ConnectionState.Connected) return@launch
+      val all = p.all().associateBy { it.ref }
+      val pinned = p.pins.value.mapNotNull { pin -> all[pin.ref] ?: p.byRef(pin.ref) }
+      val waiting = all.values.filter { it.status == io.github.rashkash103.hermes.data.Tracker.Status.Waiting && !it.hidden }
+        .sortedByDescending { it.updatedAt ?: 0.0 }
+      _state.update { it.copy(trackers = pinned, waitingTrackers = waiting) }
+    }
+  }
+
+  /** Pins or unpins a tracker. */
+  fun pinTracker(t: io.github.rashkash103.hermes.data.Tracker, pinned: Boolean) {
+    val p = progress ?: return
+    viewModelScope.launch { p.setPinned(t.ref, t.sessionId, pinned)?.let { n -> _state.update { it.copy(notice = n) } } }
+  }
+
   /** Reloads the first page; [showRefresh] shows the pull-to-refresh indicator. */
   fun refresh() {
     load(showRefresh = true)
     pinRepository?.let { viewModelScope.launch { it.load() } }
+    loadTrackers()
     inbox?.let { viewModelScope.launch { it.refresh() } }
     memory?.let { viewModelScope.launch { it.refresh() } }
   }
@@ -125,6 +160,7 @@ class ThreadListViewModel @Inject constructor(
     load(showRefresh = false, keepLoaded = true)
     inbox?.let { viewModelScope.launch { it.refresh() } }
     memory?.let { viewModelScope.launch { it.refresh() } }
+    loadTrackers()
   }
 
   fun setQuery(query: String) {

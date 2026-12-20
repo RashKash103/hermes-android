@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"strconv"
 
 	"github.com/RashKash103/hermes-android/bridge/internal/store"
@@ -24,7 +25,11 @@ const (
 	KindError    Kind = "error"
 	KindDelivery Kind = "delivery"
 	KindResolved Kind = "resolved"
+	// KindProgress: a progress tracker changed; Ref names it. The phone shows it only if it's pinned.
+	KindProgress Kind = "progress"
 )
+
+var progressRef = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
 // Version is the payload version.
 const Version = 1
@@ -36,6 +41,8 @@ type Payload struct {
 	ID        string `json:"id"`
 	RequestID string `json:"request_id,omitempty"`
 	SessionID string `json:"session_id,omitempty"`
+	// Ref is a progress tracker's hash (never its id or title), for KindProgress.
+	Ref string `json:"ref,omitempty"`
 }
 
 // HighPriority reports whether the payload should wake the device immediately.
@@ -51,6 +58,9 @@ func (p Payload) Data() map[string]string {
 	}
 	if p.SessionID != "" {
 		m["session_id"] = p.SessionID
+	}
+	if p.Ref != "" {
+		m["ref"] = p.Ref
 	}
 	return m
 }
@@ -71,6 +81,10 @@ func (p Payload) Validate() error {
 	case KindDone, KindError, KindDelivery:
 		if p.SessionID == "" {
 			return fmt.Errorf("%s requires session_id", p.Kind)
+		}
+	case KindProgress:
+		if !progressRef.MatchString(p.Ref) {
+			return errors.New("progress requires a 16-hex-digit ref")
 		}
 	default:
 		return fmt.Errorf("unknown kind %q", p.Kind)

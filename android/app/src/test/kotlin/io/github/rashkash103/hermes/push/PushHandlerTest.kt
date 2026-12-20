@@ -25,6 +25,40 @@ class PushHandlerTest {
     override fun prompt(n: PromptNotice) { prompts += n }
     override fun runEnded(n: RunNotice) { runs += n }
     override fun clear(tag: String) { cleared += tag }
+    val progress = mutableListOf<io.github.rashkash103.hermes.data.Tracker>()
+    val progressCleared = mutableListOf<String>()
+    override fun progress(t: io.github.rashkash103.hermes.data.Tracker) { progress += t }
+    override fun clearProgress(ref: String) { progressCleared += ref }
+  }
+
+  private val ref = "0123456789abcdef"
+
+  private fun tracker(status: String, hidden: Boolean = false) = io.github.rashkash103.hermes.data.Tracker.parse(
+    io.github.rashkash103.hermes.core.rpc.GatewayJson.parseToJsonElement(
+      """{"ref":"$ref","session_id":"s1","title":"Ship it","status":"$status","steps":[],"percent":50,"hidden":$hidden,"version":1}""",
+    ) as kotlinx.serialization.json.JsonObject,
+  )
+
+  @Test
+  fun aProgressPushShowsOnlyAPinnedTracker() = runTest {
+    val board = Board()
+    var pinned = setOf(ref)
+    var current = tracker("running")
+    val handler = PushHandler({ creds }, { _, _ -> null }, board, pinnedTrackers = { pinned }, tracker = { _, r -> current.takeIf { r == ref } })
+    val push = PushPayload.fromJson("""{"v":1,"kind":"progress","id":"progress:$ref","ref":"$ref","session_id":"s1"}""".toByteArray())!!
+    assertEquals(ref, push.ref)
+    handler.handle(push)
+    assertEquals("Ship it", board.progress.single().title)
+    // Hidden by Hermes, or unpinned on another phone: off the lock screen.
+    current = tracker("running", hidden = true)
+    handler.handle(push)
+    pinned = emptySet()
+    current = tracker("running")
+    handler.handle(push)
+    assertEquals(listOf(ref, ref), board.progressCleared)
+    assertEquals(1, board.progress.size)
+    // A ref that isn't one isn't a push.
+    assertNull(PushPayload.fromJson("""{"v":1,"kind":"progress","id":"p","ref":"Ship it"}""".toByteArray()))
   }
 
   @Test

@@ -483,6 +483,10 @@ func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen in
 	if strings.Contains(text, "/serve") {
 		s.serve(sess)
 	}
+	if strings.Contains(text, "/progress") && !s.demoProgress(ctx, sess, text, delay) {
+		cancelled()
+		return
+	}
 	if strings.Contains(text, "/delegate") && !s.delegate(ctx, sess, delay) {
 		cancelled()
 		return

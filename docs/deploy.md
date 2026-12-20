@@ -172,6 +172,28 @@ artifact shows a revision made in any thread, a scheduled job's included, withou
 `plugin.hermes-android.artifacts` lists what's kept (ids, titles, kinds and times, no content) for
 the app's Library tab.
 
+### Progress trackers
+
+The plugin's `show_progress` tool (same toolset) lets the agent keep a progress tracker over a
+thread: a title, steps (done, active, pending, skipped, failed) or a percentage, a status (running,
+paused, waiting, done, cancelled, failed) and a short note. Calls update the tracker by its
+`progress_id`, a part at a time, and it can move back as well as forward. The app floats it above
+the composer, amber while it waits on the user (when the thread also goes under "Needs you"); a
+finished, cancelled or failed tracker folds into a summary card where it ended. The agent can hide
+it too.
+
+The plugin keeps each tracker in `$HERMES_HOME/hermes-android/progress/<ref>.json` (`ref` is a hash of
+the id; at most 100, concluded ones dropped after 30 days) and broadcasts `progress.updated` with
+the ref, the thread's ID and the status word, nothing else. The app reads trackers with
+`plugin.hermes-android.progress` (by ref, by thread, or every current one).
+
+A tracker the user pins shows on the thread list of each paired phone, and on their lock screens as
+an Android 16 progress notification, a segment per step. Pins are refs in the user's state on the
+bridge. The bridge pushes `progress` (the ref and thread ID, never the title or steps) when one
+changes, at most every 20 seconds while its status holds, and the phone reads the tracker from
+`GET /v1/progress/{ref}`, which reads the plugin's file like the artifact endpoint does. Only a
+pinned tracker shows; the rest stay in their thread.
+
 ### Artifacts a skill keeps
 
 A skill can keep a dashboard (or any artifact) up to date itself, with no model call: a release

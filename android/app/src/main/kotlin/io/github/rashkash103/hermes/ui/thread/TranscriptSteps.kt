@@ -82,7 +82,7 @@ internal fun groupSteps(items: List<TranscriptItem>, running: Boolean): List<Tra
 }
 
 private fun isStep(item: TranscriptItem): Boolean = when (item) {
-  is TranscriptItem.Tool -> ToolArtifacts.of(item, 1) == null
+  is TranscriptItem.Tool -> ToolArtifacts.of(item, 1) == null && io.github.rashkash103.hermes.data.ProgressConclusion.of(item) == null
   is TranscriptItem.Thinking -> true
   else -> false
 }

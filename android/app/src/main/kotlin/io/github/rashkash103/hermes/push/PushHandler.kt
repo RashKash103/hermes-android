@@ -55,7 +55,16 @@ interface NoticeBoard {
   fun prompt(n: PromptNotice)
   fun runEnded(n: RunNotice)
   fun clear(tag: String)
+
+  /** A pinned progress tracker, on the lock screen while it runs. */
+  fun progress(t: io.github.rashkash103.hermes.data.Tracker) {}
+
+  /** A tracker unpinned or gone: off the lock screen. */
+  fun clearProgress(ref: String) {}
 }
+
+/** Tag of a tracker's notification. */
+fun progressTag(ref: String) = "progress:$ref"
 
 /** A run going on in a thread the user left. Notifier is the Android one. */
 interface RunBoard {
@@ -69,6 +78,10 @@ class PushHandler(
   private val request: suspend (BridgeCredentials, String) -> RequestDetail?,
   private val board: NoticeBoard,
   private val summary: suspend (BridgeCredentials, String) -> ThreadSummary? = { _, _ -> null },
+  /** The refs of the trackers pinned on the bridge (the user's state); only those show. */
+  private val pinnedTrackers: suspend (BridgeCredentials) -> Set<String> = { emptySet() },
+  /** A tracker by ref (GET /v1/progress/{ref}); null when gone. */
+  private val tracker: suspend (BridgeCredentials, String) -> io.github.rashkash103.hermes.data.Tracker? = { _, _ -> null },
   /** After every push: e.g. the widget refreshes, since what needs the user may have changed. */
   private val afterPush: suspend () -> Unit = {},
 ) {
@@ -115,6 +128,28 @@ class PushHandler(
         )
       }
       PushPayload.Kind.Delivery -> board.runEnded(RunNotice(p.id, p.sessionId ?: return, "New in Main", "Tap to read it."))
+      PushPayload.Kind.Progress -> {
+        val ref = p.ref ?: return
+        val creds = credentials() ?: return
+        // Only trackers the user pinned: the rest stay in their thread. Offline, leave what's shown.
+        val pinned = try {
+          ref in pinnedTrackers(creds)
+        } catch (e: Exception) {
+          if (e is kotlinx.coroutines.CancellationException) throw e
+          return
+        }
+        if (!pinned) {
+          board.clearProgress(ref)
+          return
+        }
+        val t = try {
+          tracker(creds, ref)
+        } catch (e: Exception) {
+          if (e is kotlinx.coroutines.CancellationException) throw e
+          return
+        }
+        if (t == null || t.hidden) board.clearProgress(ref) else board.progress(t)
+      }
     }
   }
 

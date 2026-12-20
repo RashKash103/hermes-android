@@ -242,6 +242,64 @@ class Notifier(private val context: Context, private val push: PushState? = null
     manager.notify(tag, ID, n)
   }
 
+  /**
+   * A pinned tracker, on the lock screen: Android 16's progress style, a segment per step (or one
+   * bar for a percentage), promoted to a Live Update while it runs. Concluded, it says so and goes.
+   */
+  override fun progress(t: io.github.rashkash103.hermes.data.Tracker) {
+    if (push?.ready == false) return
+    if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+    val tag = progressTag(t.ref)
+    val notice = progressNotification(t, tag, private = true)
+      .setPublicVersion(progressNotification(t, tag, private = false).build())
+      .build()
+    manager.notify(tag, ID, notice)
+  }
+
+  override fun clearProgress(ref: String) = manager.cancel(progressTag(ref), ID)
+
+  private fun progressNotification(t: io.github.rashkash103.hermes.data.Tracker, tag: String, private: Boolean): Notification.Builder {
+    val waiting = t.status == io.github.rashkash103.hermes.data.Tracker.Status.Waiting || t.status == io.github.rashkash103.hermes.data.Tracker.Status.Paused
+    val accent = if (waiting) AMBER else BLUE
+    val style = Notification.ProgressStyle().setStyledByProgress(true)
+    val counted = t.steps.filter { it.state != io.github.rashkash103.hermes.data.Tracker.StepState.Skipped }
+    if (t.percent == null && counted.isNotEmpty()) {
+      // A segment per step, each STEP long, so the bar's end lands where the steps say.
+      counted.forEach { step ->
+        val failed = step.state == io.github.rashkash103.hermes.data.Tracker.StepState.Failed
+        style.addProgressSegment(Notification.ProgressStyle.Segment(STEP).setColor(if (failed) FAILED else accent))
+      }
+      style.setProgress((t.fraction * counted.size * STEP).toInt())
+    } else {
+      style.addProgressSegment(Notification.ProgressStyle.Segment(100).setColor(accent))
+      style.setProgress((t.fraction * 100).toInt())
+    }
+    val running = !t.status.concluded
+    val title = if (private) t.title else "Hermes"
+    val text = if (private) {
+      io.github.rashkash103.hermes.ui.progress.trackerLine(t)
+    } else {
+      listOfNotNull(t.status.label, t.position).joinToString(" · ")
+    }
+    val b = Notification.Builder(context, CHANNEL_WORKING)
+      .setSmallIcon(R.drawable.ic_turtle)
+      .setContentTitle(title)
+      .setContentText(text)
+      .setStyle(style)
+      .setOnlyAlertOnce(true)
+      .setCategory(Notification.CATEGORY_PROGRESS)
+      .setColor(accent)
+      .setVisibility(Notification.VISIBILITY_PRIVATE)
+      .setShortCriticalText(if (waiting) "Waiting" else "${(t.fraction * 100).toInt()}%")
+    if (running) {
+      b.setOngoing(true).addExtras(Bundle().apply { putBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING, true) })
+    } else {
+      b.setTimeoutAfter(CONCLUDED_MS).setAutoCancel(true)
+    }
+    t.sessionId?.let { b.setContentIntent(open(it, tag)) }
+    return b
+  }
+
   override fun notWorking(sessionId: String) {
     working.remove(sessionId)
     manager.cancel(runTag(sessionId), ID)
@@ -335,6 +393,11 @@ class Notifier(private val context: Context, private val push: PushState? = null
     const val CHANNEL_PROMPTS = "prompts"
     const val CHANNEL_RUNS = "runs"
     const val CHANNEL_WORKING = "working"
+    private const val STEP = 12
+    private const val CONCLUDED_MS = 30 * 60_000L
+    private const val AMBER = 0xFFB07A00.toInt()
+    private const val BLUE = 0xFF00668A.toInt()
+    private const val FAILED = 0xFFBA1A1A.toInt()
     const val ACTION_OPEN_THREAD = "io.github.rashkash103.hermes.OPEN_THREAD"
     const val EXTRA_SESSION_ID = "session_id"
     private const val GROUP_RUNS = "runs"

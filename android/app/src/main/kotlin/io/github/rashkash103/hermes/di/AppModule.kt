@@ -163,6 +163,8 @@ object AppModule {
       request = bridge::request,
       board = notifier,
       summary = bridge::summary,
+      pinnedTrackers = { c -> io.github.rashkash103.hermes.data.ProgressRepository.pinsOf(bridge.state(c).state).map { it.ref }.toSet() },
+      tracker = bridge::progress,
       afterPush = { io.github.rashkash103.hermes.widget.WidgetRefresh.now(context) },
     )
 
@@ -292,6 +294,23 @@ object AppModule {
   @Singleton
   fun artifactImages(gateway: Gateway, @ApplicationContext context: Context) =
     io.github.rashkash103.hermes.data.ArtifactImages(gateway, java.io.File(context.cacheDir, "artifact-images"))
+
+  @Provides
+  @Singleton
+  fun progress(settings: SettingsStore, bridge: BridgeApi, gateway: Gateway, notifier: Notifier, @AppScope scope: CoroutineScope) =
+    io.github.rashkash103.hermes.data.ProgressRepository(
+      gateway = gateway,
+      onPinned = { ref, t -> if (t == null) notifier.clearProgress(ref) else notifier.progress(t) },
+      remote = {
+        settings.currentCredentials()?.let { creds ->
+          object : StateRemote {
+            override suspend fun get() = bridge.state(creds)
+
+            override suspend fun put(revision: Long, state: JsonObject) = bridge.putState(creds, revision, state)
+          }
+        }
+      },
+    ).also { it.followPinned(scope) }
 
   @Provides
   @Singleton
