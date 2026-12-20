@@ -86,7 +86,7 @@ fun ClientCertificateRow(alias: String?, onChoose: () -> Unit, onInstall: () -> 
       Text("Client certificate", style = MaterialTheme.typography.titleMedium)
       Text(
         if (alias == null) {
-          "For a bridge behind a proxy that asks for one. None is offered now."
+          "For a bridge behind a proxy that asks for one. None is offered now. Installing a .p12 file asks for its password, if it has one."
         } else {
           "Offered to the bridge: $alias"
         },

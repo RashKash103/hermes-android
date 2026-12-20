@@ -123,8 +123,6 @@ jobs:
           push: ${{ env.PUSH == 'true' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          # "hermes-android-bridge version" prints it: the tag's version, or main / sha-… otherwise.
-          build-args: VERSION=${{ steps.meta.outputs.version }}
           build-args: |
             VERSION=${{ github.ref_type == 'tag' && github.ref_name || format('main-{0}', github.sha) }}
           provenance: mode=max
