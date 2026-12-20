@@ -17,6 +17,22 @@ dump() {
   printf '%s' "$xml"
 }
 
+# Keeps the screen on and gets past the lock screen, entering the PIN (1111) if one is set.
+unlock() {
+  adb shell svc power stayon true >/dev/null 2>&1 || true
+  adb shell settings put system screen_off_timeout 1800000 >/dev/null 2>&1 || true
+  adb shell input keyevent KEYCODE_WAKEUP
+  adb shell wm dismiss-keyguard >/dev/null 2>&1 || true
+  sleep 1
+  if adb shell dumpsys window 2>/dev/null | grep -q 'mDreamingLockscreen=true\|isKeyguardShowing=true\|mShowingLockscreen=true'; then
+    adb shell input swipe 540 1800 540 500 200
+    sleep 1
+    adb shell input text 1111
+    adb shell input keyevent KEYCODE_ENTER
+    sleep 2
+  fi
+}
+
 # Waits up to two minutes for a readable UI tree, as a just-booted emulator may not give one.
 wait_for_ui() {
   for _ in $(seq 1 60); do
@@ -41,9 +57,9 @@ enrolled() { adb shell dumpsys fingerprint | grep -q '"count":[1-9]'; }
 if enrolled; then echo "A fingerprint is already enrolled."; exit 0; fi
 
 adb shell locksettings set-pin 1111 >/dev/null 2>&1 || true
-adb shell input keyevent KEYCODE_WAKEUP
-adb shell wm dismiss-keyguard || true
+unlock
 wait_for_ui
+unlock
 adb shell am start -a android.settings.FINGERPRINT_ENROLL >/dev/null
 sleep 4
 if dump | grep -qi 'PIN'; then
