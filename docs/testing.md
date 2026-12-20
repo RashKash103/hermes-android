@@ -53,6 +53,25 @@ golangci-lint run ./...
   engine, sign-in or the bridge client drop below their floors. Screens are covered by the
   screenshot tests instead, which JaCoCo doesn't count.
 
+## All of CI, locally
+
+`scripts/ci-local.sh` runs what the `bridge`, `android` and `e2e` workflows run, in the same
+order and with the same coverage floors, fuzzing and lint, then the end-to-end loop on the
+`hermes_ci` AVD: the same device as CI's emulator (Pixel 7, API 36, `google_apis`, x86_64),
+wiped, cold-booted with swiftshader and with animations off, for the debug and the minified app.
+It runs on its own port (5580), so an emulator you have open stays as it is, and it stops only
+the one it started. Run it before pushing; `scripts/ci-local.sh e2e` (or `bridge`, `android`)
+runs one part.
+
+Create the AVD once (the system image is `system-images;android-36;google_apis;x86_64`):
+
+```sh
+avdmanager create avd -n hermes_ci -k 'system-images;android-36;google_apis;x86_64' -d pixel_7
+```
+
+A day-to-day emulator (a Play Store image, a different device) lays the screen out differently:
+a row CI finds under the New thread button can be clear of it there.
+
 ## End to end on an emulator
 
 `scripts/e2e.sh` runs the whole loop without a person: it builds and starts fake-hermes and the

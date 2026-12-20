@@ -22,7 +22,8 @@ cd bridge && go vet ./... && go test -race ./... && golangci-lint run ./...
 cd android && ./gradlew testFossDebugUnitTest testFossDebugScreenshotTestDefaultTestSuite lintFossDebug
 ```
 
-See [docs/testing.md](docs/testing.md) for the emulator loop.
+Before pushing, `scripts/ci-local.sh` runs all of CI here, the e2e on an emulator like CI's. See
+[docs/testing.md](docs/testing.md) for the emulator loop.
 
 ## Rules
 
