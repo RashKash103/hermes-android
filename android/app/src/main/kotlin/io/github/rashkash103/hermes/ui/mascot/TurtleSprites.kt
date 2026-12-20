@@ -4,7 +4,7 @@ import androidx.compose.ui.graphics.Color
 
 /**
  * The turtle, pixel by pixel. Each frame is the same size; one character per pixel, in [palette].
- * scripts/turtle-icons.py reads [front] from this file to draw the launcher and notification icons,
+ * scripts/turtle-icons.py reads [icon] from this file to draw the launcher and notification icons,
  * so keep each frame as a listOf of string literals.
  */
 object TurtleSprites {
@@ -142,28 +142,31 @@ object TurtleSprites {
   )
 
   /**
-   * Facing you, peeking out from under its shell: the app and notification icons' turtle
+   * Seen from above, head up and looking at you: the app and notification icons' turtle
    * (scripts/turtle-icons.py). Its own size, not an animation frame.
    */
-  val front = listOf(
-    ".......KKKKKKKK.......",
-    ".....KKSSSSSSSSKK.....",
-    "...KKSSsSSSSSSsSSKK...",
-    "..KSSsssSSsSSSsssSSK..",
-    ".KSSSSsSSsssSSsSSSSSK.",
-    ".KSsSSSSSSsSSSSSSsSSK.",
-    "KSSSsSSSSSSSSSSSSsSSSK",
-    "KSSSSSSSSSSSSSSSSSSSSK",
-    "KHHHHHHHHHHHHHHHHHHHHK",
-    "KKKKKKBBBBBBBBBBKKKKKK",
-    "KBBBKBBWEBBBBWEBBKBBBK",
-    "KBBBKBBEEBBBBEEBBKBBBK",
-    ".KKKKBPBBBBBBBBPBKKKK.",
-    "....KBBBBKBBKBBBBK....",
-    "....KBBBBBKKBBBBBK....",
-    "...KKKBBBBBBBBBBKKK...",
-    "..KBBKKKKKKKKKKKKBBK..",
-    "..KKKK..........KKKK..",
+  val icon = listOf(
+    "........KKKKKK........",
+    ".......KBBBBBBK.......",
+    "......KBWEBBWEBK......",
+    "......KBEEBBEEBK......",
+    "......KPBBBBBBPK......",
+    ".KKK..KBBKKKKBBK..KKK.",
+    "KBBBK..KKBBBBKK..KBBBK",
+    "KBBBBKKHHHHHHHHKKBBBBK",
+    ".KBBKHHSSSSSSSSHHKBBK.",
+    "..KKHSSsSSSSSSsSSHKK..",
+    "...KHSSSsssssSSSSHK...",
+    "...KHSSSsSSSsSSSSHK...",
+    "...KHSsssSSSSsssSHK...",
+    "...KHSSSsSSSsSSSSHK...",
+    "...KHSSSSsssssSSSHK...",
+    "..KKHSSsSSSSSSsSSHKK..",
+    ".KBBKHHSSSSSSSSHHKBBK.",
+    "KBBBBKKHHHHHHHHKKBBBBK",
+    "KBBBK..KKKBBKKK..KBBBK",
+    ".KKK.....KBBK.....KKK.",
+    "..........KK..........",
   )
 
   /** A "!" above the head. */

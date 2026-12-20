@@ -86,7 +86,7 @@ def group(rows: list[str], span: float, fills: dict[str, str]) -> str:
 
 
 def main() -> None:
-    rows = frame("front")
+    rows = frame("icon")
     colours = palette()
     used = sorted({c for r in rows for c in r if c != "."})
     colour_paths = {colours[c]: runs(rows, lambda ch, c=c: ch == c) for c in used}
