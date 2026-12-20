@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -401,6 +402,39 @@ func TestHealthz(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("with gateway down: %d", resp.StatusCode)
+	}
+}
+
+func TestUntilTheGatewayIsReachedOnlyHealthzAnswers(t *testing.T) {
+	e := newEnv(t)
+	d := e.pair("phone")
+	var ready atomic.Bool
+	e.api.Ready = func() error {
+		if ready.Load() {
+			return nil
+		}
+		return errors.New("authenticated runtime bootstrap unavailable")
+	}
+	e.api.HealthCache = -1
+
+	resp, err := http.Get(e.server.URL + "/healthz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(b), `"gateway":"unavailable"`) {
+		t.Fatalf("healthz before ready: %d %s", resp.StatusCode, b)
+	}
+	resp, b = d.do("GET", "/v1/state", nil)
+	if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(b), "gateway_unavailable") {
+		t.Fatalf("state before ready: %d %s", resp.StatusCode, b)
+	}
+
+	ready.Store(true)
+	resp, b = d.do("GET", "/v1/state", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("state once ready: %d %s", resp.StatusCode, b)
 	}
 }
 

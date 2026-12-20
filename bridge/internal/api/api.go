@@ -56,8 +56,12 @@ type Server struct {
 	UnifiedPush EndpointChecker
 	FCMEnabled  bool
 	Gateway     GatewayStatus
-	Foreground  *Foreground
-	Log         *slog.Logger
+	// Ready, if set, says whether the bridge has reached a compatible gateway. Until it has,
+	// signed-in routes answer 503 gateway_unavailable and /healthz reports the gateway
+	// unavailable; the bridge keeps serving, so it never holds a shared pod unready.
+	Ready      func() error
+	Foreground *Foreground
+	Log        *slog.Logger
 	// PairLimiter throttles pairing attempts and invites per user (or per address when the bridge
 	// asks for no sign-in). Default: 5 per minute each, under a ceiling of 30 for everyone.
 	PairLimiter *KeyedLimiter
@@ -139,7 +143,7 @@ func (s *Server) Handler() http.Handler {
 	public := http.NewServeMux()
 	public.HandleFunc("GET /healthz", s.healthz)
 	public.HandleFunc("GET /v1/auth", s.authMethod)
-	public.Handle("/", userauth.Middleware(s.UserAuth, readDeadline(mux)))
+	public.Handle("/", userauth.Middleware(s.UserAuth, s.gate(readDeadline(mux))))
 	return public
 }
 
@@ -180,7 +184,9 @@ func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
 	if err := s.Store.Ping(r.Context()); err != nil {
 		status = "degraded"
 	}
-	if s.Gateway != nil {
+	if s.Ready != nil && s.Ready() != nil {
+		status, gw = "degraded", "unavailable"
+	} else if s.Gateway != nil {
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 		defer cancel()
 		if err := s.Gateway(ctx); err != nil {
@@ -193,6 +199,17 @@ func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
 	}
 	s.healthAt, s.healthCode, s.healthBody = time.Now(), code, map[string]string{"status": status, "gateway": gw}
 	writeJSON(w, code, s.healthBody)
+}
+
+// gate answers 503 while the bridge hasn't reached a compatible gateway.
+func (s *Server) gate(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.Ready != nil && s.Ready() != nil {
+			writeError(w, http.StatusServiceUnavailable, "gateway_unavailable", "Hermes isn't reachable from the bridge yet.")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // readDeadline gives every request but the WebSocket 30 seconds to send its body, so a slow

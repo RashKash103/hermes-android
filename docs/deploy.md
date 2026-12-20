@@ -49,10 +49,11 @@ Add a container next to `hermes` in the Deployment (pin the image by digest):
     readOnlyRootFilesystem: true
     capabilities:
       drop: ["ALL"]
+  # TCP, not /healthz: readiness is the whole pod's, and /healthz fails while Hermes is down.
   readinessProbe:
-    httpGet: { path: /healthz, port: bridge }
+    tcpSocket: { port: bridge }
   livenessProbe:
-    httpGet: { path: /healthz, port: bridge }
+    tcpSocket: { port: bridge }
     periodSeconds: 30
   resources:
     requests: { cpu: 10m, memory: 32Mi }
@@ -75,7 +76,12 @@ volumes:
 ```
 
 The pod-level `runAsUser: 10000` applies to the sidecar too, which is what the control socket
-requires. To find the Main thread the bridge reads Hermes' session routing (`state.db`, falling
+requires. Hermes also gives the bridge a session only when `HERMES_HOME` itself is owned by that
+user, not just group-owned. A volume's root directory usually belongs to `root` (`fsGroup` sets
+only its group), so check it: `stat -c '%u' /opt/data` in the `hermes` container should print
+Hermes' UID. If it doesn't, change the owner of that one directory once, from a pod allowed to
+run as root, with Hermes stopped. Until then `/healthz` reports the gateway `unavailable` and the
+bridge logs `authenticated runtime bootstrap unavailable`. To find the Main thread the bridge reads Hermes' session routing (`state.db`, falling
 back to `sessions/sessions.json`) read-only; the sidecar never writes to Hermes' files.
 
 The bridge's database (paired phones' public keys, push targets, the audit log) goes on its
@@ -85,9 +91,12 @@ add a phone of its own, a lasting way in from outside the pod. Mount the FCM ser
 the same way, in the sidecar only. Moving an existing database: stop the pod, copy
 `android-bridge/bridge.db` from the data volume to the new one, and delete the old copy.
 
-`/healthz` reports `"gateway": "connected"` once the gateway is up. At start the bridge waits up
-to five minutes for a compatible gateway and exits if the gateway's protocol is one it does not
-understand.
+The bridge listens as soon as it starts, before the gateway answers, so it never holds a
+shared pod unready. Until it reaches a compatible gateway, every route behind the sign-in
+answers 503 `gateway_unavailable` and `/healthz` reports `"gateway": "unavailable"`. It keeps
+retrying, every 15 seconds at first and then once a minute, and logs why. Once ready, `/healthz`
+reports `"gateway": "connected"`. A gateway whose protocol the bridge doesn't understand also
+leaves it at 503, with an error in the log, rather than exiting.
 
 ## The Hermes plugin (inbox, notifications and voice notes)
 

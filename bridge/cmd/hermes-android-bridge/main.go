@@ -25,6 +25,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"sync/atomic"
 	"syscall"
 	"text/tabwriter"
 	"time"
@@ -143,9 +144,8 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	defer s.Close()
 
 	dialer := &gateway.Dialer{Control: &gateway.Control{SocketPath: cfg.ControlSocket}}
-	if err := waitForGateway(ctx, log, dialer); err != nil {
-		return err
-	}
+	gw := &gatewayState{}
+	gw.set(errors.New("not checked yet"))
 
 	senders := map[string]push.Sender{}
 	if cfg.FCMServiceAccountFile != "" {
@@ -188,7 +188,6 @@ func serve(ctx context.Context, cfg *config.Config) error {
 			},
 		},
 	}
-	go watcher.Run(ctx)
 
 	userAuth, err := cfg.UserAuth(&http.Client{Timeout: 15 * time.Second})
 	if err != nil {
@@ -223,6 +222,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 		Inbox:      watcher,
 		Describer:  &inbox.Describer{Dialer: dialer},
 		Foreground: foreground,
+		Ready:      gw.get,
 	}
 	if up != nil {
 		server.UnifiedPush = up
@@ -245,6 +245,13 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	errc := make(chan error, 1)
 	go func() { errc <- httpServer.ListenAndServe() }()
 	log.Info("listening", "addr", cfg.Listen)
+	// The port is open before the gateway answers: the bridge may share a pod with Hermes's
+	// Webapp, and a sidecar that isn't listening would hold that pod unready.
+	go func() {
+		if waitForGateway(ctx, log, dialer, gw) {
+			go watcher.Run(ctx)
+		}
+	}()
 	select {
 	case err := <-errc:
 		return err
@@ -256,33 +263,54 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	return httpServer.Shutdown(shutdownCtx)
 }
 
-// waitForGateway runs the preflight check, retrying while the gateway starts.
-// An incompatible gateway is a fatal error: the bridge exits instead of serving
-// a protocol it does not understand.
-func waitForGateway(ctx context.Context, log *slog.Logger, d *gateway.Dialer) error {
-	deadline := time.Now().Add(5 * time.Minute)
+// gatewayState is why the bridge can't serve yet, or nil once it has reached a compatible
+// gateway.
+type gatewayState struct{ err atomic.Pointer[error] }
+
+func (g *gatewayState) set(err error) { g.err.Store(&err) }
+
+func (g *gatewayState) get() error {
+	if p := g.err.Load(); p != nil {
+		return *p
+	}
+	return nil
+}
+
+// waitForGateway runs the preflight check until it passes, then marks the bridge ready. It
+// never gives up: an unreachable or incompatible gateway leaves the bridge answering 503 (and
+// logging why) rather than exiting, so a restart loop can't take a shared pod down. It
+// returns false only when ctx ends first.
+func waitForGateway(ctx context.Context, log *slog.Logger, d *gateway.Dialer, state *gatewayState) bool {
+	start := time.Now()
 	backoff := time.Second
 	for {
 		pctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 		id, err := gateway.Preflight(pctx, d)
 		cancel()
 		if err == nil {
+			state.set(nil)
 			log.Info("gateway compatible", "instance", id.InstanceID, "code_sha", id.CodeSHA, "api_origin", id.APIOrigin)
-			return nil
+			return true
 		}
+		state.set(err)
 		if _, ok := errors.AsType[*gateway.IncompatibleError](err); ok {
-			return err
+			log.Error("gateway incompatible; serving 503 until it changes", "err", err)
+			backoff = time.Minute
+		} else {
+			log.Warn("gateway not ready, retrying", "err", err, "in", backoff)
+			// Every 15 seconds at first, then once a minute: a gateway down for long is logged
+			// without flooding.
+			limit := 15 * time.Second
+			if time.Since(start) > 5*time.Minute {
+				limit = time.Minute
+			}
+			backoff = min(backoff*2, limit)
 		}
-		if time.Now().After(deadline) {
-			return fmt.Errorf("gateway not reachable after 5 minutes: %w", err)
-		}
-		log.Warn("gateway not ready, retrying", "err", err, "in", backoff)
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return false
 		case <-time.After(backoff):
 		}
-		backoff = min(backoff*2, 15*time.Second)
 	}
 }
 

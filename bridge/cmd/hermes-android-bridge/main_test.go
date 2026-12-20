@@ -2,9 +2,16 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"io"
+	"net"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/RashKash103/hermes-android/bridge/internal/config"
 )
 
 func TestCLI(t *testing.T) {
@@ -53,5 +60,55 @@ func TestServeNeedsAnExplicitSignIn(t *testing.T) {
 	err := run([]string{"serve"}, &out, func(k string) string { return env[k] })
 	if err == nil || !strings.Contains(err.Error(), "HERMES_BRIDGE_AUTH") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+// With no gateway to reach, the bridge still listens and says why on /healthz rather than
+// holding its port shut (or exiting): it can share a pod with Hermes's Webapp.
+func TestServeListensBeforeTheGatewayAnswers(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	l.Close()
+	dir := t.TempDir()
+	env := map[string]string{
+		"HERMES_BRIDGE_DB":     filepath.Join(dir, "bridge.db"),
+		"HERMES_BRIDGE_LISTEN": addr,
+		"HERMES_BRIDGE_AUTH":   "none",
+		"HERMES_HOME":          dir,
+	}
+	cfg, err := config.FromEnv(func(k string) string { return env[k] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- serve(ctx, cfg) }()
+
+	var resp *http.Response
+	for range 50 {
+		if resp, err = http.Get("http://" + addr + "/healthz"); err == nil {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if err != nil {
+		t.Fatalf("not listening: %v", err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(b), `"gateway":"unavailable"`) {
+		t.Fatalf("healthz: %d %s", resp.StatusCode, b)
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("serve: %v", err)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("serve didn't stop")
 	}
 }
