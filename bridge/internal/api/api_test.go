@@ -250,10 +250,10 @@ func (c *rpc) waitRequest(ctx context.Context, method string) string {
 	}
 	for {
 		m := c.read(ctx)
-		switch {
-		case m["method"] == method:
+		switch m["method"] {
+		case method:
 			return m["id"].(string)
-		case m["method"] == "event":
+		case "event":
 			c.events = append(c.events, m["params"].(map[string]any))
 		}
 	}
