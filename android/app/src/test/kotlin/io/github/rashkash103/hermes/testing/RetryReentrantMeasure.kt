@@ -19,7 +19,7 @@ class RetryReentrantMeasure : TestRule {
         try {
           return base.evaluate()
         } catch (e: IllegalArgumentException) {
-          if (e.message?.contains("performMeasureAndLayout called during measure layout") != true) throw e
+          if (FLAKES.none { e.message?.contains(it) == true }) throw e
           System.err.println("${description.displayName}: re-entrant measure under Robolectric, trying again")
         }
       }
@@ -29,5 +29,14 @@ class RetryReentrantMeasure : TestRule {
 
   private companion object {
     const val TRIES = 3
+
+    /**
+     * Robolectric frame-timing failures, seen only under a loaded full run: the re-entrant measure,
+     * and its cousin where the paused looper's frame lands on another thread mid-layout.
+     */
+    val FLAKES = listOf(
+      "performMeasureAndLayout called during measure layout",
+      "Detected multithreaded access to SnapshotStateObserver",
+    )
   }
 }

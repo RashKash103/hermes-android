@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -641,16 +642,40 @@ private fun ThreadTopBar(
   )
 }
 
+/** How long the app tries quietly, with only a thin bar, before it says it can't reach the bridge. */
+internal const val CONNECTION_GRACE_MILLIS = 10_000L
+
+/**
+ * The connection, as little as it needs: a thin bar while the app (re)connects, which on opening
+ * is usually over in a moment; a banner only once the bridge has been out of reach for
+ * [CONNECTION_GRACE_MILLIS], or at once when the bridge has turned this phone away.
+ */
 @Composable
 internal fun ConnectionBanner(connection: ConnectionState) {
+  val reaching = connection is ConnectionState.Connecting || connection is ConnectionState.Waiting
+  // Connecting and Waiting alternate while it retries; the wait counts from the first of them.
+  var long by remember { mutableStateOf(false) }
+  LaunchedEffect(reaching) {
+    long = false
+    if (reaching) {
+      kotlinx.coroutines.delay(CONNECTION_GRACE_MILLIS)
+      long = true
+    }
+  }
   val text = when (connection) {
-    ConnectionState.Connected -> null
-    ConnectionState.Idle -> null
-    is ConnectionState.Connecting -> "Connecting to your bridge…"
-    is ConnectionState.Waiting -> "Can't reach your bridge. Retrying…"
+    ConnectionState.Connected, ConnectionState.Idle -> null
+    is ConnectionState.Connecting, is ConnectionState.Waiting -> if (long) "Can't reach your bridge. Retrying…" else null
     ConnectionState.Unauthorized -> "The bridge no longer recognises this phone. Unpair and pair again."
     // The app switches to the sign-in screen; this shows only for the moment before it does.
     ConnectionState.SignInRequired -> "Sign in again to reach your bridge."
+  }
+  AnimatedVisibility(reaching && text == null, enter = fadeIn(), exit = fadeOut()) {
+    androidx.compose.material3.LinearProgressIndicator(
+      modifier = Modifier.fillMaxWidth().then(Modifier.height(2.dp)).testTag("connection-progress").semantics { contentDescription = "Connecting to your bridge" },
+      color = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
+      trackColor = androidx.compose.ui.graphics.Color.Transparent,
+      gapSize = 0.dp,
+    )
   }
   AnimatedVisibility(text != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
     Surface(

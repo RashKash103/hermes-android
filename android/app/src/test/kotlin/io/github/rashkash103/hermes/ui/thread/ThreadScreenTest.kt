@@ -184,6 +184,10 @@ class ThreadScreenTest {
   fun offlineAnOpenThreadStillTakesAMessage() {
     // It goes to the outbox; a thread that never opened can't take one.
     show(ThreadUiState(SampleThreads.finished, ConnectionState.Waiting(kotlin.time.Duration.ZERO, "x")))
+    // A thin bar first; the banner only once it has been out of reach a while.
+    compose.onNodeWithTag("connection-progress").assertIsDisplayed()
+    compose.onNodeWithTag("connection-banner").assertDoesNotExist()
+    compose.mainClock.advanceTimeBy(CONNECTION_GRACE_MILLIS + 1_000)
     compose.onNodeWithTag("connection-banner").assertIsDisplayed()
     compose.onNodeWithTag("composer-input").performTextInput("hello")
     compose.onNodeWithTag("composer-send").assertIsEnabled()
