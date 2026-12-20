@@ -134,6 +134,7 @@ fun DashboardView(
   today: java.time.LocalDate = java.time.LocalDate.now(),
   origin: FormOrigin? = null,
 ) {
+  val tiles = androidx.compose.runtime.remember(dashboard) { dashboard.sections.filterIsInstance<Dashboard.Gallery>().flatMap { it.items } }
   LazyColumn(
     // The viewer draws edge to edge, so a form's keyboard needs room made for it here.
     modifier.fillMaxSize().imePadding().testTag("dashboard"),
@@ -143,7 +144,9 @@ fun DashboardView(
     dashboard.subtitle?.let { s ->
       item { Text(s, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp)) }
     }
-    items(dashboard.sections) { section -> DashboardSection(section, today, origin) }
+    items(dashboard.sections) { section ->
+      androidx.compose.runtime.CompositionLocalProvider(LocalDashboardTiles provides tiles) { DashboardSection(section, today, origin) }
+    }
   }
 }
 

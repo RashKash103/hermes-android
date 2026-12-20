@@ -10,6 +10,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -75,6 +77,9 @@ private fun locale(): Locale = androidx.compose.ui.platform.LocalConfiguration.c
 /** Where dashboard pictures come from; null in previews, which draw the placeholder. */
 val LocalArtifactImages = staticCompositionLocalOf<ArtifactImages?> { null }
 
+/** The dashboard's tiles, so a calendar day can say what its gallery knows of the same thing. */
+val LocalDashboardTiles = staticCompositionLocalOf<List<Dashboard.Tile>> { emptyList() }
+
 /** How a date reads on a tile: a countdown while it's ahead, then "Out". */
 internal fun countdown(date: LocalDate, today: LocalDate, locale: Locale = Locale.getDefault()): String {
   val days = ChronoUnit.DAYS.between(today, date)
@@ -101,13 +106,106 @@ internal fun GalleryView(g: Dashboard.Gallery, today: LocalDate = LocalDate.now(
     "square" -> 144.dp
     else -> 132.dp
   }
+  var open by remember(g) { mutableStateOf<Dashboard.Tile?>(null) }
+  val uri = androidx.compose.ui.platform.LocalUriHandler.current
   LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(end = 4.dp), modifier = Modifier.testTag("dashboard-gallery")) {
     items(g.items) { t ->
-      Column(Modifier.width(width), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+      // With more to say it opens a sheet; with only a link, the link.
+      val onTap: (() -> Unit)? = when {
+        t.more.details != null || t.more.links.isNotEmpty() -> { { open = t } }
+        t.more.url != null -> { { runCatching { uri.openUri(t.more.url) } } }
+        else -> null
+      }
+      Column(
+        Modifier.width(width)
+          .then(if (onTap != null) Modifier.clickable(onClickLabel = "Open ${t.title}") { onTap() } else Modifier),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+      ) {
         Cover(t, ratio, today)
         Spacer(Modifier.height(6.dp))
-        Text(t.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        t.subtitle?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        // Always two lines' room, so the row keeps its height as tiles scroll by.
+        Text(t.title, style = MaterialTheme.typography.titleSmall, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        t.subtitle?.let { DriftingLine(it) }
+      }
+    }
+  }
+  open?.let { t -> ReleaseSheet(t.title, t.subtitle, t.image, t.badge ?: t.date?.let { longDate(it) }, t.more) { open = null } }
+}
+
+/**
+ * One line that, when it doesn't fit, now and then drifts slowly across to show the rest and comes
+ * back: not a ticker, just a look every few seconds.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+internal fun DriftingLine(text: String, modifier: Modifier = Modifier) {
+  // Only a line that overflows drifts; once it does it keeps to that (its layout is then unbounded).
+  var overflows by remember(text) { mutableStateOf(false) }
+  Text(
+    text,
+    style = MaterialTheme.typography.labelMedium,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    maxLines = 1,
+    softWrap = false,
+    overflow = if (overflows) TextOverflow.Clip else TextOverflow.Ellipsis,
+    onTextLayout = { if (it.hasVisualOverflow) overflows = true },
+    modifier = modifier.then(
+      if (!overflows) Modifier
+      else Modifier.basicMarquee(
+        iterations = Int.MAX_VALUE,
+        initialDelayMillis = 2_500,
+        repeatDelayMillis = 6_000,
+        spacing = androidx.compose.foundation.MarqueeSpacing.fractionOfContainer(1f / 4f),
+        velocity = 24.dp,
+      ),
+    ),
+  )
+}
+
+@Composable
+private fun longDate(d: LocalDate): String = d.format(DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy", locale()))
+
+/** What a dashboard knows of one thing: its picture, when, the details Hermes wrote, and its links. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+internal fun ReleaseSheet(title: String, subtitle: String?, image: String?, whenText: String?, more: Dashboard.More, onDismiss: () -> Unit) {
+  val colors = MaterialTheme.colorScheme
+  val uri = androidx.compose.ui.platform.LocalUriHandler.current
+  androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.testTag("dashboard-detail")) {
+    Column(
+      Modifier.fillMaxWidth().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 32.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Top) {
+        if (image != null) {
+          Box(Modifier.width(96.dp)) { Cover(Dashboard.Tile(title, null, image, null, null, null), 2f / 3f, LocalDate.now()) }
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          Text(title, style = MaterialTheme.typography.headlineSmall)
+          subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant) }
+          whenText?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = colors.primary) }
+        }
+      }
+      more.details?.let {
+        com.mikepenz.markdown.m3.Markdown(com.mikepenz.markdown.model.rememberMarkdownState(it, immediate = true), modifier = Modifier.fillMaxWidth())
+      }
+      val links = (listOfNotNull(more.url?.let { Dashboard.Link("Open", it) }) + more.links).distinctBy { it.url }
+      links.forEach { l ->
+        // The host shows under each label: the label is the model's, where it goes is the URL's.
+        Surface(
+          onClick = { runCatching { uri.openUri(l.url) } },
+          color = colors.surfaceContainerHigh,
+          shape = RoundedCornerShape(16.dp),
+          modifier = Modifier.fillMaxWidth().testTag("dashboard-link"),
+        ) {
+          Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(painterResource(R.drawable.ic_open_in_new), null, Modifier.size(20.dp), tint = colors.primary)
+            Column(Modifier.weight(1f)) {
+              Text(l.label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+              Text(Dashboard.hostOf(l.url), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+          }
+        }
       }
     }
   }
@@ -142,7 +240,7 @@ private fun Cover(t: Dashboard.Tile, ratio: Float, today: LocalDate) {
       // A neutral badge sits on a surface pill, which reads on any picture.
       val (bg, fg) = if (toneOf == Tone.Neutral) colors.surfaceContainerLowest.copy(alpha = 0.92f) to colors.onSurface else tone.container to tone.onContainer
       Surface(color = bg, contentColor = fg, shape = CircleShape, modifier = Modifier.padding(8.dp).align(Alignment.TopStart)) {
-        Text(text, style = MaterialTheme.typography.labelMedium, maxLines = 1, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+        Text(text, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
       }
     }
   }
@@ -214,7 +312,15 @@ internal fun CalendarView(c: Dashboard.Calendar, today: LocalDate = LocalDate.no
         modifier = Modifier.padding(4.dp),
       )
     }
-    agenda.forEach { e -> AgendaRow(e) }
+    val tiles = LocalDashboardTiles.current
+    var open by remember(c) { mutableStateOf<Dashboard.Happening?>(null) }
+    agenda.forEach { e -> AgendaRow(e) { open = e } }
+    open?.let { e ->
+      // A day says what it knows; what it doesn't, the gallery's tile of the same name may.
+      val tile = tiles.firstOrNull { it.title.equals(e.title, ignoreCase = true) }
+      val more = if (e.more.isEmpty) tile?.more ?: e.more else e.more
+      ReleaseSheet(e.title, e.subtitle ?: tile?.subtitle, e.image ?: tile?.image, listOfNotNull(longDate(e.date), e.time).joinToString(" · "), more) { open = null }
+    }
   }
 }
 
@@ -256,9 +362,12 @@ private fun DayCell(day: LocalDate?, today: LocalDate, picked: Boolean, events: 
 }
 
 @Composable
-private fun AgendaRow(e: Dashboard.Happening) {
+private fun AgendaRow(e: Dashboard.Happening, onOpen: () -> Unit) {
   val colors = MaterialTheme.colorScheme
-  Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+  Row(
+    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClickLabel = "Details", onClick = onOpen)
+      .padding(vertical = 4.dp).testTag("agenda-row"),
+    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
     Surface(color = colors.surfaceContainerHigh, shape = RoundedCornerShape(14.dp), modifier = Modifier.size(48.dp)) {
       Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Text(e.date.dayOfMonth.toString(), style = MaterialTheme.typography.titleMedium)
@@ -267,7 +376,7 @@ private fun AgendaRow(e: Dashboard.Happening) {
     }
     Column(Modifier.weight(1f)) {
       Text(e.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-      e.time?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant) }
+      listOfNotNull(e.time, e.subtitle).joinToString(" · ").ifEmpty { null }?.let { DriftingLine(it) }
     }
     e.tone?.let { Box(Modifier.size(10.dp).clip(CircleShape).background(toneColors(it).strong)) }
   }

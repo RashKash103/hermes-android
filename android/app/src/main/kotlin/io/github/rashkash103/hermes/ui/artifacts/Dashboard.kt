@@ -14,7 +14,13 @@ import kotlinx.serialization.json.doubleOrNull
  * native Material 3 UI. Parsing is forgiving: an unknown or malformed section is skipped, not
  * the whole dashboard.
  */
-data class Dashboard(val title: String?, val subtitle: String?, val sections: List<Section>) {
+data class Dashboard(
+  val title: String?,
+  val subtitle: String?,
+  val sections: List<Section>,
+  /** What its pinned card lists; null lets the card pick (the next few dated things, or stats). */
+  val preview: List<Item>? = null,
+) {
   /** Good, bad, warning or neutral: how a value reads, coloured by the theme. */
   enum class Tone { Good, Bad, Warning, Neutral }
 
@@ -46,6 +52,14 @@ data class Dashboard(val title: String?, val subtitle: String?, val sections: Li
   data class Event(val time: String?, val title: String, val text: String?, val tone: Tone)
   data class Timeline(override val title: String?, val items: List<Event>) : Section
 
+  /** A link a tile or day carries: https only, shown with its host. */
+  data class Link(val label: String, val url: String)
+
+  /** The more a tile or a day can say, in a sheet on a tap: [details] is markdown. */
+  data class More(val url: String? = null, val details: String? = null, val links: List<Link> = emptyList()) {
+    val isEmpty get() = url == null && details == null && links.isEmpty()
+  }
+
   /** Something with a picture: a release's cover, a place, a product. [date] counts down to it. */
   data class Tile(
     val title: String,
@@ -54,12 +68,21 @@ data class Dashboard(val title: String?, val subtitle: String?, val sections: Li
     val date: java.time.LocalDate?,
     val badge: String?,
     val tone: Tone?,
+    val more: More = More(),
   )
 
   /** Pictures in a row: [shape] is poster (2:3), square or wide (16:9). */
   data class Gallery(override val title: String?, val shape: String, val items: List<Tile>) : Section
 
-  data class Happening(val date: java.time.LocalDate, val title: String, val time: String?, val tone: Tone?)
+  data class Happening(
+    val date: java.time.LocalDate,
+    val title: String,
+    val time: String?,
+    val tone: Tone?,
+    val subtitle: String? = null,
+    val image: String? = null,
+    val more: More = More(),
+  )
 
   /** One input of a [Form]: text, longtext, date, number or select (one of [options]). */
   data class Field(val key: String, val label: String, val type: String, val options: List<String>, val required: Boolean, val placeholder: String?)
@@ -81,7 +104,14 @@ data class Dashboard(val title: String?, val subtitle: String?, val sections: Li
       val root = runCatching { GatewayJson.parseToJsonElement(source) }.getOrNull() as? JsonObject ?: return null
       val sections = (root["sections"] as? JsonArray).orEmpty().take(MAX_SECTIONS).mapNotNull { (it as? JsonObject)?.let(::section) }
       if (sections.isEmpty()) return null
-      return Dashboard(root.str("title"), root.str("subtitle"), sections)
+      val preview = (root["preview"] as? JsonArray)?.take(MAX_PREVIEW)?.mapNotNull { p ->
+        when (p) {
+          is JsonPrimitive -> p.contentOrNull?.takeIf { it.isNotBlank() }?.let { Item(it, null, null, null) }
+          is JsonObject -> p.str("title")?.let { Item(it, p.str("subtitle"), p.str("meta"), tone(p.str("tone"))) }
+          else -> null
+        }
+      }?.takeIf { it.isNotEmpty() }
+      return Dashboard(root.str("title"), root.str("subtitle"), sections, preview)
     }
 
     private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
@@ -135,8 +165,12 @@ data class Dashboard(val title: String?, val subtitle: String?, val sections: Li
           e.str("title")?.let { Event(e.str("time"), it, e.str("text"), tone(e.str("tone")) ?: Tone.Neutral) }
         }.takeIf { it.isNotEmpty() }?.let { Timeline(title, it) }
         "gallery", "covers", "media" -> o.objs("items").take(MAX_ROWS).mapNotNull { t ->
-          t.str("title")?.let { Tile(it, t.str("subtitle"), t.str("image")?.takeIf { u -> u.startsWith("https://") }, date(t.str("date")), t.str("badge"), tone(t.str("tone"))) }
-        }.takeIf { it.isNotEmpty() }?.let { Gallery(title, o.str("shape")?.lowercase()?.takeIf { it in setOf("poster", "square", "wide") } ?: "poster", it) }
+          t.str("title")?.let { Tile(it, t.str("subtitle"), https(t.str("image")), date(t.str("date")), t.str("badge"), tone(t.str("tone")), more(t)) }
+        }.takeIf { it.isNotEmpty() }?.let { tiles ->
+          // In time order when they're dated, unless the dashboard keeps its own ("order": "given").
+          val ordered = if (o.str("order")?.lowercase() == "given") tiles else ReleaseOrder.sort(tiles)
+          Gallery(title, o.str("shape")?.lowercase()?.takeIf { it in setOf("poster", "square", "wide") } ?: "poster", ordered)
+        }
         "form" -> o.objs("fields").take(MAX_FIELDS).mapIndexedNotNull { i, f ->
           val label = f.str("label") ?: return@mapIndexedNotNull null
           val options = (f["options"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank) }.take(12)
@@ -146,7 +180,7 @@ data class Dashboard(val title: String?, val subtitle: String?, val sections: Li
         }.takeIf { it.isNotEmpty() }?.let { Form(title, o.str("submit")?.take(40) ?: "Send", it) }
         "calendar" -> o.objs("events").take(MAX_ROWS).mapNotNull { e ->
           val d = date(e.str("date")) ?: return@mapNotNull null
-          e.str("title")?.let { Happening(d, it, e.str("time"), tone(e.str("tone"))) }
+          e.str("title")?.let { Happening(d, it, e.str("time"), tone(e.str("tone")), e.str("subtitle"), https(e.str("image")), more(e)) }
         }.takeIf { it.isNotEmpty() }?.let { evs ->
           Calendar(title, o.str("month")?.let { runCatching { java.time.YearMonth.parse(it) }.getOrNull() }, evs.sortedBy { it.date })
         }
@@ -155,6 +189,23 @@ data class Dashboard(val title: String?, val subtitle: String?, val sections: Li
     }
 
     const val MAX_FIELDS = 8
+    const val MAX_PREVIEW = 5
+    private const val MAX_LINKS = 8
+
+    /** "example.com" from a URL, for a link that names nothing else. */
+    fun hostOf(url: String): String = runCatching { java.net.URI(url).host }.getOrNull()?.removePrefix("www.") ?: url
+
+    private fun https(u: String?): String? = u?.trim()?.takeIf { it.startsWith("https://") && it.length <= 2048 }
+
+    /** A tile's or day's url, details and links; anything not https is dropped. */
+    private fun more(o: JsonObject): More = More(
+      url = https(o.str("url") ?: o.str("link")),
+      details = (o.str("details") ?: o.str("description"))?.take(4000),
+      links = o.objs("links").take(MAX_LINKS).mapNotNull { l ->
+        val url = https(l.str("url")) ?: return@mapNotNull null
+        Link(l.str("label")?.take(60) ?: hostOf(url), url)
+      },
+    )
     private val fieldTypes = setOf("text", "longtext", "date", "number", "select")
 
     /**

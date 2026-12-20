@@ -118,8 +118,22 @@ private fun PinCard(p: PinnedArtifact, onClick: () -> Unit, modifier: Modifier =
         }
       }
       if (a?.kind == ArtifactKind.Dashboard) {
-        val stats = remember(a.source) { Dashboard.parse(a.source)?.sections?.firstNotNullOfOrNull { it as? Dashboard.Stats }?.items?.take(2) }
-        stats?.let { Box(Modifier.fillMaxWidth()) { StatGrid(it, columns = 2, compact = true) } }
+        val dashboard = remember(a.source) { Dashboard.parse(a.source) }
+        val today = remember { java.time.LocalDate.now() }
+        val lines = remember(dashboard, today) { dashboard?.let { io.github.rashkash103.hermes.ui.artifacts.PinPreview.lines(it, today) }.orEmpty() }
+        if (lines.isNotEmpty()) {
+          Column(Modifier.fillMaxWidth().testTag("pin-preview"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            lines.forEach { item ->
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(item.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                item.meta?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = colors.primary, maxLines = 1) }
+              }
+            }
+          }
+        } else {
+          val stats = dashboard?.sections?.firstNotNullOfOrNull { it as? Dashboard.Stats }?.items?.take(2)
+          stats?.let { Box(Modifier.fillMaxWidth()) { StatGrid(it, columns = 2, compact = true) } }
+        }
       }
     }
   }
