@@ -50,7 +50,7 @@ Documented as a **public client contract**: `apps/docs/content/en/developer-guid
   (path > ~100 bytes, Docker-Desktop virtiofs, group/other bits that won't clear) the socket lives in a temp dir and
   `$HERMES_HOME/gateway.sock.path` points at `…/hermes-gw-<sha256(home)[:16]>/control.sock` (`gateway-internals.md:582-597`).
   **A sidecar that only shares the home volume cannot follow a pointer into the other container's `/tmp`.** On a Linux named
-  volume / bind mount the direct socket should work (UNCONFIRMED for the user's homelab layout).
+  volume / bind mount the direct socket should work (UNCONFIRMED for a given deployment layout).
 * Envelope: one connection = one request line (UTF-8 JSON + `\n`, ≤ 64 KiB) → one reply line (≤ 512 KiB) → server closes
   (`gateway/control_socket.py:6,38-39`; server waits ≤ 2 s for the request line, `:40`, `:495-497`).
   * Request: `{"protocol": 1, "id": <int|str≤128>, "verb": "<verb>", "params": {...}}`. For `session-ticket`/`resolve-profile` any other top-level key → error.
@@ -140,7 +140,7 @@ There is also `hermes gateway tickets --probe|--serve --json` (long-lived stdin/
 30 s from mint, single use, bound to instance (any gateway restart = new `instance_id`, all tickets revoked). Mint a fresh one for
 **every** dial and reconnect (`gateway-internals.md:605-610,681-685`).
 
-### 1.6 What a sidecar container needs (synthesis; deployment details UNCONFIRMED against the homelab)
+### 1.6 What a sidecar container needs (synthesis; deployment details UNCONFIRMED against a real cluster)
 
 1. **Same UID as the gateway process** (image default `hermes` uid **10000**, overridable via `HERMES_UID`; `Dockerfile:180-183`), same kernel user namespace (no userns-remap differences) — `SO_PEERCRED` check.
 2. **Access to `$HERMES_HOME/gateway.sock`** (image `HERMES_HOME=/opt/data`, `Dockerfile:480`) via the shared volume, and the socket must be the *direct* one (not the `/tmp` pointer fallback).
@@ -481,5 +481,5 @@ Other refusals while draining: `4001` with `data.reason: "runtime_draining"`; `c
 * Authority honouring/ignoring `client.capabilities.server_requests:false` for `srq-` requests (code suggests ignored).
 * Clarify multi-select answer encoding.
 * Whether Matrix-originated sessions can be resumed/viewed over WS and what events they produce (local-viewer events are LOCAL-route only).
-* Docker specifics for the homelab: socket in volume vs `/tmp` pointer fallback, uid, `gateway.api_port` pin, `network_mode`.
+* Docker specifics for a deployment: socket in volume vs `/tmp` pointer fallback, uid, `gateway.api_port` pin, `network_mode`.
 * Webapp `/api/webapp/socket-ticket` credential requirements for a remote (non-loopback) bridge.
