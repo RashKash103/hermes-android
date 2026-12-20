@@ -118,11 +118,12 @@ fun SettingsRoute(onBack: () -> Unit, onUnpair: () -> Unit, onDevices: () -> Uni
     state,
     onBack,
     SettingsActions(viewModel::setUseHermesColors, viewModel::setThinkingWords, viewModel::setThinkingFaces, viewModel::setAutoFile, onUnpair, onDevices),
+    certificate = { ClientCertificateSection(Modifier.padding(bottom = 16.dp)) },
   )
 }
 
 @Composable
-fun SettingsScreen(state: SettingsUiState, onBack: () -> Unit, actions: SettingsActions) {
+fun SettingsScreen(state: SettingsUiState, onBack: () -> Unit, actions: SettingsActions, certificate: @Composable () -> Unit = {}) {
   val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
   Scaffold(
     modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -208,6 +209,7 @@ fun SettingsScreen(state: SettingsUiState, onBack: () -> Unit, actions: Settings
         trailingContent = { Icon(painterResource(R.drawable.ic_chevron_right), null) },
         modifier = Modifier.padding(bottom = 16.dp).testTag("settings-devices"),
       ) { Text("Devices") }
+      certificate()
       OutlinedButton(onClick = actions.onUnpair, modifier = Modifier.testTag("settings-unpair")) { Text("Unpair this phone") }
     }
   }

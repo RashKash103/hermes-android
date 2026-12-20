@@ -63,7 +63,16 @@ object AppModule {
 
   @Provides
   @Singleton
-  fun okHttp(): OkHttpClient = OkHttpClient.Builder()
+  fun clientCertificate(@ApplicationContext context: Context) = io.github.rashkash103.hermes.core.bridge.ClientCertificate(context)
+
+  @Provides
+  @Singleton
+  fun okHttp(certificate: io.github.rashkash103.hermes.core.bridge.ClientCertificate): OkHttpClient = OkHttpClient.Builder()
+    .apply {
+      // Offers the client certificate, if one was chosen, to a reverse proxy that asks for it.
+      val trust = io.github.rashkash103.hermes.core.bridge.ClientCertificate.systemTrust()
+      sslSocketFactory(io.github.rashkash103.hermes.core.bridge.ClientCertificate.socketFactory(certificate.keyManager, trust), trust)
+    }
     .connectTimeout(15, TimeUnit.SECONDS)
     .readTimeout(30, TimeUnit.SECONDS)
     .writeTimeout(30, TimeUnit.SECONDS)

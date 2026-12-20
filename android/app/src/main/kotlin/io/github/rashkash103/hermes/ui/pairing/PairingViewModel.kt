@@ -83,7 +83,7 @@ class PairingViewModel @Inject constructor(
       val method = invite.auth ?: try {
         bridge.authMethod(invite.bridgeUrl)
       } catch (e: IOException) {
-        _state.update { it.copy(busy = false, invite = null, error = "Couldn't reach the bridge: ${e.message ?: e.javaClass.simpleName}") }
+        _state.update { it.copy(busy = false, invite = null, error = unreachable(e)) }
         return@launch
       }
       when (method) {
@@ -120,7 +120,7 @@ class PairingViewModel @Inject constructor(
         "Set up biometric unlock in Settings first. Hermes asks for your biometrics before approving commands.",
       )
     } catch (e: Exception) {
-      return fail("Couldn't reach the bridge: ${e.message ?: e.javaClass.simpleName}")
+      return fail(unreachable(e))
     }
   }
 
@@ -134,5 +134,19 @@ class PairingViewModel @Inject constructor(
     "invalid_code" -> "That code is wrong, expired, or already used. Run `hermes-android-bridge pair` again."
     "rate_limited" -> "Too many attempts. Wait a minute and try again."
     else -> e.message
+  }
+}
+
+/** Why the bridge couldn't be reached, in words: TLS failures get a hint, not BoringSSL's text. */
+internal fun unreachable(e: Throwable): String {
+  val text = generateSequence(e) { it.cause }.joinToString(" ") { it.message.orEmpty() }
+  return when {
+    "CERTIFICATE_REQUIRED" in text || "BAD_CERTIFICATE" in text || "CERTIFICATE_UNKNOWN" in text ->
+      "The bridge asked for a client certificate this phone didn't give, or didn't accept the one it gave. Choose one under Client certificate."
+    e is javax.net.ssl.SSLHandshakeException && "Trust anchor" in text ->
+      "Couldn't reach the bridge: its server certificate isn't trusted on this phone."
+    e is javax.net.ssl.SSLException ->
+      "Couldn't reach the bridge over TLS. If it's behind a proxy that asks for a client certificate, choose one under Client certificate."
+    else -> "Couldn't reach the bridge: ${e.message ?: e.javaClass.simpleName}"
   }
 }

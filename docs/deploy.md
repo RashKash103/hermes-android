@@ -260,6 +260,15 @@ UnifiedPush pushes are also encrypted for the phone (WebPush, RFC 8291), so the 
 only ciphertext. The foss app needs a UnifiedPush distributor, such as ntfy, installed. Keep `API_SERVER_ENABLED=false` on Hermes; the bridge does not use the
 HTTP API server.
 
+### A client certificate (mutual TLS)
+
+The proxy may also ask for a client certificate, on top of the sign-in. The app offers one from
+Android's credential store: under **Client certificate**, on the pairing screen and in
+Settings, choose an installed certificate, or install one from a `.p12` file first. The key
+stays in the credential store; the app keeps only its name. Every request and the WebSocket
+offer it. Keep the route's DNS record unproxied if a CDN would otherwise end TLS before your
+proxy, since it wouldn't pass the certificate on.
+
 ## Pairing a phone
 
 ```sh

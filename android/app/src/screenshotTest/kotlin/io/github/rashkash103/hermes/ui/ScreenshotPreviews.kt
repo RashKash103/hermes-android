@@ -402,6 +402,15 @@ fun SettingsNoSkin() = HermesTheme(dynamicColor = false) {
   SettingsScreen(SettingsUiState(bridgeUrl = "https://hermes-bridge.example.com"), {}, SettingsActions())
 }
 
+@PreviewTest
+@PhonePreviews
+@Composable
+fun SettingsClientCertificate() = HermesTheme(dynamicColor = false) {
+  SettingsScreen(SettingsUiState(bridgeUrl = "https://hermes-bridge.example.com"), {}, SettingsActions()) {
+    io.github.rashkash103.hermes.ui.settings.ClientCertificateRow("my-phone", {}, {}, {}, androidx.compose.ui.Modifier.padding(bottom = 16.dp))
+  }
+}
+
 /** The running thread in the colours of Hermes' "ares" skin. */
 @PreviewTest
 @PhonePreviews

@@ -88,6 +88,7 @@ fun PairingRoute(initialLink: String?, viewModel: PairingViewModel = hiltViewMod
       onManual = viewModel::offerManual,
       onConfirm = viewModel::pair,
       onDismiss = viewModel::dismissInvite,
+      certificate = { io.github.rashkash103.hermes.ui.settings.ClientCertificateSection(Modifier.widthIn(max = 480.dp)) },
     )
   }
 }
@@ -102,6 +103,8 @@ fun PairingScreen(
   onConfirm: () -> Unit,
   onDismiss: () -> Unit,
   cameraAvailable: Boolean = true,
+  /** The client certificate section: a bridge behind mutual TLS can't be reached without one. */
+  certificate: @Composable () -> Unit = {},
 ) {
   var mode by rememberSaveable { mutableStateOf(if (cameraAvailable) Mode.Scan else Mode.Type) }
   Scaffold { padding ->
@@ -162,6 +165,7 @@ fun PairingScreen(
           Text(it, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
         }
       }
+      certificate()
     }
   }
 
