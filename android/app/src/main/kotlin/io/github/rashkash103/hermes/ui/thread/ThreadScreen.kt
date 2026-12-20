@@ -516,7 +516,8 @@ fun ThreadScreen(
           onRegenerate = events.onRegenerate.takeIf { !transcript.running && state.canSend },
           onBranch = events.onBranch.takeIf { !transcript.running && state.canSend },
           turnEnds = io.github.rashkash103.hermes.ui.components.turnEnds(transcript.items, transcript.running),
-          unanswered = io.github.rashkash103.hermes.ui.components.unanswered(transcript.items, transcript.running),
+          // Main also takes messages from Matrix, answered where the app may not see the turn run.
+          unanswered = io.github.rashkash103.hermes.ui.components.unanswered(transcript.items, transcript.running).takeUnless { state.isMain },
           onCheck = events.onCheck,
           onResend = events.onResend.takeIf { state.canSend },
           artifactVersions = io.github.rashkash103.hermes.ui.artifacts.ToolArtifacts.versions(transcript.items),
