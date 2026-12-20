@@ -217,7 +217,21 @@ fun ControlSheet(control: SessionControl, which: String, onAction: (String) -> U
           g.lastVerdict?.let { Text("Last check: $it", style = MaterialTheme.typography.labelMedium, color = dim) }
           if (g.subgoals.isNotEmpty()) {
             Text("Subgoals", style = MaterialTheme.typography.titleSmall)
-            g.subgoals.forEachIndexed { i, s -> Text("${i + 1}. $s", style = MaterialTheme.typography.bodyMedium) }
+            g.subgoals.forEachIndexed { i, s ->
+              // Hermes v1.0.8 marks each once the judge has evidence: "✓ " met, "○ " not yet.
+              val (met, text) = subgoalMark(s)
+              androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                if (met != null) {
+                  androidx.compose.material3.Icon(
+                    androidx.compose.ui.res.painterResource(if (met) io.github.rashkash103.hermes.R.drawable.ic_check_circle else io.github.rashkash103.hermes.R.drawable.ic_radio_button_unchecked),
+                    contentDescription = if (met) "Met" else "Not yet",
+                    tint = if (met) MaterialTheme.colorScheme.primary else dim,
+                    modifier = Modifier.padding(end = 8.dp).size(16.dp),
+                  )
+                }
+                Text("${i + 1}. $text", style = MaterialTheme.typography.bodyMedium)
+              }
+            }
           }
           when (g.status) {
             "active" -> Actions("Pause" to "goal.pause", destructive = "Clear goal" to "goal.clear")
@@ -724,4 +738,11 @@ private fun ContextRow(color: androidx.compose.ui.graphics.Color, label: String,
       modifier = Modifier.width(48.dp),
     )
   }
+}
+
+/** A subgoal's judge mark, if Hermes gave one ("✓ " met, "○ " not yet), and its text. */
+internal fun subgoalMark(s: String): Pair<Boolean?, String> = when {
+  s.startsWith("✓ ") -> true to s.removePrefix("✓ ")
+  s.startsWith("○ ") -> false to s.removePrefix("○ ")
+  else -> null to s
 }

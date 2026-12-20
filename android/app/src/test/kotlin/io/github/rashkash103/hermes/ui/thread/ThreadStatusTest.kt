@@ -12,6 +12,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ThreadStatusTest {
+  @Test
+  fun subgoalMarksFromHermesBecomeIcons() {
+    assertEquals(true to "Tests pass", subgoalMark("✓ Tests pass"))
+    assertEquals(false to "Docs updated", subgoalMark("○ Docs updated"))
+    // Before the judge has evidence (and on v1.0.7) there's no mark.
+    assertEquals(null to "Ship it", subgoalMark("Ship it"))
+  }
+
   private fun todos(vararg statuses: String) = TodoList(statuses.mapIndexed { i, s -> Todo("$i", "Task $i", s, null) }, 1)
 
   @Test
