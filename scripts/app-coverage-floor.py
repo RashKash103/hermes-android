@@ -16,7 +16,7 @@ FLOORS = {
     "data": 80,
     "core/rpc": 85,
     "core/auth": 80,
-    "core/bridge": 55,
+    "core/bridge": 60,
 }
 
 

@@ -187,3 +187,12 @@ dependencies {
   kspAndroidTest(libs.kotlin.metadata.jvm)
   androidTestImplementation(libs.kotlinx.coroutines.test)
 }
+
+// Robolectric loads classes through its own class loader; without this, JaCoCo leaves every
+// class a Robolectric test touches out of the coverage report.
+tasks.withType<Test>().configureEach {
+  extensions.configure<JacocoTaskExtension> {
+    isIncludeNoLocationClasses = true
+    excludes = listOf("jdk.internal.*")
+  }
+}
