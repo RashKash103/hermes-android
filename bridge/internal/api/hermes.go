@@ -12,6 +12,7 @@ import (
 
 	"github.com/RashKash103/hermes-android/bridge/internal/auth"
 	"github.com/RashKash103/hermes-android/bridge/internal/hermesadmin"
+	"github.com/RashKash103/hermes-android/bridge/internal/installer"
 )
 
 // HermesAdmin is hermesadmin.Client: edits to Hermes' soul, its learned memory and its curator.
@@ -178,4 +179,68 @@ func (s *Server) adminEdit(w http.ResponseWriter, r *http.Request, action, targe
 		s.log().Error(action, "err", err)
 		writeError(w, http.StatusServiceUnavailable, "gateway_unavailable", "couldn't reach Hermes")
 	}
+}
+
+// install adds, removes or switches an MCP server or plugin through the configured installer
+// (contract/installer.md). Approval key, audited, like the edits above: what Hermes can run is the
+// user's call.
+func (s *Server) install(w http.ResponseWriter, r *http.Request) {
+	if s.Installer == nil {
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "")
+		return
+	}
+	var req installer.Request
+	if !s.adminRequest(w, r, &req, 0) {
+		return
+	}
+	if err := req.Validate(); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	if kt, ok := s.Installer.(installer.KeyTaker); req.Key != "" && (!ok || !kt.TakesKeys()) {
+		writeError(w, http.StatusBadRequest, "keys_unsupported", "this bridge can't send keys: it has no public key to encrypt them with")
+		return
+	}
+	res, err := s.Installer.Install(r.Context(), req)
+	outcome := res.Status
+	if err != nil {
+		outcome = "error"
+	} else if res.Message != "" {
+		outcome += ": " + res.Message
+	}
+	// Never the key itself.
+	detail := strings.TrimSpace(strings.Join([]string{req.URL, req.Command, strings.Join(req.Args, " "), req.Source, req.Ref}, " "))
+	if req.Key != "" {
+		detail += " (with a key)"
+	}
+	if res.URL != "" {
+		detail += "\n" + res.URL
+	}
+	device, _ := auth.FromContext(r.Context())
+	action := "hermes.install." + req.Kind + "." + req.Action
+	if aerr := s.Store.Audit(r.Context(), device.Device.ID, req.Name, action, outcome+"\n"+s.Installer.Describe()+" "+detail); aerr != nil {
+		s.log().Error("audit install", "err", aerr)
+	}
+	s.log().Info("install", "device", device.Device.ID, "action", action, "name", req.Name, "installer", s.Installer.Describe(), "status", res.Status)
+	switch {
+	case err != nil:
+		s.log().Error(action, "err", err)
+		writeError(w, http.StatusServiceUnavailable, "gateway_unavailable", "couldn't reach Hermes")
+	case res.Status == installer.StatusFailed:
+		writeError(w, http.StatusConflict, "not_applied", res.Message)
+	default:
+		writeJSON(w, http.StatusOK, res)
+	}
+}
+
+// installerInfo says which installer carries out installs, so the app can say whether a change
+// applies now or is proposed for review, and whether MCP servers can be switched on and off.
+func (s *Server) installerInfo(w http.ResponseWriter, _ *http.Request) {
+	if s.Installer == nil {
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "")
+		return
+	}
+	d := s.Installer.Describe()
+	kt, ok := s.Installer.(installer.KeyTaker)
+	writeJSON(w, http.StatusOK, map[string]any{"installer": d, "mcp_toggle": d != "hermes", "keys": ok && kt.TakesKeys()})
 }

@@ -288,6 +288,26 @@ sleep 2
 scroll_to "Plugins &amp; MCP"
 tap "Plugins &amp; MCP"
 wait_for "41 tools" 30
+
+echo "== An MCP server, added with biometrics"
+tap "Add"
+wait_for "Add to Hermes" 15
+tap "Name"
+sleep 1
+adb shell input text "weather"
+tap "URL or command"
+sleep 1
+adb shell input text "https://weather.example/mcp"
+hide_keyboard
+wait_for 'text="Add server"' 15
+tap "Add server"
+deadline=$((SECONDS + 60))
+until grep -qF "Hermes has weather now." <<<"$(dump)"; do
+  ((SECONDS < deadline)) || fail "the MCP server wasn't added"
+  adb emu finger touch 1 >/dev/null 2>&1 || true
+  sleep 2
+done
+wait_for 'text="weather"' 15
 adb shell input keyevent KEYCODE_BACK
 
 echo "== Hermes' soul, edited with biometrics"
@@ -313,6 +333,15 @@ until grep -qF "New threads use it" <<<"$(dump)"; do
   sleep 2
 done
 wait_for "Be kind." 15
+adb shell input keyevent KEYCODE_BACK
+
+echo "== Activity: what this phone did"
+sleep 2
+scroll_to "What your phones approved, changed and installed."
+tap "What your phones approved, changed and installed."
+wait_for "Changed Hermes" 30
+wait_for "Added an MCP server" 15
+wait_for "This phone" 15
 adb shell input keyevent KEYCODE_BACK
 
 echo "PASS"

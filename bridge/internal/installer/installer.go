@@ -1,0 +1,218 @@
+// Package installer adds, removes and turns on or off Hermes' MCP servers and plugins, for the
+// app's signed requests (contract/installer.md). Which installer carries a change out is bridge
+// config: Hermes itself by default, or a Hermes plugin that proposes the change elsewhere (a pull
+// request to a config repository, say), for setups where an in-place change would be overwritten.
+package installer
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+
+	"filippo.io/age"
+	"github.com/coder/websocket"
+
+	"github.com/RashKash103/hermes-android/bridge/internal/gateway"
+	"github.com/RashKash103/hermes-android/bridge/internal/keys"
+)
+
+// Kinds and actions of a Request.
+const (
+	KindMCP    = "mcp"
+	KindPlugin = "plugin"
+
+	ActionAdd     = "add"
+	ActionRemove  = "remove"
+	ActionEnable  = "enable"
+	ActionDisable = "disable"
+)
+
+// Statuses of a Result.
+const (
+	StatusApplied  = "applied"
+	StatusProposed = "proposed"
+	StatusFailed   = "failed"
+)
+
+// Request is one change, as the app sends it and as an installer plugin receives it.
+type Request struct {
+	Kind    string   `json:"kind"`
+	Action  string   `json:"action"`
+	Name    string   `json:"name"`
+	URL     string   `json:"url,omitempty"`
+	Command string   `json:"command,omitempty"`
+	Args    []string `json:"args,omitempty"`
+	Source  string   `json:"source,omitempty"`
+	Ref     string   `json:"ref,omitempty"`
+	// Key is an MCP server's API key, from the app only: an installer plugin never receives it,
+	// only KeyName and KeyAge. KeyEnv is the variable a stdio server reads it from, if it wants
+	// one by a name of its own.
+	Key    string `json:"key,omitempty"`
+	KeyEnv string `json:"key_env,omitempty"`
+	// Set by the bridge for an installer plugin: the variable the key is stored under
+	// (MCP_<NAME>_API_KEY) and the key encrypted with age to the configured public key.
+	KeyName string `json:"key_name,omitempty"`
+	KeyAge  string `json:"key_age,omitempty"`
+}
+
+// Result is how a change went.
+type Result struct {
+	Status  string `json:"status"`
+	Message string `json:"message,omitempty"`
+	URL     string `json:"url,omitempty"`
+}
+
+var (
+	namePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
+	refPattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_./-]{0,127}$`)
+	// A git URL, or GitHub's owner/repo shorthand, as Hermes' plugin install takes.
+	sourcePattern = regexp.MustCompile(`^(https://[^\s]+|[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*)$`)
+)
+
+// Validate checks a request has what its kind and action need, and nothing else.
+func (r Request) Validate() error {
+	if r.Kind != KindMCP && r.Kind != KindPlugin {
+		return errors.New("kind must be mcp or plugin")
+	}
+	switch r.Action {
+	case ActionAdd, ActionRemove, ActionEnable, ActionDisable:
+	default:
+		return errors.New("action must be add, remove, enable or disable")
+	}
+	if !namePattern.MatchString(r.Name) {
+		return errors.New("name must be 1-64 letters, digits, '.', '_' or '-'")
+	}
+	if r.KeyName != "" || r.KeyAge != "" {
+		return errors.New("key_name and key_age are set by the bridge")
+	}
+	if r.Key != "" || r.KeyEnv != "" {
+		if r.Kind != KindMCP || r.Action != ActionAdd || r.Key == "" {
+			return errors.New("a key goes only with adding an MCP server")
+		}
+		if len(r.Key) > keys.MaxValue || strings.ContainsAny(r.Key, "\r\n") {
+			return errors.New("the key is too long, or spans lines")
+		}
+		if r.KeyEnv != "" && (r.Command == "" || !keys.ValidName(r.KeyEnv)) {
+			return errors.New("key_env names a stdio server's variable: capitals, digits and '_'")
+		}
+	}
+	adding := r.Action == ActionAdd
+	switch {
+	case r.Kind == KindMCP && adding:
+		if (r.URL == "") == (r.Command == "") {
+			return errors.New("an MCP server needs a url or a command")
+		}
+		if r.URL != "" && (!strings.HasPrefix(r.URL, "https://") && !strings.HasPrefix(r.URL, "http://") || len(r.URL) > 2048 || strings.ContainsAny(r.URL, " \t\n")) {
+			return errors.New("url must be an http(s) URL")
+		}
+		if len(r.Command) > 256 || len(r.Args) > 32 {
+			return errors.New("command or args too long")
+		}
+		for _, a := range r.Args {
+			if len(a) > 512 {
+				return errors.New("an argument is too long")
+			}
+		}
+		if r.URL != "" && len(r.Args) > 0 {
+			return errors.New("args go with a command")
+		}
+		if r.Source != "" || r.Ref != "" {
+			return errors.New("source and ref are for plugins")
+		}
+	case r.Kind == KindPlugin && adding:
+		if !sourcePattern.MatchString(r.Source) || len(r.Source) > 2048 {
+			return errors.New("source must be a git https URL or owner/repo")
+		}
+		if r.Ref != "" && !refPattern.MatchString(r.Ref) {
+			return errors.New("ref must be a tag, branch or commit")
+		}
+		if r.URL != "" || r.Command != "" || len(r.Args) > 0 {
+			return errors.New("url, command and args are for MCP servers")
+		}
+	default:
+		if r.URL != "" || r.Command != "" || len(r.Args) > 0 || r.Source != "" || r.Ref != "" {
+			return fmt.Errorf("%s takes only a name", r.Action)
+		}
+	}
+	return nil
+}
+
+// KeyTaker is an Installer that says whether requests may carry a key.
+type KeyTaker interface{ TakesKeys() bool }
+
+// Installer carries a request out. An error means it couldn't be asked (Hermes unreachable, say);
+// a change it refused is a Result with StatusFailed.
+type Installer interface {
+	Install(ctx context.Context, r Request) (Result, error)
+	// Describe says which installer this is, for the app: "hermes" or "plugin:<id>".
+	Describe() string
+}
+
+// caller makes one gateway call on a fresh socket.
+type caller struct{ Dialer *gateway.Dialer }
+
+func (c caller) call(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	conn, err := c.Dialer.Dial(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.WS.Close(websocket.StatusNormalClosure, "done")
+	return gateway.Call(ctx, conn.WS, 1, method, params)
+}
+
+// Plugin hands each request to plugin.<ID>.install, a Hermes plugin's RPC (contract/installer.md).
+// A key in the request reaches the plugin only encrypted to Recipient; without one, requests with
+// a key are refused.
+type Plugin struct {
+	ID        string
+	Dialer    *gateway.Dialer
+	Recipient age.Recipient
+}
+
+// TakesKeys reports whether a request may carry a key.
+func (p *Plugin) TakesKeys() bool { return p.Recipient != nil }
+
+// Describe implements Installer.
+func (p *Plugin) Describe() string { return "plugin:" + p.ID }
+
+// Install implements Installer.
+func (p *Plugin) Install(ctx context.Context, r Request) (Result, error) {
+	if r.Key != "" {
+		if p.Recipient == nil {
+			return Result{Status: StatusFailed, Message: "The bridge has no public key to encrypt keys with, so it can't send one."}, nil
+		}
+		sealed, err := keys.Encrypt(p.Recipient, r.Key)
+		if err != nil {
+			return Result{}, err
+		}
+		r.KeyName, r.KeyAge, r.Key = keys.EnvName(r.Name), sealed, ""
+	}
+	raw, err := caller{p.Dialer}.call(ctx, "plugin."+p.ID+".install", r)
+	if err != nil {
+		var rpc *gateway.RPCError
+		if errors.As(err, &rpc) {
+			return Result{Status: StatusFailed, Message: rpc.Message}, nil
+		}
+		return Result{}, err
+	}
+	var res Result
+	if json.Unmarshal(raw, &res) != nil {
+		return Result{}, fmt.Errorf("plugin.%s.install: unexpected result %s", p.ID, raw)
+	}
+	switch res.Status {
+	case StatusApplied, StatusFailed:
+	case StatusProposed:
+		if res.URL != "" && !strings.HasPrefix(res.URL, "https://") {
+			res.URL = "" // the app opens it: only https
+		}
+	default:
+		return Result{}, fmt.Errorf("plugin.%s.install: unknown status %q", p.ID, res.Status)
+	}
+	if len(res.Message) > 2000 {
+		res.Message = res.Message[:2000]
+	}
+	return res, nil
+}

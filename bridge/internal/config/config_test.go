@@ -19,7 +19,7 @@ func TestDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c.Listen != ":8080" || c.ControlSocket != "/opt/data/gateway.sock" || c.PairingTTL != 5*time.Minute ||
-		c.UnifiedPushEnabled() || c.LogFormat != "json" {
+		c.UnifiedPushEnabled() || c.LogFormat != "json" || c.InstallerPlugin != "" {
 		t.Fatalf("%+v", c)
 	}
 }
@@ -30,11 +30,13 @@ func TestOverrides(t *testing.T) {
 		"HERMES_BRIDGE_PUBLIC_URL":  "https://hermes.vpn.example/",
 		"UNIFIEDPUSH_ALLOWED_HOSTS": " ntfy.example , ntfy2.example",
 		"HERMES_BRIDGE_PAIRING_TTL": "2m",
+		"HERMES_BRIDGE_INSTALLER":   "plugin:config-repo",
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.ControlSocket != "/data/gateway.sock" || c.PublicURL != "https://hermes.vpn.example" || c.PairingTTL != 2*time.Minute {
+	if c.ControlSocket != "/data/gateway.sock" || c.PublicURL != "https://hermes.vpn.example" || c.PairingTTL != 2*time.Minute ||
+		c.InstallerPlugin != "config-repo" {
 		t.Fatalf("%+v", c)
 	}
 	if got := c.UnifiedPushAllowList(); len(got) != 2 || got[1] != "ntfy2.example" {
@@ -56,6 +58,9 @@ func TestInvalid(t *testing.T) {
 		"oidc":       {"HERMES_BRIDGE_AUTH": "oidc", "HERMES_BRIDGE_OIDC_ISSUER": "https://idp.example"},
 		"token":      {"HERMES_BRIDGE_AUTH": "token"},
 		"basic":      {"HERMES_BRIDGE_AUTH": "basic"},
+		"installer":  {"HERMES_BRIDGE_INSTALLER": "git"},
+		"plugin id":  {"HERMES_BRIDGE_INSTALLER": "plugin:../evil"},
+		"no plugin":  {"HERMES_BRIDGE_INSTALLER": "plugin:"},
 	} {
 		if _, err := FromEnv(env(m)); err == nil {
 			t.Errorf("%s: accepted", name)

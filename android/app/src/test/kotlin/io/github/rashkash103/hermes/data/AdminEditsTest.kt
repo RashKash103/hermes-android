@@ -31,6 +31,14 @@ class AdminEditsTest {
     override suspend fun changeMemory(creds: BridgeCredentials, id: String, content: String?, sign: (ByteArray) -> ByteArray) =
       record(if (content == null) "forget $id" else "edit $id: $content", sign)
     override suspend fun pauseCurator(creds: BridgeCredentials, paused: Boolean, sign: (ByteArray) -> ByteArray) = record("curator paused=$paused", sign)
+    var result = InstallResult("applied", "Hermes has weather now.")
+    var info: InstallerInfo? = InstallerInfo()
+    override suspend fun install(creds: BridgeCredentials, request: InstallRequest, sign: (ByteArray) -> ByteArray): InstallResult {
+      record(request.toJson().toString(), sign)
+      return result
+    }
+    override suspend fun installer(creds: BridgeCredentials) = info ?: throw BridgeException(404, "not_found", "")
+    override suspend fun audit(creds: BridgeCredentials) = listOf(AuditEntry("2026-12-20T10:00:00Z", "phone", true, "hermes.install.mcp.add", "proposed: Opened PR #3"))
   }
 
   private val prompts = mutableListOf<Pair<String, String>>()
@@ -85,5 +93,72 @@ class AdminEditsTest {
   fun anUnpairedPhoneDoesntAsk() = runTest {
     assertEquals(EditOutcome.Failed("This phone isn't paired"), edits(Remote(), paired = false).saveSoul("x", "abc"))
     assertTrue(prompts.isEmpty())
+  }
+
+  @Test
+  fun installsSayWhatTheyDoAndPassOnAProposal() = runTest {
+    val remote = Remote()
+    val e = edits(remote)
+    val add = InstallRequest.addMcp("weather", "https://weather.example/mcp")!!
+    assertEquals(EditOutcome.Installed("Hermes has weather now.", null, false), e.install(add, proposes = false))
+    assertEquals("""{"kind":"mcp","action":"add","name":"weather","url":"https://weather.example/mcp"}""", remote.sent.single())
+    assertEquals("Give Hermes the MCP server weather?" to "https://weather.example/mcp. Hermes can use its tools in every thread.", prompts.last())
+
+    remote.result = InstallResult("proposed", "Opened a pull request.", "https://git.example/config/pull/7")
+    val plugin = InstallRequest.addPlugin("someone/recipes", "v1.2.0")!!
+    assertEquals(EditOutcome.Installed("Opened a pull request.", "https://git.example/config/pull/7", true), e.install(plugin, proposes = true))
+    assertEquals("Install the plugin recipes?" to "From someone/recipes at v1.2.0. A plugin runs its code inside Hermes. This proposes it for review.", prompts.last())
+    // Only an https link is offered to open.
+    remote.result = InstallResult("proposed", "Proposed.", "javascript:alert(1)")
+    assertEquals(EditOutcome.Installed("Proposed.", null, true), e.install(plugin, proposes = true))
+    // A refusal says why.
+    remote.fail = BridgeException(409, "not_applied", "server 'weather' already exists")
+    assertEquals(EditOutcome.Failed("server 'weather' already exists"), e.install(add, proposes = false))
+  }
+
+  @Test
+  fun anOldBridgeHasNoInstaller() = runTest {
+    assertEquals("", edits(Remote().apply { info = null }).installer().installer)
+    assertEquals(true, edits(Remote().apply { info = InstallerInfo("plugin:config-repo", true) }).installer().proposes)
+  }
+
+  @Test
+  fun whatTheUserTypedBecomesARequest() {
+    assertEquals(InstallRequest(InstallRequest.Kind.MCP, InstallRequest.Action.ADD, "files", command = "npx", args = listOf("-y", "server-fs", "/notes")),
+      InstallRequest.addMcp(" files ", "npx  -y server-fs /notes"))
+    assertEquals(null, InstallRequest.addMcp("../x", "https://a.example"))
+    assertEquals(null, InstallRequest.addMcp("x", "https://a.example/ b"))
+    assertEquals(null, InstallRequest.addMcp("x", "  "))
+    assertEquals("recipes", InstallRequest.addPlugin("https://github.com/someone/recipes.git")!!.name)
+    assertEquals(null, InstallRequest.addPlugin("-c/x"))
+    assertEquals(null, InstallRequest.addPlugin("someone/recipes", "-x"))
+    assertEquals(null, InstallRequest.addPlugin("recipes"))
+  }
+
+  @Test
+  fun aKeyGoesInTheRequestButNeverInThePrompt() = runTest {
+    val remote = Remote()
+    val add = InstallRequest.addMcp("gh", "npx -y gh-mcp@1.0.0", key = " ghp_secret ", keyEnv = "GITHUB_TOKEN")!!
+    edits(remote).install(add, proposes = true)
+    assertEquals(
+      """{"kind":"mcp","action":"add","name":"gh","command":"npx","args":["-y","gh-mcp@1.0.0"],"key":"ghp_secret","key_env":"GITHUB_TOKEN"}""",
+      remote.sent.single(),
+    )
+    assertEquals(false, prompts.last().second.contains("ghp_secret"))
+    assertEquals(true, prompts.last().second.contains("with its key"))
+    assertEquals(false, add.toString().contains("ghp_secret"))
+    // A variable name only with a key, for a command, and in capitals.
+    assertEquals(null, InstallRequest.addMcp("gh", "npx gh-mcp@1", keyEnv = "GITHUB_TOKEN"))
+    assertEquals(null, InstallRequest.addMcp("gh", "npx gh-mcp@1", key = "k", keyEnv = "token"))
+    assertEquals(null, InstallRequest.addMcp("w", "https://a.example", key = "a\nb"))
+    assertEquals(null, InstallRequest.addMcp("w", "https://a.example", key = "k").let { it?.keyEnv })
+  }
+
+  @Test
+  fun activitySaysWhatHappened() = runTest {
+    val e = edits(Remote()).activity().single()
+    assertEquals("Added an MCP server", e.title)
+    assertEquals("Answered an approval: once", AuditEntry("t", "p", action = "approval.once").title)
+    assertEquals("Turned off a plugin", AuditEntry("t", "p", action = "hermes.install.plugin.disable").title)
   }
 }

@@ -29,6 +29,12 @@ type adminState struct {
 	soul    string
 	learned map[string]string
 	paused  bool
+	// install.go's
+	mcp      []fakeMCP
+	plugins  []fakePlugin
+	reloads  int
+	mcpKeys  map[string]string
+	installs []string
 }
 
 func (a *adminState) init() {
@@ -130,6 +136,9 @@ func (s *Server) adminCall(method string, params json.RawMessage) (any, *rpcErro
 	if v, ok := s.adminEdit(method, params); ok {
 		return plugin(v)
 	}
+	if v, e, ok := s.installCall(method, params); ok {
+		return v, e, ok
+	}
 	s.admin.mu.Lock()
 	s.admin.init()
 	soul, paused := s.admin.soul, s.admin.paused
@@ -213,18 +222,6 @@ func (s *Server) adminCall(method string, params json.RawMessage) (any, *rpcErro
 			kind = "memory"
 		}
 		return map[string]any{"ok": true, "kind": kind, "id": p.ID, "label": p.ID, "content": text}, nil, true
-	case "mcp.servers.list":
-		return map[string]any{"servers": []map[string]any{{"name": "github", "transport": "http", "url": "https://api.githubcopilot.com/mcp/",
-			"command": nil, "args": []string{}, "env": []string{"MCP_GITHUB_API_KEY"}, "auth": "bearer", "oauth_tokens_present": false,
-			"enabled": true, "tools": nil, "source": "config", "plugin": nil}}}, nil, true
-	case "mcp.servers.status":
-		return map[string]any{"servers": []map[string]any{{"name": "github", "transport": "http", "tools": 41, "connected": true,
-			"disabled": false, "status": "connected", "needs_auth": false, "source": "config", "plugin": nil}}, "checked_at": float64(time.Now().Unix())}, nil, true
-	case "plugins.manage":
-		return map[string]any{"ok": true, "plugins": []map[string]any{
-			{"name": "hermes-android", "key": "hermes-android", "version": "0.1.0", "description": "Tells the Hermes Android bridge which prompts are open.", "source": "user", "status": "enabled"},
-			{"name": "disk-cleanup", "key": "disk-cleanup", "version": "2.0.0", "description": "Auto-track and clean up ephemeral files.", "source": "bundled", "status": "disabled"},
-		}, "user_count": 1, "bundled_count": 1}, nil, true
 	}
 	return nil, nil, false
 }

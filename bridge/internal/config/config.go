@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -59,7 +60,19 @@ type Config struct {
 	// MainKey pins the Hermes session key of the Main thread, for setups with more than one
 	// Matrix DM. HERMES_BRIDGE_MAIN_KEY, default: the only Matrix DM.
 	MainKey string
+	// InstallerPlugin, if set, is the Hermes plugin whose plugin.<id>.install carries out the app's
+	// installs (contract/installer.md), for a Hermes whose config is deployed from elsewhere.
+	// HERMES_BRIDGE_INSTALLER: "hermes" (the default: Hermes makes each change itself) or
+	// "plugin:<id>". Chosen here only: a plugin can't make itself the installer.
+	InstallerPlugin string
+	// KeyRecipient is the post-quantum age public key (age1pq1...) an installer plugin's keys are encrypted to.
+	// HERMES_BRIDGE_KEY_RECIPIENT; without it, installs through a plugin can't carry a key. The
+	// private key belongs where Hermes starts (decrypt-keys), never with the bridge.
+	KeyRecipient string
 }
+
+// installerPlugin is a Hermes plugin id, as HERMES_BRIDGE_INSTALLER names one.
+var installerPlugin = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
 // FromEnv reads the configuration. getenv is usually os.Getenv.
 func FromEnv(getenv func(string) string) (*Config, error) {
@@ -123,6 +136,17 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 		}
 	default:
 		return nil, errors.New("HERMES_BRIDGE_AUTH must be none, oidc, token or basic")
+	}
+	switch inst := get("HERMES_BRIDGE_INSTALLER", "hermes"); {
+	case inst == "hermes":
+	case strings.HasPrefix(inst, "plugin:") && installerPlugin.MatchString(strings.TrimPrefix(inst, "plugin:")):
+		c.InstallerPlugin = strings.TrimPrefix(inst, "plugin:")
+	default:
+		return nil, errors.New("HERMES_BRIDGE_INSTALLER must be hermes or plugin:<id> (lowercase letters, digits, '-', '_')")
+	}
+	c.KeyRecipient = get("HERMES_BRIDGE_KEY_RECIPIENT", "")
+	if c.KeyRecipient != "" && !strings.HasPrefix(c.KeyRecipient, "age1pq1") {
+		return nil, errors.New("HERMES_BRIDGE_KEY_RECIPIENT must be a post-quantum age public key (age1pq1..., from age-keygen -pq)")
 	}
 	if c.LogFormat != "json" && c.LogFormat != "text" {
 		return nil, errors.New("HERMES_BRIDGE_LOG_FORMAT must be json or text")

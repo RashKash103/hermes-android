@@ -488,6 +488,15 @@ def _admin():
     return admin
 
 
+def install(params=None, **kw) -> dict:
+    """``plugin.hermes-android.install``: install.install, the bridge's installer."""
+    try:
+        from . import install as mod
+    except ImportError:  # loaded as a lone module in tests
+        import install as mod  # type: ignore[no-redef]
+    return mod.install(params, **kw)
+
+
 def usage(params=None, **kw) -> dict:
     """``plugin.hermes-android.usage``: admin.usage."""
     return _admin().usage(params, **kw)
@@ -740,6 +749,7 @@ def register(ctx) -> None:
     ctx.register_rpc("soul_write", soul_write)
     ctx.register_rpc("memory_change", memory_change)
     ctx.register_rpc("curator_pause", curator_pause)
+    ctx.register_rpc("install", install)
     # Only where the app can show it: gateway sessions run with the CLI's toolsets.
     ctx.register_tool(
         name="show_artifact", toolset="hermes-android", schema=SHOW_ARTIFACT_SCHEMA, handler=show_artifact,

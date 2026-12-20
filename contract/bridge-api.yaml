@@ -545,6 +545,64 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/EditRefused" }
         "503": { $ref: "#/components/responses/Error" }
+  /v1/hermes/install:
+    post:
+      summary: Add, remove, or switch on or off an MCP server or plugin
+      description: >-
+        Approval key, audited. Carried out by the configured installer, Hermes itself or an
+        installer plugin; see contract/installer.md. No secret travels this way.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [kind, action, name]
+              properties:
+                kind: { type: string, enum: [mcp, plugin] }
+                action: { type: string, enum: [add, remove, enable, disable] }
+                name: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$" }
+                url: { type: string, description: "mcp add: an http(s) MCP server" }
+                command: { type: string, description: "mcp add: a stdio server's command, instead of url" }
+                args: { type: array, maxItems: 32, items: { type: string } }
+                source: { type: string, description: "plugin add: a git https URL or owner/repo" }
+                ref: { type: string, description: "plugin add: a tag, branch or commit" }
+                key: { type: string, maxLength: 4096, description: "mcp add: the server's API key; never stored by the bridge or audited" }
+                key_env: { type: string, pattern: "^[A-Z][A-Z0-9_]{0,127}$", description: "mcp add with command and key: the variable the server reads it from" }
+      responses:
+        "200":
+          description: Applied, or proposed for review
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, enum: [applied, proposed] }
+                  message: { type: string }
+                  url: { type: string, description: "proposed: where to review it (https)" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/EditRefused" }
+        "503": { $ref: "#/components/responses/Error" }
+  /v1/hermes/installer:
+    get:
+      summary: Which installer carries out installs
+      responses:
+        "200":
+          description: The installer
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [installer, mcp_toggle, keys]
+                properties:
+                  installer: { type: string, description: "hermes, or plugin:<id>" }
+                  mcp_toggle: { type: boolean, description: "whether MCP servers can be switched on and off" }
+                  keys: { type: boolean, description: "whether a new server may carry an API key" }
+        "401": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /v1/progress/{ref}:
     get:
       summary: A progress tracker the hermes-android plugin keeps, by its ref
@@ -636,6 +694,34 @@ paths:
                         last_seen_at: { type: [string, "null"], format: date-time }
                         push: { enum: [fcm, unifiedpush, none] }
                         this_device: { type: boolean, description: The phone that asked }
+  /v1/audit:
+    get:
+      summary: What the caller's user's phones did with their approval keys, newest first
+      description: >-
+        The bridge's audit log, read-only: approvals, edits, installs, invites and unpairings, as
+        recorded when they happened. At most 200 entries; other users' entries aren't shown. An
+        API key is never in it.
+      responses:
+        "200":
+          description: Entries
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [entries]
+                properties:
+                  entries:
+                    type: array
+                    maxItems: 200
+                    items:
+                      type: object
+                      required: [at, device, this_device, action, detail]
+                      properties:
+                        at: { type: string, format: date-time }
+                        device: { type: string, description: The phone's name }
+                        this_device: { type: boolean, description: The phone that asked }
+                        action: { type: string, examples: [approval.once, hermes.soul, hermes.install.mcp.add] }
+                        detail: { type: string, description: What was done and its outcome, one item per line }
   /v1/devices/{id}:
     delete:
       summary: Unpair one of the user's phones, this one included

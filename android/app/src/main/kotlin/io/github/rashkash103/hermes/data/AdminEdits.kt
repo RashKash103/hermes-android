@@ -15,11 +15,23 @@ interface AdminRemote {
   suspend fun changeMemory(creds: BridgeCredentials, id: String, content: String?, sign: (ByteArray) -> ByteArray)
 
   suspend fun pauseCurator(creds: BridgeCredentials, paused: Boolean, sign: (ByteArray) -> ByteArray)
+
+  /** Adds, removes or switches an MCP server or plugin through the bridge's installer. */
+  suspend fun install(creds: BridgeCredentials, request: InstallRequest, sign: (ByteArray) -> ByteArray): InstallResult
+
+  /** Which installer the bridge uses. */
+  suspend fun installer(creds: BridgeCredentials): InstallerInfo
+
+  /** The bridge's record of what this user's phones approved, changed and installed. */
+  suspend fun audit(creds: BridgeCredentials): List<AuditEntry>
 }
 
 /** How an edit went. */
 sealed interface EditOutcome {
   data object Done : EditOutcome
+
+  /** Done, with what the installer said: applied now, or proposed for review at [url]. */
+  data class Installed(val message: String, val url: String?, val proposed: Boolean) : EditOutcome
 
   /** The user backed out of the biometric prompt: nothing was sent. */
   data object Cancelled : EditOutcome
@@ -43,25 +55,75 @@ class AdminEdits(
   private val unlock: suspend (title: String, subtitle: String, signature: Signature) -> Unlock,
 ) {
   suspend fun saveSoul(text: String, base: String): EditOutcome =
-    signed("Change Hermes' soul?", "It applies to new threads.") { creds, sign -> remote.saveSoul(creds, text, base, sign) }
+    signed("Change Hermes' soul?", "It applies to new threads.") { creds, sign -> remote.saveSoul(creds, text, base, sign); EditOutcome.Done }
 
   suspend fun editMemory(id: String, content: String): EditOutcome =
-    signed("Change what Hermes remembers?", content.take(SUBTITLE)) { creds, sign -> remote.changeMemory(creds, id, content, sign) }
+    signed("Change what Hermes remembers?", content.take(SUBTITLE)) { creds, sign -> remote.changeMemory(creds, id, content, sign); EditOutcome.Done }
 
   suspend fun forgetMemory(id: String, content: String): EditOutcome =
-    signed("Make Hermes forget this?", content.take(SUBTITLE)) { creds, sign -> remote.changeMemory(creds, id, null, sign) }
+    signed("Make Hermes forget this?", content.take(SUBTITLE)) { creds, sign -> remote.changeMemory(creds, id, null, sign); EditOutcome.Done }
 
   suspend fun pauseCurator(paused: Boolean): EditOutcome =
     if (paused) {
-      signed("Pause the skill curator?", "Hermes stops tidying the skills it learned until you resume it.") { c, s -> remote.pauseCurator(c, true, s) }
+      signed("Pause the skill curator?", "Hermes stops tidying the skills it learned until you resume it.") { c, s -> remote.pauseCurator(c, true, s); EditOutcome.Done }
     } else {
-      signed("Resume the skill curator?", "Hermes goes back to tidying the skills it learned.") { c, s -> remote.pauseCurator(c, false, s) }
+      signed("Resume the skill curator?", "Hermes goes back to tidying the skills it learned.") { c, s -> remote.pauseCurator(c, false, s); EditOutcome.Done }
     }
+
+  /**
+   * Has the installer make [request]. [proposes] is whether it proposes changes for review rather
+   * than making them, which the prompt says, so the user knows what they're confirming.
+   */
+  suspend fun install(request: InstallRequest, proposes: Boolean): EditOutcome {
+    val (title, detail) = describe(request)
+    val subtitle = if (proposes) "$detail This proposes it for review." else detail
+    return signed(title, subtitle.take(SUBTITLE)) { creds, sign ->
+      val r = remote.install(creds, request, sign)
+      EditOutcome.Installed(r.message, r.url?.takeIf { it.startsWith("https://") }, r.status == "proposed")
+    }
+  }
+
+  /** Which installer the bridge uses; Hermes itself when the bridge is too old to say. */
+  suspend fun installer(): InstallerInfo {
+    val creds = credentials() ?: return InstallerInfo()
+    return try {
+      remote.installer(creds)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      InstallerInfo(installer = "")
+    }
+  }
+
+  /** The bridge's record of what was approved, changed and installed from these phones. */
+  suspend fun activity(): List<AuditEntry> {
+    val creds = credentials() ?: throw IllegalStateException("This phone isn't paired")
+    return try {
+      remote.audit(creds)
+    } catch (e: BridgeException) {
+      throw IllegalStateException(if (e.status == 404) "Update the bridge to see activity here." else e.message)
+    }
+  }
+
+  private fun describe(r: InstallRequest): Pair<String, String> {
+    val mcp = r.kind == InstallRequest.Kind.MCP
+    return when (r.action) {
+      InstallRequest.Action.ADD -> if (mcp) {
+        "Give Hermes the MCP server ${r.name}?" to "${r.url ?: (listOfNotNull(r.command) + r.args).joinToString(" ")}" +
+          (if (r.key != null) ", with its key" else "") + ". Hermes can use its tools in every thread."
+      } else {
+        "Install the plugin ${r.name}?" to "From ${r.source}${r.ref?.let { " at $it" } ?: ""}. A plugin runs its code inside Hermes."
+      }
+      InstallRequest.Action.REMOVE -> "Remove ${r.name}?" to if (mcp) "Hermes stops using its tools." else "Hermes uninstalls the plugin."
+      InstallRequest.Action.ENABLE -> "Turn on ${r.name}?" to "Hermes loads it again."
+      InstallRequest.Action.DISABLE -> "Turn off ${r.name}?" to "Hermes stops loading it, until you turn it back on."
+    }
+  }
 
   private suspend fun signed(
     title: String,
     subtitle: String,
-    send: suspend (BridgeCredentials, (ByteArray) -> ByteArray) -> Unit,
+    send: suspend (BridgeCredentials, (ByteArray) -> ByteArray) -> EditOutcome,
   ): EditOutcome {
     val creds = credentials() ?: return EditOutcome.Failed("This phone isn't paired")
     val signature = try {
@@ -83,7 +145,6 @@ class AdminEdits(
         unlocked.update(data)
         unlocked.sign()
       }
-      EditOutcome.Done
     } catch (e: CancellationException) {
       throw e
     } catch (e: BridgeException) {

@@ -89,6 +89,9 @@ data object SoulKey : NavKey
 data object ExtensionsKey : NavKey
 
 @Serializable
+data object ActivityKey : NavKey
+
+@Serializable
 data object JobsKey : NavKey
 
 /** Every artifact Hermes has shown. */
@@ -326,6 +329,7 @@ private fun PairedDisplay(
           onLearning = { push(LearningKey) },
           onSoul = { push(SoulKey) },
           onExtensions = { push(ExtensionsKey) },
+          onActivity = { push(ActivityKey) },
         )
       }
       entry<ArchivedKey>(metadata = ListDetailSceneStrategy.listPane(detailPlaceholder = { NoThreadOpen() })) {
@@ -345,6 +349,9 @@ private fun PairedDisplay(
       }
       entry<SoulKey>(metadata = ListDetailSceneStrategy.detailPane()) {
         io.github.rashkash103.hermes.ui.admin.SoulRoute(onBack = pop)
+      }
+      entry<ActivityKey>(metadata = ListDetailSceneStrategy.detailPane()) {
+        io.github.rashkash103.hermes.ui.admin.ActivityRoute(onBack = pop)
       }
       entry<ExtensionsKey>(metadata = ListDetailSceneStrategy.detailPane()) {
         io.github.rashkash103.hermes.ui.admin.ExtensionsRoute(onBack = pop)

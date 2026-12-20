@@ -1,5 +1,8 @@
 package io.github.rashkash103.hermes.ui.threads
 
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.rememberCoroutineScope
 import io.github.rashkash103.hermes.core.rpc.ConnectionState
 import io.github.rashkash103.hermes.data.Folder
 import androidx.compose.ui.semantics.customActions
@@ -517,12 +520,23 @@ private fun ThreadRow(
     Box(modifier) { row() }
     return
   }
-  // Swipe toward the start to archive; the list drops the row, and the snackbar can undo it.
+  // Swipe toward the start to archive; the list drops the row, and the snackbar can undo it. If
+  // the row is still here a moment later (archiving failed and the list put it back), it slides
+  // back rather than staying swiped aside.
   val swipe = rememberSwipeToDismissBoxState()
+  val scope = rememberCoroutineScope()
   SwipeToDismissBox(
     state = swipe,
     enableDismissFromStartToEnd = false,
-    onDismiss = { if (it == SwipeToDismissBoxValue.EndToStart) onArchive() },
+    onDismiss = {
+      if (it == SwipeToDismissBoxValue.EndToStart) {
+        onArchive()
+        scope.launch {
+          delay(SWIPE_BACK_MS)
+          swipe.reset()
+        }
+      }
+    },
     backgroundContent = {
       Box(
         Modifier.fillMaxSize().clip(shape).background(colors.tertiaryContainer).padding(horizontal = 24.dp),
@@ -626,3 +640,5 @@ internal fun relativeTime(seconds: Double, now: Instant, zone: ZoneId = ZoneId.s
 /** Enough of a thread to open it from its inbox row. */
 private fun io.github.rashkash103.hermes.data.InboxItem.asThread() =
   ThreadSummary(id = sessionId, title = threadTitle, preview = "", lastReply = "", lastActive = null, running = true, source = null)
+
+private const val SWIPE_BACK_MS = 700L

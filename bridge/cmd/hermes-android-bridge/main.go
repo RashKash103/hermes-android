@@ -17,6 +17,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"log/slog"
@@ -25,6 +26,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"text/tabwriter"
@@ -40,6 +42,8 @@ import (
 	"github.com/RashKash103/hermes-android/bridge/internal/hermesadmin"
 	"github.com/RashKash103/hermes-android/bridge/internal/hermesplugin"
 	"github.com/RashKash103/hermes-android/bridge/internal/inbox"
+	"github.com/RashKash103/hermes-android/bridge/internal/installer"
+	"github.com/RashKash103/hermes-android/bridge/internal/keys"
 	"github.com/RashKash103/hermes-android/bridge/internal/mainthread"
 	"github.com/RashKash103/hermes-android/bridge/internal/memwrites"
 	"github.com/RashKash103/hermes-android/bridge/internal/proxy"
@@ -63,6 +67,10 @@ func run(args []string, out io.Writer, getenv func(string) string) error {
 		args = []string{"serve"}
 	}
 	// Needs no configuration: it runs in an init container that shares only Hermes' data volume.
+	// Also configuration-free: an init container decrypts the stored keys for Hermes' start.
+	if args[0] == "decrypt-keys" {
+		return decryptKeys(args[1:], out)
+	}
 	if args[0] == "install-plugin" {
 		if len(args) != 2 {
 			return errors.New("usage: install-plugin <hermes plugins dir>")
@@ -190,6 +198,10 @@ func serve(ctx context.Context, cfg *config.Config) error {
 		},
 	}
 
+	inst, err := newInstaller(cfg, dialer)
+	if err != nil {
+		return fmt.Errorf("installer: %w", err)
+	}
 	userAuth, err := cfg.UserAuth(&http.Client{Timeout: 15 * time.Second})
 	if err != nil {
 		return fmt.Errorf("sign-in: %w", err)
@@ -221,6 +233,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 		Threads:    &threads.Client{Dialer: dialer, ApprovalOpen: watcher.ApprovalOpen},
 		Memory:     &memwrites.Store{Home: cfg.HermesHome, Dialer: dialer},
 		Hermes:     &hermesadmin.Client{Dialer: dialer},
+		Installer:  inst,
 		Artifacts:  filepath.Join(cfg.HermesHome, "hermes-android", "artifacts"),
 		Inbox:      watcher,
 		Describer:  &inbox.Describer{Dialer: dialer},
@@ -411,4 +424,48 @@ func audit(ctx context.Context, cfg *config.Config, out io.Writer, n int) error 
 		}
 		return tw.Flush()
 	})
+}
+
+// newInstaller is the installer the config names: Hermes itself, or an installer plugin.
+func newInstaller(cfg *config.Config, dialer *gateway.Dialer) (installer.Installer, error) {
+	if cfg.InstallerPlugin != "" {
+		p := &installer.Plugin{ID: cfg.InstallerPlugin, Dialer: dialer}
+		if cfg.KeyRecipient != "" {
+			r, err := keys.ParseRecipient(cfg.KeyRecipient)
+			if err != nil {
+				return nil, err
+			}
+			p.Recipient = r
+		}
+		return p, nil
+	}
+	return &installer.Hermes{Dialer: dialer}, nil
+}
+
+// decryptKeys: decrypt-keys --identity FILE --prefix MCP_[,PLUGIN_] --out FILE DIR. Writes the
+// export lines for a shell to source before Hermes starts, readable by its owner only.
+func decryptKeys(args []string, out io.Writer) error {
+	fs := flag.NewFlagSet("decrypt-keys", flag.ContinueOnError)
+	identity := fs.String("identity", "", "age identity (private key) file")
+	prefix := fs.String("prefix", "MCP_", "comma-separated name prefixes a key may have")
+	dest := fs.String("out", "", "file to write the export lines to")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *identity == "" || *dest == "" || fs.NArg() != 1 {
+		return errors.New("usage: decrypt-keys --identity FILE [--prefix MCP_] --out FILE DIR")
+	}
+	f, err := os.OpenFile(*dest, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	n, err := keys.DecryptDir(*identity, fs.Arg(0), strings.Split(*prefix, ","), f, os.Stderr)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "decrypted %d keys into %s\n", n, *dest)
+	return nil
 }
