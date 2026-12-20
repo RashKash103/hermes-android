@@ -981,3 +981,24 @@ fun TurtleMoods() = HermesTheme(dynamicColor = false) {
     }
   }
 }
+
+/** Moments from the mascot's animations, still: a stride, a sprint, a yawn, its dreams. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun TurtleMomentsPreview() = HermesTheme(dynamicColor = false) {
+  androidx.compose.material3.Surface {
+    androidx.compose.foundation.layout.FlowRow(
+      androidx.compose.ui.Modifier.padding(16.dp),
+      horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+      verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+    ) {
+      io.github.rashkash103.hermes.ui.mascot.TurtleMoments.all.forEach { m ->
+        androidx.compose.foundation.layout.Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+          io.github.rashkash103.hermes.ui.mascot.TurtleCanvas(m.sprite, m.lift, m.shift, m.extras, size = 110.dp)
+          androidx.compose.material3.Text(m.name, style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
+        }
+      }
+    }
+  }
+}

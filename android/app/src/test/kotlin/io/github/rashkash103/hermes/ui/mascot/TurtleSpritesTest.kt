@@ -5,7 +5,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TurtleSpritesTest {
-  private val frames = with(TurtleSprites) { mapOf("idle" to idle, "step" to step, "blink" to blink, "happy" to happy, "worried" to worried, "tucked" to tucked, "asleep" to asleep) }
+  private val frames = with(TurtleSprites) { mapOf("idle" to idle, "step" to step, "blink" to blink, "happy" to happy, "worried" to worried, "tucked" to tucked, "asleep" to asleep,
+    "stepIn" to stepIn, "run" to run, "yawnStart" to yawnStart, "yawn" to yawn, "glance" to glance, "worriedDry" to worriedDry, "peek" to peek) }
 
   @Test
   fun everyFrameIsTheSameSizeAndUsesOnlyThePalette() {
@@ -22,5 +23,27 @@ class TurtleSpritesTest {
   @Test
   fun eachMoodRestsOnAFrame() {
     TurtleMood.entries.forEach { assertTrue(TurtleSprites.restFor(it) in frames.values) }
+  }
+
+  @Test
+  fun dreamsFitTheirBubbleAndUseThePalette() {
+    TurtleSprites.dreams.forEach { d ->
+      assertEquals(5, d.size)
+      d.forEach { row ->
+        assertEquals(5, row.length)
+        row.forEach { c -> assertTrue("dream uses '$c'", c == '.' || c in TurtleSprites.palette) }
+      }
+    }
+    // The bubble's inside is 6 by 5: a dream and a pixel to drift in.
+    assertEquals(7, TurtleSprites.bubble.size)
+    assertTrue(TurtleSprites.bubble.all { it.length == 8 })
+  }
+
+  @Test
+  fun everyMomentIsWholeFrames() {
+    TurtleMoments.all.forEach { m ->
+      assertEquals(m.name, TurtleSprites.HEIGHT, m.sprite.size)
+      assertTrue(m.name, m.sprite.all { it.length == TurtleSprites.idle.first().length })
+    }
   }
 }
