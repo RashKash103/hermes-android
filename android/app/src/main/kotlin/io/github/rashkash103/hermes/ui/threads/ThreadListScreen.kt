@@ -40,6 +40,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
@@ -290,7 +292,8 @@ fun ThreadListScreen(
               FolderHeader(folder, onEdit = { editing = folder }, onDelete = { deleting = folder }, Modifier.padding(bottom = 8.dp).animateItem())
             }
           }
-          val threads = state.visibleThreads
+          // Main sits among the threads by when it was last active, in its own colour.
+          val threads = state.visibleThreads.let { list -> if (main != null && !state.searching) withMain(list, main) else list }
           val waiting = state.inbox.items
           if ((waiting.isNotEmpty() || state.memoryPending > 0 || state.waitingTrackers.isNotEmpty()) && folder == null && !state.searching) {
             item(key = "inbox") {
@@ -329,11 +332,6 @@ fun ThreadListScreen(
               )
             }
           }
-          if (main != null && !state.searching) {
-            item(key = "main") {
-              MainCard(main, now, state.global.thinking[main.id], onClick = { onOpen(main, true) }, modifier = Modifier.padding(bottom = 16.dp).animateItem())
-            }
-          }
           when {
             // The bar above says it's reading; nothing to show in the list yet.
             state.loading || (folder != null && state.folderLoading) -> {}
@@ -343,7 +341,7 @@ fun ThreadListScreen(
             threads.isEmpty() && state.searching -> item(key = "none") {
               EmptyNote("No threads match “${state.query.trim()}”.")
             }
-            threads.isEmpty() && main == null -> item(key = "none") {
+            threads.isEmpty() -> item(key = "none") {
               EmptyNote("No threads yet. Start one and it shows up here.")
             }
             else -> {
@@ -358,15 +356,18 @@ fun ThreadListScreen(
                 }
               }
               itemsIndexed(threads, key = { _, t -> t.id }) { index, thread ->
+                val isMain = thread.id == main?.id
                 ThreadRow(
                   thread = thread,
                   now = now,
                   thinking = state.global.thinking[thread.id],
                   shape = segmentShape(index, threads.size),
                   selected = thread.id == selectedId,
-                  onClick = { onOpen(thread, false) },
-                  onMove = { moving = thread },
-                  onArchive = { archiveActions.onArchive(thread) },
+                  onClick = { onOpen(thread, isMain) },
+                  // Main stays where Matrix put it: no folder, no archive.
+                  onMove = if (isMain) null else { { moving = thread } },
+                  onArchive = if (isMain) null else { { archiveActions.onArchive(thread) } },
+                  isMain = isMain,
                   modifier = Modifier.animateItem(),
                 )
               }
@@ -449,49 +450,6 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit, modifier
   )
 }
 
-/** The Matrix DM, pinned above the other threads. */
-@Composable
-private fun MainCard(main: ThreadSummary, now: Instant, thinking: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
-  val colors = MaterialTheme.colorScheme
-  Surface(
-    color = colors.primaryContainer,
-    contentColor = colors.onPrimaryContainer,
-    shape = MaterialTheme.shapes.extraLarge,
-    modifier = modifier
-      .fillMaxWidth()
-      .clickable(role = Role.Button, onClickLabel = "Open Main", onClick = onClick)
-      .testTag("threads-main"),
-  ) {
-    Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-      Box(
-        Modifier.size(56.dp).background(colors.primary, MaterialShapes.Cookie9Sided.toShape()),
-        contentAlignment = Alignment.Center,
-      ) {
-        Icon(painterResource(R.drawable.ic_forum), contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(28.dp))
-      }
-      Spacer(Modifier.size(16.dp))
-      Column(Modifier.weight(1f)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          Text("Main", style = MaterialTheme.typography.titleLargeEmphasized, modifier = Modifier.weight(1f))
-          main.lastActive?.let { Text(relativeTime(it, now), style = MaterialTheme.typography.labelMedium) }
-        }
-        Text(
-          "Your Matrix chat with Hermes",
-          style = MaterialTheme.typography.labelLarge,
-          color = colors.onPrimaryContainer.copy(alpha = 0.8f),
-        )
-        val snippet = main.lastReply.ifBlank { main.preview }
-        if (snippet.isNotBlank()) {
-          Spacer(Modifier.height(8.dp))
-          Text(snippet, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        if (main.running) WorkingLabel(thinking, Modifier.padding(top = 8.dp))
-      }
-    }
-  }
-}
-
-
 @Composable
 private fun ThreadRow(
   thread: ThreadSummary,
@@ -499,33 +457,52 @@ private fun ThreadRow(
   thinking: String?,
   shape: Shape,
   onClick: () -> Unit,
-  onMove: () -> Unit,
+  onMove: (() -> Unit)?,
   modifier: Modifier = Modifier,
   selected: Boolean = false,
   onArchive: (() -> Unit)? = null,
+  /** The Matrix DM: tinted, with its own badge and name. */
+  isMain: Boolean = false,
 ) {
   val colors = MaterialTheme.colorScheme
   val row = @Composable {
     Surface(
       shape = shape,
-      color = if (selected) colors.secondaryContainer else colors.surfaceContainer,
+      color = when {
+        isMain -> colors.primaryContainer
+        selected -> colors.secondaryContainer
+        else -> colors.surfaceContainer
+      },
+      contentColor = if (isMain) colors.onPrimaryContainer else colors.onSurface,
       modifier = Modifier.fillMaxWidth()
         .semantics { this.selected = selected }
-        .combinedClickable(role = Role.Button, onLongClickLabel = "Move or archive", onLongClick = onMove, onClick = onClick)
+        .combinedClickable(role = Role.Button, onLongClickLabel = onMove?.let { "Move or archive" }, onLongClick = onMove, onClick = onClick)
         .semantics {
           customActions = listOfNotNull(
-            CustomAccessibilityAction("Move to folder") { onMove(); true },
+            onMove?.let { m -> CustomAccessibilityAction("Move to folder") { m(); true } },
             onArchive?.let { a -> CustomAccessibilityAction("Archive") { a(); true } },
           )
         }
-        .testTag("thread-${thread.id}"),
+        .testTag(if (isMain) "threads-main" else "thread-${thread.id}"),
     ) {
       ListItem(
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        leadingContent = { Badge(thread) },
-        headlineContent = { Text(thread.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        colors = ListItemDefaults.colors(
+          containerColor = Color.Transparent,
+          headlineColor = LocalContentColor.current,
+          supportingColor = LocalContentColor.current.copy(alpha = 0.8f),
+          trailingIconColor = LocalContentColor.current,
+        ),
+        leadingContent = { if (isMain) MainBadge() else Badge(thread) },
+        headlineContent = {
+          Text(
+            if (isMain) "Main" else thread.label,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = if (isMain) MaterialTheme.typography.titleMediumEmphasized else LocalTextStyle.current,
+          )
+        },
         supportingContent = {
-          val snippet = thread.lastReply.ifBlank { if (thread.title.isNullOrBlank()) "" else thread.preview }
+          val snippet = thread.lastReply.ifBlank { if (thread.title.isNullOrBlank() && !isMain) "" else thread.preview }
           if (thread.running) {
             WorkingLabel(thinking)
           } else if (snippet.isNotBlank()) {
@@ -556,6 +533,23 @@ private fun ThreadRow(
     },
     modifier = modifier.testTag("swipe-${thread.id}"),
   ) { row() }
+}
+
+/** Main's badge: the chat icon on the primary colour, so it reads apart from the initials. */
+@Composable
+private fun MainBadge() {
+  val colors = MaterialTheme.colorScheme
+  Box(Modifier.size(40.dp).background(colors.primary, MaterialShapes.Cookie9Sided.toShape()), contentAlignment = Alignment.Center) {
+    Icon(painterResource(R.drawable.ic_forum), contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(22.dp))
+  }
+}
+
+/** Main placed among [threads] (newest first) by when it was last active; unknown goes first. */
+internal fun withMain(threads: List<ThreadSummary>, main: ThreadSummary): List<ThreadSummary> {
+  val rest = threads.filterNot { it.id == main.id }
+  val at = main.lastActive ?: return listOf(main) + rest
+  val index = rest.indexOfFirst { (it.lastActive ?: Double.NEGATIVE_INFINITY) < at }
+  return if (index < 0) rest + main else rest.take(index) + main + rest.drop(index)
 }
 
 /** A shaped initial; the shape varies by thread so the list has some rhythm. */
