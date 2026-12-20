@@ -24,7 +24,27 @@ cleanup() {
 }
 trap cleanup EXIT
 
-dump() { adb exec-out uiautomator dump /dev/tty 2>/dev/null || true; }
+# The screen's UI tree. Straight to stdout where that works, else through a file (some
+# emulators give nothing on /dev/tty, or nothing while the UI isn't idle yet).
+dump() {
+  local xml
+  xml=$(adb exec-out uiautomator dump /dev/tty 2>/dev/null | grep -o '<hierarchy.*</hierarchy>' || true)
+  if [ -z "$xml" ]; then
+    adb shell uiautomator dump /sdcard/window.xml >/dev/null 2>&1 || true
+    xml=$(adb exec-out cat /sdcard/window.xml 2>/dev/null || true)
+  fi
+  printf '%s' "$xml"
+}
+
+# Waits up to two minutes for a readable UI tree, as a just-booted emulator may not give one.
+wait_for_ui() {
+  for _ in $(seq 1 60); do
+    dump | grep -q '<node' && return 0
+    sleep 2
+  done
+  echo "No readable UI tree after two minutes." >&2
+  return 1
+}
 
 fail() {
   echo "FAIL: $*" >&2
@@ -75,6 +95,7 @@ adb install -r -g "$apk" >/dev/null
 adb reverse --remove-all >/dev/null 2>&1 || true
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard || true
+wait_for_ui || fail "the emulator gave no readable screen"
 
 echo "== Pairing by deep link"
 code=$("$work/bridge" pair | sed -n 's/^Code: *//p')
@@ -89,18 +110,19 @@ echo "== A message and its streamed reply"
 tap "Plan the garden"
 wait_for "Message Hermes" 30
 tap "Message Hermes"
-adb shell input text "Hello%sfrom%sthe%se2e%stest"
+# Digits only: the on-screen keyboard autocorrects words.
+adb shell input text "7731"
 tap "Send"
-wait_for "You said: Hello from the e2e test" 60
+wait_for "You said: 7731" 60
 
 echo "== An approval, answered with biometrics"
 tap "Message Hermes"
-adb shell input text "Clean%sup%s/approve"
+adb shell input text "7732%s/approve"
 tap "Send"
 wait_for "Allow once" 60
 tap "Allow once"
 deadline=$((SECONDS + 60))
-until dump | grep -qF "You said: Clean up /approve"; do
+until dump | grep -qF "You said: 7732"; do
   ((SECONDS < deadline)) || fail "the approved turn didn't finish"
   adb emu finger touch 1 >/dev/null 2>&1 || true
   sleep 2

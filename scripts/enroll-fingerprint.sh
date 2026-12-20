@@ -5,7 +5,27 @@
 #   adb emu finger touch 1
 set -euo pipefail
 
-dump() { adb exec-out uiautomator dump /dev/tty 2>/dev/null || true; }
+# The screen's UI tree. Straight to stdout where that works, else through a file (some
+# emulators give nothing on /dev/tty, or nothing while the UI isn't idle yet).
+dump() {
+  local xml
+  xml=$(adb exec-out uiautomator dump /dev/tty 2>/dev/null | grep -o '<hierarchy.*</hierarchy>' || true)
+  if [ -z "$xml" ]; then
+    adb shell uiautomator dump /sdcard/window.xml >/dev/null 2>&1 || true
+    xml=$(adb exec-out cat /sdcard/window.xml 2>/dev/null || true)
+  fi
+  printf '%s' "$xml"
+}
+
+# Waits up to two minutes for a readable UI tree, as a just-booted emulator may not give one.
+wait_for_ui() {
+  for _ in $(seq 1 60); do
+    dump | grep -q '<node' && return 0
+    sleep 2
+  done
+  echo "No readable UI tree after two minutes." >&2
+  return 1
+}
 
 # Taps the first node whose text matches (case-insensitive); returns 1 if none is on screen.
 tap_text() {
@@ -23,6 +43,7 @@ if enrolled; then echo "A fingerprint is already enrolled."; exit 0; fi
 adb shell locksettings set-pin 1111 >/dev/null 2>&1 || true
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard || true
+wait_for_ui
 adb shell am start -a android.settings.FINGERPRINT_ENROLL >/dev/null
 sleep 4
 if dump | grep -qi 'PIN'; then
@@ -42,5 +63,10 @@ for _ in $(seq 1 60); do
   sleep 1.5
 done
 echo "Couldn't enroll a fingerprint; the screen shows:" >&2
-dump | grep -o 'text="[^"]\+"' >&2
+dump | grep -o 'text="[^"]\+"' >&2 || true
+if [ -n "${E2E_OUT:-}" ]; then
+  mkdir -p "$E2E_OUT"
+  adb exec-out screencap -p > "$E2E_OUT/enroll-failure.png" 2>/dev/null || true
+  adb logcat -d -t 2000 > "$E2E_OUT/enroll-logcat.txt" 2>/dev/null || true
+fi
 exit 1
