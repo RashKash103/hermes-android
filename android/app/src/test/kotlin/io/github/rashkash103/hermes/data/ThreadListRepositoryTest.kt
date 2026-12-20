@@ -75,6 +75,46 @@ class ThreadListRepositoryTest {
   }
 
   @Test
+  fun silentAutomatedRunsAreLeftOut() = runTest {
+    val rows = """{"sessions":[
+      {"session_id":"c1","source":"cron","title":"Release tracker","last_reply":"[SILENT]","last_active_at":400.0},
+      {"session_id":"c2","source":"cron","title":"Heads-up","last_reply":"Early meetings tomorrow: 10:00","last_active_at":390.0},
+      {"session_id":"w1","source":"webhook","title":"Deploy hook","last_reply":"[SILENT] nothing new","last_active_at":380.0},
+      {"session_id":"u1","source":"gui","title":"Mine","last_reply":"[SILENT]","last_active_at":370.0}]}"""
+    val g = ThreadRepositoryTest.FakeGateway().apply {
+      handlers["session.list"] = { GatewayJson.parseToJsonElement(rows) }
+      // The tree's rows carry no reply: an automated one there is left to the list.
+      handlers["projects.tree"] = {
+        GatewayJson.parseToJsonElement(
+          """{"projects":[{"previewSessions":[{"id":"c9","source":"cron","title":"Old run","last_active":500.0},
+            {"id":"t1","source":"gui","title":"Open elsewhere","last_active":360.0}]}]}""",
+        )
+      }
+    }
+    val result = ThreadListRepository(g) { null }.load()
+    // A person's thread that says [SILENT] is just a reply.
+    assertEquals(listOf("c2", "u1", "t1"), result.threads.map { it.id })
+  }
+
+  @Test
+  fun aPageOfOnlySilentRunsReadsOn() = runTest {
+    val g = ThreadRepositoryTest.FakeGateway().apply {
+      handlers["session.list"] = { params ->
+        GatewayJson.parseToJsonElement(
+          if (params.string("cursor") == "p2") {
+            """{"sessions":[{"session_id":"a","source":"gui","title":"Kept","last_reply":"Hi"}]}"""
+          } else {
+            """{"next_cursor":"p2","sessions":[{"session_id":"c","source":"cron","last_reply":"[SILENT]"}]}"""
+          },
+        )
+      }
+    }
+    val result = ThreadListRepository(g) { null }.load(cursor = "p1")
+    assertEquals(listOf("a"), result.threads.map { it.id })
+    assertNull(result.nextCursor)
+  }
+
+  @Test
   fun labels() = runTest {
     val rows = ThreadListRepository(gateway()) { null }.load().threads
     assertEquals(listOf("Garden", "morning", "Untitled thread"), rows.map { it.label })

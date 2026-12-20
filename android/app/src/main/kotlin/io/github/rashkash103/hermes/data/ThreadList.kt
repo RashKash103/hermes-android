@@ -23,6 +23,9 @@ data class ThreadSummary(
   val running: Boolean,
   val source: String?,
 ) {
+  /** A cron or webhook run whose reply was Hermes' "nothing to say" marker: Hermes delivered it nowhere. */
+  val silentRun: Boolean get() = source in AUTOMATED_SOURCES && AutonomousSilence.matches(lastReply)
+
   /** What to call the thread: its title, else its opening message. */
   val label: String get() = title?.takeIf { it.isNotBlank() } ?: preview.lineSequence().firstOrNull()?.takeIf { it.isNotBlank() } ?: "Untitled thread"
 }
@@ -45,6 +48,16 @@ class ThreadListRepository(
 ) {
   suspend fun load(query: String? = null, cursor: String? = null): ThreadPage {
     val q = query?.trim()?.take(MAX_QUERY)?.ifEmpty { null }
+    var page = loadPage(q, cursor)
+    // A page of nothing but silent runs would end the list early: read on to one with something.
+    var more = 0
+    while (page.threads.isEmpty() && page.main == null && page.nextCursor != null && more++ < MAX_SKIPPED_PAGES) {
+      page = loadPage(q, page.nextCursor)
+    }
+    return page
+  }
+
+  private suspend fun loadPage(q: String?, cursor: String?): ThreadPage {
     val result = gateway.call(
       "session.list",
       buildJsonObject {
@@ -56,8 +69,8 @@ class ThreadListRepository(
       },
     ).jsonObject
     val next = result.string("next_cursor")
-    if (q != null || cursor != null) return ThreadPage(null, parse(result), next)
-    val rows = merge(parse(result), treeRows())
+    if (q != null || cursor != null) return ThreadPage(null, parse(result).filterNot { it.silentRun }, next)
+    val rows = merge(parse(result), treeRows()).filterNot { it.silentRun }
     val mainId = runCatching { mainSessionId() }.getOrNull()
       ?: return ThreadPage(null, rows, next)
     val main = rows.firstOrNull { it.id == mainId }
@@ -81,11 +94,14 @@ class ThreadListRepository(
   companion object {
     const val PAGE = 50
     private const val MAX_QUERY = 200
+    private const val MAX_SKIPPED_PAGES = 4
 
     /** [listed] rows (they carry the last reply and whether it's running) plus the tree's others, newest first. */
     internal fun merge(listed: List<ThreadSummary>, tree: List<ThreadSummary>): List<ThreadSummary> {
       val known = listed.mapTo(HashSet()) { it.id }
-      val extra = tree.filterNot { it.id in known }.distinctBy { it.id }
+      // The tree's rows carry no reply, so an automated run there can't be told silent or not; one
+      // that ended is in the list itself, with its reply.
+      val extra = tree.filterNot { it.id in known || it.source in AUTOMATED_SOURCES }.distinctBy { it.id }
       // Hermes already orders its list; re-sort only to place what the tree adds.
       return if (extra.isEmpty()) listed else (listed + extra).sortedByDescending { it.lastActive ?: 0.0 }
     }
@@ -104,3 +120,6 @@ class ThreadListRepository(
     }
   }
 }
+
+/** Hermes sessions started by its scheduler or a webhook route, not by a person. */
+internal val AUTOMATED_SOURCES = setOf("cron", "webhook")
