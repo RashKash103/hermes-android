@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 )
@@ -270,4 +271,29 @@ func (s *Server) showReleases(sess *session) {
 		"shown":    "The user can open it in the app. It stays current as it's kept.",
 	})
 	s.toolCall(sess, "show_artifact", "Releases", map[string]any{"id": "releases"}, string(body))
+}
+
+// listArtifacts is plugin.hermes-android.artifacts: every kept artifact, newest first, no content.
+func (s *Server) listArtifacts() map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows := make([]map[string]any, 0, len(s.artifacts))
+	for _, a := range s.artifacts {
+		row := map[string]any{}
+		for _, k := range []string{"id", "ref", "title", "kind", "version", "updated_at", "owner"} {
+			if v, ok := a[k]; ok {
+				row[k] = v
+			}
+		}
+		rows = append(rows, row)
+	}
+	sort.Slice(rows, func(i, j int) bool {
+		ti, _ := rows[i]["updated_at"].(float64)
+		tj, _ := rows[j]["updated_at"].(float64)
+		if ti != tj {
+			return ti > tj
+		}
+		return rows[i]["id"].(string) < rows[j]["id"].(string)
+	})
+	return map[string]any{"artifacts": rows}
 }

@@ -218,6 +218,9 @@ fun ArtifactViewer(given: Artifact, onDismiss: () -> Unit, onOpenThread: (() -> 
       Box(Modifier.padding(padding).fillMaxSize()) {
         if (showCode) {
           Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) { CodeBlock(artifact.source) }
+        } else if (artifact.source.isEmpty()) {
+          // A kept artifact, still being read from the plugin.
+          Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { androidx.compose.material3.LoadingIndicator() }
         } else if (artifact.kind == ArtifactKind.Markdown) {
           // A document renders natively, like a reply: selectable, themed, no WebView.
           androidx.compose.foundation.text.selection.SelectionContainer {
@@ -228,9 +231,6 @@ fun ArtifactViewer(given: Artifact, onDismiss: () -> Unit, onOpenThread: (() -> 
               )
             }
           }
-        } else if (artifact.source.isEmpty()) {
-          // A kept artifact, still being read from the plugin.
-          Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { androidx.compose.material3.LoadingIndicator() }
         } else if (artifact.kind == ArtifactKind.Dashboard) {
           val dashboard = remember(artifact.source) { Dashboard.parse(artifact.source) }
           if (dashboard != null) {

@@ -375,13 +375,29 @@ fun ThreadListInbox() = Threads(
 @PreviewTest
 @PhonePreviews
 @Composable
-fun ThreadListRoutines() = Threads(
-  ThreadListUiState(
-    sampleMain, sampleThreads, loading = false, connection = ConnectionState.Connected,
-    routine = ThreadSummary("c1", "Nightly early-meetings heads-up", "check tomorrow's calendar",
-      "Early meetings tomorrow: 08:30 Design review, 09:00 Standup.", ago(60 * 3), running = false, source = "cron"),
-  ),
-)
+fun LibraryGrid() = HermesTheme(dynamicColor = false) {
+  val now = java.time.Instant.parse("2026-12-19T17:00:00Z")
+  fun a(id: String, title: String, kind: io.github.rashkash103.hermes.ui.artifacts.ArtifactKind, version: Int, hoursAgo: Long, owner: String? = null) =
+    io.github.rashkash103.hermes.data.ArtifactSummary(
+      id, io.github.rashkash103.hermes.data.PinRepository.refOf("tool:$id"), title, kind, version, now.minusSeconds(hoursAgo * 3600), owner,
+    )
+  io.github.rashkash103.hermes.ui.library.LibraryScreen(
+    io.github.rashkash103.hermes.ui.library.LibraryUiState(
+      artifacts = listOf(
+        a("releases", "Releases", io.github.rashkash103.hermes.ui.artifacts.ArtifactKind.Dashboard, 14, 2, "release-tracker"),
+        a("garden", "Garden plan for spring", io.github.rashkash103.hermes.ui.artifacts.ArtifactKind.Markdown, 3, 5),
+        a("deploy", "How a deploy reaches the cluster", io.github.rashkash103.hermes.ui.artifacts.ArtifactKind.Mermaid, 1, 26),
+        a("spend", "Cloud spend by month", io.github.rashkash103.hermes.ui.artifacts.ArtifactKind.VegaLite, 2, 50),
+        a("pulse", "Pipeline pulse", io.github.rashkash103.hermes.ui.artifacts.ArtifactKind.Dashboard, 6, 80),
+        a("reading", "Reading list", io.github.rashkash103.hermes.ui.artifacts.ArtifactKind.Csv, 1, 200),
+      ),
+      pinned = setOf(io.github.rashkash103.hermes.data.PinRepository.refOf("tool:releases")),
+    ),
+    onRefresh = {},
+    onTogglePin = {},
+    now = now,
+  )
+}
 
 @PreviewTest
 @PhonePreviews
@@ -403,21 +419,21 @@ private val aresSkin = HermesSkin("ares", mapOf("primary" to "#C0392B"), emptyMa
 @PhonePreviews
 @Composable
 fun Settings() = HermesTheme(dynamicColor = false) {
-  SettingsScreen(SettingsUiState(useHermesColors = true, skin = aresSkin, bridgeUrl = "https://hermes-bridge.example.com"), {}, SettingsActions())
+  SettingsScreen(SettingsUiState(useHermesColors = true, skin = aresSkin, bridgeUrl = "https://hermes-bridge.example.com"), null, SettingsActions())
 }
 
 @PreviewTest
 @PhonePreviews
 @Composable
 fun SettingsNoSkin() = HermesTheme(dynamicColor = false) {
-  SettingsScreen(SettingsUiState(bridgeUrl = "https://hermes-bridge.example.com"), {}, SettingsActions())
+  SettingsScreen(SettingsUiState(bridgeUrl = "https://hermes-bridge.example.com"), null, SettingsActions())
 }
 
 @PreviewTest
 @PhonePreviews
 @Composable
 fun SettingsClientCertificate() = HermesTheme(dynamicColor = false) {
-  SettingsScreen(SettingsUiState(bridgeUrl = "https://hermes-bridge.example.com"), {}, SettingsActions()) {
+  SettingsScreen(SettingsUiState(bridgeUrl = "https://hermes-bridge.example.com"), null, SettingsActions()) {
     io.github.rashkash103.hermes.ui.settings.ClientCertificateRow("my-phone", {}, {}, {}, androidx.compose.ui.Modifier.padding(bottom = 16.dp))
   }
 }
@@ -910,7 +926,7 @@ fun ScheduledJobsList() = HermesTheme(dynamicColor = false) {
         job("p1", "Weekly review", "Sun at 18:00", "Review the week's threads and suggest what to follow up on.", true, null, null, null),
       ),
     ),
-    onBack = {}, onRefresh = {}, onPause = { _, _ -> }, onRemove = {},
+    onBack = null, onRefresh = {}, onPause = { _, _ -> }, onRemove = {},
     now = now, zone = java.time.ZoneId.of("America/New_York"),
   )
 }

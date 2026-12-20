@@ -58,3 +58,16 @@ func imageRule(_ *connState, params json.RawMessage) *refusal {
 	}
 	return nil
 }
+
+// artifactsMethod is the plugin's list of the artifacts it keeps (list_artifacts): ids, titles,
+// kinds and times, no content, read from the same folder as artifactMethod. It runs no turn and
+// touches no prompt, so it can't answer or turn off an approval. It takes no parameters.
+const artifactsMethod = "plugin.hermes-android.artifacts"
+
+func artifactsRule(_ *connState, params json.RawMessage) *refusal {
+	var p map[string]json.RawMessage
+	if len(params) > 0 && string(params) != "null" && (json.Unmarshal(params, &p) != nil || len(p) != 0) {
+		return &refusal{"invalid_params", artifactsMethod + " takes no parameters"}
+	}
+	return nil
+}

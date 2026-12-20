@@ -158,7 +158,7 @@ class JobsViewModel @Inject constructor(
 
 @Composable
 fun JobsRoute(
-  onBack: () -> Unit,
+  onBack: (() -> Unit)?,
   onOpen: (ScheduledJob) -> Unit = {},
   onChange: (ScheduledJob) -> Unit = {},
   viewModel: JobsViewModel = hiltViewModel(),
@@ -184,7 +184,7 @@ fun JobsRoute(
 @Composable
 fun JobsScreen(
   state: JobsUiState,
-  onBack: () -> Unit,
+  onBack: (() -> Unit)?,
   onRefresh: () -> Unit,
   onPause: (ScheduledJob, Boolean) -> Unit,
   onRemove: (ScheduledJob) -> Unit,
@@ -234,8 +234,10 @@ fun JobsScreen(
           )
         },
         navigationIcon = {
-          IconButton(onClick = onBack, modifier = Modifier.testTag("jobs-back")) {
-            Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back")
+          onBack?.let { back ->
+            IconButton(onClick = back, modifier = Modifier.testTag("jobs-back")) {
+              Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back")
+            }
           }
         },
         scrollBehavior = scrollBehavior,

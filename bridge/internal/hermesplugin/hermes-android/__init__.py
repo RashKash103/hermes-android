@@ -24,6 +24,9 @@ it sends nothing anywhere.
 it with, so a pinned or open artifact follows revisions made in any thread (a scheduled job
 refreshing a dashboard, say) without a model call. It only reads those files.
 
+``plugin.hermes-android.artifacts`` lists the artifacts it keeps, newest first, without their
+content, for the app's Library; each opens with ``plugin.hermes-android.artifact``.
+
 ``plugin.hermes-android.cron_runs`` lists one scheduled job's runs, newest first, as session IDs and
 start times from Hermes' own state database, read-only, so the app can show a routine's runs as one
 timeline. Their messages come the usual way (``session.transcript``).
@@ -344,6 +347,34 @@ def get_artifact(params=None, **_ignored) -> dict:
     return out
 
 
+#: The most rows ``artifacts`` returns: everything kept, as MAX_STORED_ARTIFACTS bounds the agent's.
+MAX_LISTED_ARTIFACTS = 500
+
+
+def list_artifacts(params=None, **_ignored) -> dict:
+    """``plugin.hermes-android.artifacts``: every kept artifact, newest first, without content."""
+    folder = _artifacts_dir()
+    rows = []
+    with contextlib.suppress(OSError):
+        for name in os.listdir(folder):
+            if not name.endswith(".json"):
+                continue
+            try:
+                with open(os.path.join(folder, name), encoding="utf-8") as f:
+                    record = json.load(f)
+            except (OSError, ValueError):
+                continue
+            if not isinstance(record, dict) or record.get("id") != name[:-5]:
+                continue
+            row = {k: record.get(k) for k in ("id", "title", "kind", "version", "updated_at")}
+            row["ref"] = artifact_ref(name[:-5])
+            if isinstance(record.get("owner"), str):
+                row["owner"] = record["owner"]
+            rows.append(row)
+    rows.sort(key=lambda r: r.get("updated_at") or 0, reverse=True)
+    return {"artifacts": rows[:MAX_LISTED_ARTIFACTS]}
+
+
 def _stored(artifact_id: str):
     with contextlib.suppress(OSError, ValueError):
         with open(os.path.join(_artifacts_dir(), artifact_id + ".json"), encoding="utf-8") as f:
@@ -472,6 +503,7 @@ def register(ctx) -> None:
     ctx.register_rpc("artifact", get_artifact)
     ctx.register_rpc("image", get_image)
     ctx.register_rpc("cron_runs", cron_runs)
+    ctx.register_rpc("artifacts", list_artifacts)
     ctx.register_rpc("memory_verdict", memory_verdict)
     # Only where the app can show it: gateway sessions run with the CLI's toolsets.
     ctx.register_tool(

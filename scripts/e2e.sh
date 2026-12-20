@@ -164,8 +164,7 @@ for _ in 1 2 3; do
   sleep 1
 done
 wait_for 'text="Search threads"' 30
-tap "More options"
-wait_for 'text="Routines"' 15
+# Routines is a tab of its own.
 tap "Routines"
 wait_for "Morning brief" 30
 tap "Morning brief"
@@ -173,20 +172,27 @@ tap "Morning brief"
 wait_for "Clear skies" 30
 wait_for "nothing new" 10
 
-echo "== Runs stay out of Recent, under the Routines row"
-for _ in 1 2 3; do
-  dump | grep -qF 'text="Search threads"' && break
-  adb shell input keyevent KEYCODE_BACK
-  sleep 1
-done
+echo "== Runs stay out of Recent"
+# Back to the list of routines, where the tabs show again, then to Threads.
+adb shell input keyevent KEYCODE_BACK
+wait_for 'text="Library"' 15
+tap "Threads"
 wait_for 'text="Search threads"' 30
 # Pull to refresh: the list reads the runs (and judges which are silent) on the device.
 adb shell input swipe 540 700 540 1700 400
-wait_for 'text="Routines"' 30
-# A thread row would show the run's title alone; the Routines row says "Morning brief: Today …".
+sleep 3
 dump | grep -qF 'text="Morning brief"' && fail "a routine's run is listed as a thread"
-wait_for "Morning brief: Today" 10
-tap "Routines"
-wait_for "Morning brief" 30
+
+echo "== Library and Settings tabs"
+tap "Library"
+# The plugin's artifact list, through the bridge: empty here, and not an error.
+wait_for "are kept here" 30
+tap "Settings"
+wait_for 'text="Memory"' 15
+tap "Memory"
+# The Memory screen's own count, which Settings doesn't show.
+wait_for "to review" 15
+adb shell input keyevent KEYCODE_BACK
+wait_for 'text="Hermes"' 15
 
 echo "PASS"

@@ -68,6 +68,7 @@ class SettingsActions(
   val onAutoFile: (Boolean) -> Unit = {},
   val onUnpair: () -> Unit = {},
   val onDevices: () -> Unit = {},
+  val onMemory: () -> Unit = {},
 )
 
 @HiltViewModel
@@ -112,27 +113,36 @@ class SettingsViewModel @Inject constructor(
 }
 
 @Composable
-fun SettingsRoute(onBack: () -> Unit, onUnpair: () -> Unit, onDevices: () -> Unit, viewModel: SettingsViewModel = hiltViewModel()) {
+fun SettingsRoute(
+  onBack: (() -> Unit)?,
+  onUnpair: () -> Unit,
+  onDevices: () -> Unit,
+  onMemory: () -> Unit = {},
+  viewModel: SettingsViewModel = hiltViewModel(),
+) {
   val state by viewModel.state.collectAsStateWithLifecycle()
   SettingsScreen(
     state,
     onBack,
-    SettingsActions(viewModel::setUseHermesColors, viewModel::setThinkingWords, viewModel::setThinkingFaces, viewModel::setAutoFile, onUnpair, onDevices),
+    SettingsActions(viewModel::setUseHermesColors, viewModel::setThinkingWords, viewModel::setThinkingFaces, viewModel::setAutoFile, onUnpair, onDevices, onMemory),
     certificate = { ClientCertificateSection(Modifier.padding(bottom = 16.dp)) },
   )
 }
 
 @Composable
-fun SettingsScreen(state: SettingsUiState, onBack: () -> Unit, actions: SettingsActions, certificate: @Composable () -> Unit = {}) {
+fun SettingsScreen(state: SettingsUiState, onBack: (() -> Unit)?, actions: SettingsActions, certificate: @Composable () -> Unit = {}) {
   val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
   Scaffold(
     modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
     topBar = {
       LargeFlexibleTopAppBar(
         title = { Text("Settings") },
+        // A tab of its own: no way back, as there's nowhere it was opened from.
         navigationIcon = {
-          IconButton(onClick = onBack, modifier = Modifier.testTag("settings-back")) {
-            Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back")
+          onBack?.let { back ->
+            IconButton(onClick = back, modifier = Modifier.testTag("settings-back")) {
+              Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back")
+            }
           }
         },
         scrollBehavior = scrollBehavior,
@@ -196,6 +206,16 @@ fun SettingsScreen(state: SettingsUiState, onBack: () -> Unit, actions: Settings
         trailingContent = { Switch(checked = state.autoFile, onCheckedChange = null) },
         modifier = Modifier.testTag("settings-auto-file"),
       ) { Text("File new threads") }
+
+      SectionHeader("Hermes")
+      SegmentedListItem(
+        onClick = actions.onMemory,
+        shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
+        leadingContent = { Icon(painterResource(R.drawable.ic_psychology), null) },
+        supportingContent = { Text("What Hermes asked to remember, waiting for your yes or no.") },
+        trailingContent = { Icon(painterResource(R.drawable.ic_chevron_right), null) },
+        modifier = Modifier.testTag("settings-memory"),
+      ) { Text("Memory") }
 
       SectionHeader("Bridge")
       state.bridgeUrl?.let {

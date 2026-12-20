@@ -8,6 +8,7 @@ import os
 import pathlib
 import sys
 import tempfile
+import time
 import types
 import unittest
 
@@ -59,7 +60,7 @@ class PluginTest(unittest.TestCase):
 
     def test_registers_hooks_and_rpc(self):
         self.assertEqual(set(self.ctx.hooks), {"on_session_prompt", "on_session_prompt_settled", "on_session_end"})
-        self.assertEqual(set(self.ctx.rpcs), {"prompts", "transcribe", "artifact", "image", "cron_runs", "memory_verdict"})
+        self.assertEqual(set(self.ctx.rpcs), {"prompts", "transcribe", "artifact", "image", "cron_runs", "memory_verdict", "artifacts"})
         toolset, schema, _, kw = self.ctx.tools["show_artifact"]
         self.assertEqual(schema["name"], "show_artifact")
         # Only on the surface that can show it, never on messaging platforms.
@@ -221,6 +222,19 @@ class ShowArtifactTest(unittest.TestCase):
         ref = hashlib.sha256(b"tool:pulse").hexdigest()[:16]
         self.assertEqual(self.mod.get_artifact({"ref": ref})["title"], "Pulse")
         self.assertTrue(os.path.exists(os.path.join(self.home, "hermes-android", "artifacts", "pulse.json")))
+
+    def test_lists_what_it_keeps_newest_first_without_content(self):
+        self.call(title="Plan", kind="markdown", content="# Plan", id="plan")
+        time.sleep(0.01)
+        self.call(title="Pulse", kind="markdown", content="# v1", id="pulse")
+        listed = self.mod.list_artifacts()["artifacts"]
+        self.assertEqual([a["id"] for a in listed], ["pulse", "plan"])
+        self.assertNotIn("content", listed[0])
+        self.assertEqual(listed[0]["ref"], self.mod.artifact_ref("pulse"))
+        # Something else in the folder is skipped, not listed or fatal.
+        with open(os.path.join(self.home, "hermes-android", "artifacts", "junk.json"), "w") as f:
+            f.write("not json")
+        self.assertEqual(len(self.mod.list_artifacts()["artifacts"]), 2)
 
     def test_reading_takes_only_an_id_or_a_ref(self):
         self.assertEqual(self.mod.get_artifact({"id": "../../etc/passwd"}), {"error": "pass an id or a ref"})

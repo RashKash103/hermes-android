@@ -169,6 +169,8 @@ The tool checks the input, names the artifact and keeps its newest
 version in `$HERMES_HOME/hermes-android/artifacts` (at most 200, oldest dropped first); it sends
 nothing anywhere. The app reads that copy with `plugin.hermes-android.artifact`, so a pinned or open
 artifact shows a revision made in any thread, a scheduled job's included, without a model call.
+`plugin.hermes-android.artifacts` lists what's kept (ids, titles, kinds and times, no content) for
+the app's Library tab.
 
 ### Artifacts a skill keeps
 
