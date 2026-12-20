@@ -4,8 +4,7 @@ import androidx.compose.ui.graphics.Color
 
 /**
  * The turtle, pixel by pixel. Each frame is the same size; one character per pixel, in [palette].
- * scripts/turtle-icons.py reads [icon] from this file to draw the launcher and notification icons,
- * so keep each frame as a listOf of string literals.
+ * The app icon is a separate, flat drawing of the turtle (scripts/turtle-icons.py).
  */
 object TurtleSprites {
   const val HEIGHT = 13
@@ -139,34 +138,6 @@ object TurtleSprites {
     "..KKKKKKKKKKKKKKK.......",
     "........................",
     "........................",
-  )
-
-  /**
-   * Seen from above, head up and looking at you: the app and notification icons' turtle
-   * (scripts/turtle-icons.py). Its own size, not an animation frame.
-   */
-  val icon = listOf(
-    "........KKKKKK........",
-    ".......KBBBBBBK.......",
-    "......KBWEBBWEBK......",
-    "......KBEEBBEEBK......",
-    "......KPBBBBBBPK......",
-    ".KKK..KBBKKKKBBK..KKK.",
-    "KBBBK..KKBBBBKK..KBBBK",
-    "KBBBBKKHHHHHHHHKKBBBBK",
-    ".KBBKHHSSSSSSSSHHKBBK.",
-    "..KKHSSsSSSSSSsSSHKK..",
-    "...KHSSSsssssSSSSHK...",
-    "...KHSSSsSSSsSSSSHK...",
-    "...KHSsssSSSSsssSHK...",
-    "...KHSSSsSSSsSSSSHK...",
-    "...KHSSSSsssssSSSHK...",
-    "..KKHSSsSSSSSSsSSHKK..",
-    ".KBBKHHSSSSSSSSHHKBBK.",
-    "KBBBBKKHHHHHHHHKKBBBBK",
-    "KBBBK..KKKBBKKK..KBBBK",
-    ".KKK.....KBBK.....KKK.",
-    "..........KK..........",
   )
 
   /** A "!" above the head. */

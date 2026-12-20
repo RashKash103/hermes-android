@@ -1,114 +1,135 @@
 #!/usr/bin/env python3
-"""Draws the app's icons from the turtle in TurtleSprites.kt.
+"""Draws the app's icons: a flat sea turtle seen from above, swimming up and to the left.
 
 Writes the adaptive launcher icon's foreground, background and monochrome layers, and the
-notification icon, as vector drawables: one path per colour, a square per pixel. Run it after
-changing the turtle:
+notification icon, as vector drawables. The turtle is described once here, in its own
+coordinates (shell centred at 0,4; head up), and placed with its shell at the icon's centre.
+Run it after changing the turtle:
 
     python3 -I scripts/turtle-icons.py
+
+The animated pixel turtle inside the app is a separate drawing (ui/mascot/TurtleSprites.kt).
 """
 
+import math
 import pathlib
-import re
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-SPRITES = ROOT / "android/app/src/main/kotlin/io/github/rashkash103/hermes/ui/mascot/TurtleSprites.kt"
 RES = ROOT / "android/app/src/main/res/drawable"
 
-# The sand the turtle stands on.
-BACKGROUND = "#F3E9D2"
-# Pixels left out of the one-colour icons, so the face and shell still read.
-HOLES = set("EWsP")
+BACKGROUND = "#2E6B4B"
+FLIPPER = "#8CD17D"
+RIM = "#F2C14E"
+SHELL = "#F3E9D2"
+MARK = "#2E6B4B"
+EYE = "#1F3D2B"
+
+ROTATION = -20  # degrees: swimming up and to the left
+SCALE = 0.86  # keeps the flipper tips inside the adaptive icon's 66-unit safe zone
+SHELL_CENTRE = (0.0, 4.0)
+
+FRONT_FLIPPER = "M10,-14 C22,-24 36,-22 40,-12 C30,-10 20,-6 12,-2 Z"
+BACK_FLIPPER = "M10,18 C18,18 25,23 27,31 C20,31 13,28 8,24 Z"
+TAIL = "M-3.5,27 L0,34 L3.5,27 Z"
+NECK = "M-5.5,-26 h11 v9 h-11 Z"
 
 
-def frame(name: str) -> list[str]:
-    text = SPRITES.read_text()
-    body = re.search(r"val " + name + r" = listOf\((.*?)\n  \)", text, re.S)
-    if not body:
-        raise SystemExit(f"no frame {name} in {SPRITES}")
-    return re.findall(r'"([^"]*)"', body.group(1))
+def ellipse(cx: float, cy: float, rx: float, ry: float) -> str:
+    return f"M{cx - rx:g},{cy:g} a{rx:g},{ry:g} 0 1,0 {2 * rx:g},0 a{rx:g},{ry:g} 0 1,0 {-2 * rx:g},0 Z"
 
 
-def palette() -> dict[str, str]:
-    text = SPRITES.read_text()
-    return {c: "#" + argb[2:] for c, argb in re.findall(r"'(.)' to Color\(0x([0-9A-Fa-f]{8})\)", text)}
+def hexagon(cx: float, cy: float, r: float) -> str:
+    pts = [(cx + r * math.cos(math.radians(a - 90)), cy + r * math.sin(math.radians(a - 90))) for a in range(0, 360, 60)]
+    return "M" + " L".join(f"{x:.2f},{y:.2f}" for x, y in pts) + " Z"
 
 
-def runs(rows: list[str], keep) -> str:
-    """Path data for the pixels [keep] picks, as one rectangle per horizontal run."""
-    out = []
-    for y, line in enumerate(rows):
-        x = 0
-        while x < len(line):
-            if keep(line[x]):
-                start = x
-                while x < len(line) and keep(line[x]):
-                    x += 1
-                out.append(f"M{start},{y}h{x - start}v1h{start - x}z")
-            else:
-                x += 1
-    return "".join(out)
+HEAD = ellipse(0, -26, 10.5, 10.5)
+EYES = ellipse(-4.3, -28.5, 2, 2) + ellipse(4.3, -28.5, 2, 2)
+SHELL_RIM = ellipse(0, 4, 21, 25)
+SHELL_FACE = ellipse(0, 4, 17, 21)
+SHELL_MARK = hexagon(0, 4, 7.5)
 
 
-def vector(size_dp: int, viewport: tuple[int, int], body: str) -> str:
-    w, h = viewport
+def path(fill: str, data: str, indent: str, even_odd: bool = False) -> str:
+    rule = ' android:fillType="evenOdd"' if even_odd else ""
+    return f'{indent}<path android:fillColor="{fill}"{rule} android:pathData="{data}" />\n'
+
+
+def flippers(fill: str, indent: str) -> str:
+    """Both sides: the right as drawn, the left mirrored."""
+    inner = indent + "  "
+    return (
+        path(fill, FRONT_FLIPPER, indent)
+        + path(fill, BACK_FLIPPER, indent)
+        + f'{indent}<group android:scaleX="-1">\n'
+        + path(fill, FRONT_FLIPPER, inner)
+        + path(fill, BACK_FLIPPER, inner)
+        + f"{indent}</group>\n"
+    )
+
+
+def coloured(i: str) -> str:
+    return (
+        flippers(FLIPPER, i)
+        + path(FLIPPER, TAIL, i)
+        + path(FLIPPER, NECK, i)
+        + path(FLIPPER, HEAD, i)
+        + path(EYE, EYES, i)
+        + path(RIM, SHELL_RIM, i)
+        + path(SHELL, SHELL_FACE, i)
+        + path(MARK, SHELL_MARK, i)
+    )
+
+
+def one_colour(fill: str):
+    """The silhouette, with the eyes and the shell's mark cut out so the turtle keeps its face."""
+    return lambda i: (
+        flippers(fill, i)
+        + path(fill, TAIL, i)
+        + path(fill, NECK, i)
+        + path(fill, HEAD + EYES, i, even_odd=True)
+        + path(fill, SHELL_RIM + SHELL_MARK, i, even_odd=True)
+    )
+
+
+def placed(body, centre: float, scale: float) -> str:
+    """The turtle rotated and scaled about its own origin, moved so its shell is at (centre, centre)."""
+    a = math.radians(ROTATION)
+    sx, sy = SHELL_CENTRE
+    x = (sx * math.cos(a) - sy * math.sin(a)) * scale
+    y = (sx * math.sin(a) + sy * math.cos(a)) * scale
+    return (
+        f'  <group android:translateX="{centre - x:.3f}" android:translateY="{centre - y:.3f}">\n'
+        f'    <group android:rotation="{ROTATION}" android:scaleX="{scale}" android:scaleY="{scale}">\n'
+        + body("      ")
+        + "    </group>\n  </group>\n"
+    )
+
+
+def vector(size_dp: int, viewport: int, body: str) -> str:
     return (
         '<?xml version="1.0" encoding="utf-8"?>\n'
-        "<!-- Drawn by scripts/turtle-icons.py from TurtleSprites.kt: change the turtle there. -->\n"
+        "<!-- Drawn by scripts/turtle-icons.py: change the turtle there. -->\n"
         '<vector xmlns:android="http://schemas.android.com/apk/res/android"\n'
         f'    android:width="{size_dp}dp"\n'
         f'    android:height="{size_dp}dp"\n'
-        f'    android:viewportWidth="{w}"\n'
-        f'    android:viewportHeight="{h}">\n'
+        f'    android:viewportWidth="{viewport}"\n'
+        f'    android:viewportHeight="{viewport}">\n'
         f"{body}"
         "</vector>\n"
     )
 
 
-def group(rows: list[str], span: float, fills: dict[str, str]) -> str:
-    """The turtle centred in a square [span] units wide, 60% of its width."""
-    width, height = max(map(len, rows)), len(rows)
-    # The adaptive icon's safe zone is the middle 66 of 108; keep the turtle well inside it.
-    scale = span * 0.6 / width
-    dx = (span - width * scale) / 2
-    dy = (span - height * scale) / 2
-    paths = "".join(
-        f'    <path android:fillColor="{color}" android:pathData="{data}" />\n'
-        for color, data in fills.items()
-        if data
-    )
-    return (
-        f'  <group android:translateX="{dx:.3f}" android:translateY="{dy:.3f}"'
-        f' android:scaleX="{scale:.4f}" android:scaleY="{scale:.4f}">\n'
-        + paths
-        + "  </group>\n"
-    )
-
-
 def main() -> None:
-    rows = frame("icon")
-    colours = palette()
-    used = sorted({c for r in rows for c in r if c != "."})
-    colour_paths = {colours[c]: runs(rows, lambda ch, c=c: ch == c) for c in used}
-    one = {"#FFFFFF": runs(rows, lambda ch: ch not in HOLES and ch != ".")}
-
-    (RES / "ic_launcher_foreground.xml").write_text(vector(108, (108, 108), group(rows, 108, colour_paths)))
-    (RES / "ic_launcher_monochrome.xml").write_text(vector(108, (108, 108), group(rows, 108, one)))
+    white = one_colour("#FFFFFF")
+    (RES / "ic_launcher_foreground.xml").write_text(vector(108, 108, placed(coloured, 54, SCALE)))
+    (RES / "ic_launcher_monochrome.xml").write_text(vector(108, 108, placed(white, 54, SCALE)))
     (RES / "ic_launcher_background.xml").write_text(
-        vector(108, (108, 108), f'  <path android:fillColor="{BACKGROUND}" android:pathData="M0,0h108v108h-108z" />\n')
+        vector(108, 108, f'  <path android:fillColor="{BACKGROUND}" android:pathData="M0,0h108v108h-108z" />\n')
     )
-    # The status bar shows only the shape; fill more of the square, as system icons do.
-    width = max(map(len, rows))
-    pad = (width - len(rows)) / 2
-    note = vector(
-        24,
-        (width, width),
-        f'  <group android:translateY="{pad:.3f}">\n'
-        f'    <path android:fillColor="#FFFFFF" android:pathData="{one["#FFFFFF"]}" />\n'
-        "  </group>\n",
-    )
-    (RES / "ic_turtle.xml").write_text(note)
-    print("wrote", ", ".join(p for p in ["ic_launcher_foreground", "ic_launcher_monochrome", "ic_launcher_background", "ic_turtle"]))
+    # The status bar shows only the shape: fill most of the square, as system icons do.
+    (RES / "ic_turtle.xml").write_text(vector(24, 80, placed(white, 40, 0.98)))
+    print("wrote ic_launcher_foreground, ic_launcher_monochrome, ic_launcher_background, ic_turtle")
 
 
 if __name__ == "__main__":

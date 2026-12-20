@@ -1,11 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Drawn by scripts/turtle-icons.py from TurtleSprites.kt: change the turtle there. -->
+<!-- Drawn by scripts/turtle-icons.py: change the turtle there. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="22"
-    android:viewportHeight="22">
-  <group android:translateY="0.500">
-    <path android:fillColor="#FFFFFF" android:pathData="M8,0h6v1h-6zM7,1h8v1h-8zM6,2h2v1h-2zM10,2h2v1h-2zM14,2h2v1h-2zM6,3h2v1h-2zM10,3h2v1h-2zM14,3h2v1h-2zM6,4h1v1h-1zM8,4h6v1h-6zM15,4h1v1h-1zM1,5h3v1h-3zM6,5h10v1h-10zM18,5h3v1h-3zM0,6h5v1h-5zM7,6h8v1h-8zM17,6h5v1h-5zM0,7h22v1h-22zM1,8h20v1h-20zM2,9h5v1h-5zM8,9h6v1h-6zM15,9h5v1h-5zM3,10h5v1h-5zM13,10h6v1h-6zM3,11h5v1h-5zM9,11h3v1h-3zM13,11h6v1h-6zM3,12h3v1h-3zM9,12h4v1h-4zM16,12h3v1h-3zM3,13h5v1h-5zM9,13h3v1h-3zM13,13h6v1h-6zM3,14h6v1h-6zM14,14h5v1h-5zM2,15h5v1h-5zM8,15h6v1h-6zM15,15h5v1h-5zM1,16h20v1h-20zM0,17h22v1h-22zM0,18h5v1h-5zM7,18h8v1h-8zM17,18h5v1h-5zM1,19h3v1h-3zM9,19h4v1h-4zM18,19h3v1h-3zM10,20h2v1h-2z" />
+    android:viewportWidth="80"
+    android:viewportHeight="80">
+  <group android:translateX="38.659" android:translateY="36.316">
+    <group android:rotation="-20" android:scaleX="0.98" android:scaleY="0.98">
+      <path android:fillColor="#FFFFFF" android:pathData="M10,-14 C22,-24 36,-22 40,-12 C30,-10 20,-6 12,-2 Z" />
+      <path android:fillColor="#FFFFFF" android:pathData="M10,18 C18,18 25,23 27,31 C20,31 13,28 8,24 Z" />
+      <group android:scaleX="-1">
+        <path android:fillColor="#FFFFFF" android:pathData="M10,-14 C22,-24 36,-22 40,-12 C30,-10 20,-6 12,-2 Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M10,18 C18,18 25,23 27,31 C20,31 13,28 8,24 Z" />
+      </group>
+      <path android:fillColor="#FFFFFF" android:pathData="M-3.5,27 L0,34 L3.5,27 Z" />
+      <path android:fillColor="#FFFFFF" android:pathData="M-5.5,-26 h11 v9 h-11 Z" />
+      <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M-10.5,-26 a10.5,10.5 0 1,0 21,0 a10.5,10.5 0 1,0 -21,0 ZM-6.3,-28.5 a2,2 0 1,0 4,0 a2,2 0 1,0 -4,0 ZM2.3,-28.5 a2,2 0 1,0 4,0 a2,2 0 1,0 -4,0 Z" />
+      <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M-21,4 a21,25 0 1,0 42,0 a21,25 0 1,0 -42,0 ZM0.00,-3.50 L6.50,0.25 L6.50,7.75 L0.00,11.50 L-6.50,7.75 L-6.50,0.25 Z" />
+    </group>
   </group>
 </vector>
