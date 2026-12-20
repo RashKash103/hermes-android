@@ -93,6 +93,15 @@ tap() {
   adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2))
 }
 
+# Closes the on-screen keyboard if it's open; it stays up after Send and can cover what's
+# below the transcript (Back with no keyboard would leave the screen instead).
+hide_keyboard() {
+  if adb shell dumpsys input_method | grep -q 'mInputShown=true'; then
+    adb shell input keyevent KEYCODE_BACK
+    sleep 1
+  fi
+}
+
 echo "== Building the bridge and the fake gateway"
 (cd "$root/bridge" && go build -o "$work/bridge" ./cmd/hermes-android-bridge && go build -o "$work/fake-hermes" ./cmd/fake-hermes)
 mkdir -p "$work/home"
@@ -117,7 +126,7 @@ echo "== Pairing by deep link"
 code=$("$work/bridge" pair | sed -n 's/^Code: *//p')
 [ -n "$code" ] || fail "bridge pair printed no code"
 url=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "http://10.0.2.2:$port")
-adb shell am start -a android.intent.action.VIEW -d "'hermesbridge://pair?v=1&url=$url&code=$code'" >/dev/null
+adb shell am start -a android.intent.action.VIEW -d "'hermesbridge://pair?v=1&url=$url&code=$code'" "$package" >/dev/null
 wait_for 'text="Pair"' 30
 tap "Pair"
 wait_for "Plan the garden" 60
@@ -136,6 +145,7 @@ tap "Message Hermes"
 adb shell input text "7732%s/approve"
 tap "Send"
 wait_for "Allow once" 60
+hide_keyboard
 tap "Allow once"
 deadline=$((SECONDS + 60))
 until dump | grep -qF "You said: 7732"; do
