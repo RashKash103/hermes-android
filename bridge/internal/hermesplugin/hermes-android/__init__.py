@@ -488,39 +488,36 @@ def _admin():
     return admin
 
 
+def _submodule(name: str):
+    """This plugin's module ``name``. Imported by its full name: ``from . import catalog`` would
+    find this package's own ``catalog`` function (the RPC below) instead of catalog.py."""
+    import importlib
+    if __package__:
+        return importlib.import_module(f"{__package__}.{name}")
+    return importlib.import_module(name)  # loaded as a lone module in tests
+
+
 def catalog(params=None, **kw) -> dict:
     """``plugin.hermes-android.catalog``: catalog.catalog, one page of Hermes' plugin catalog."""
-    try:
-        from . import catalog as mod
-    except ImportError:
-        import catalog as mod  # type: ignore[no-redef]
+    mod = _submodule("catalog")
     return mod.catalog(params, **kw)
 
 
 def plugin_keys(params=None, **kw) -> dict:
     """``plugin.hermes-android.plugin_keys``: keys.plugin_keys, which keys a plugin asks for."""
-    try:
-        from . import keys as mod
-    except ImportError:
-        import keys as mod  # type: ignore[no-redef]
+    mod = _submodule("keys")
     return mod.plugin_keys(params, **kw)
 
 
 def set_plugin_keys(params=None, **kw) -> dict:
     """``plugin.hermes-android.set_plugin_keys``: keys.set_plugin_keys, for the bridge alone."""
-    try:
-        from . import keys as mod
-    except ImportError:
-        import keys as mod  # type: ignore[no-redef]
+    mod = _submodule("keys")
     return mod.set_plugin_keys(params, **kw)
 
 
 def install(params=None, **kw) -> dict:
     """``plugin.hermes-android.install``: install.install, the bridge's installer."""
-    try:
-        from . import install as mod
-    except ImportError:  # loaded as a lone module in tests
-        import install as mod  # type: ignore[no-redef]
+    mod = _submodule("install")
     return mod.install(params, **kw)
 
 
