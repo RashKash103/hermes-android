@@ -335,11 +335,18 @@ func firstUserText(sess *session) string {
 	return ""
 }
 
+// lastText is the newest message as Hermes shapes last_reply (_shape_preview): newlines made
+// spaces, cut to 60 characters.
 func lastText(sess *session) string {
 	if len(sess.messages) == 0 {
 		return ""
 	}
-	return sess.messages[len(sess.messages)-1].Content
+	text := strings.TrimSpace(sess.messages[len(sess.messages)-1].Content)
+	text = strings.NewReplacer("\n", " ", "\r", " ").Replace(text)
+	if r := []rune(text); len(r) > 60 {
+		return string(r[:60]) + "..."
+	}
+	return text
 }
 
 func (s *Server) transcript(id string, limit int, order string) (any, *rpcError) {

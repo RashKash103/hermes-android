@@ -37,7 +37,6 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -162,13 +161,7 @@ fun LibraryScreen(
 ) {
   val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
   val snackbar = remember { SnackbarHostState() }
-  LaunchedEffect(state.notice) {
-    // Show, then clear: clearing first changes the key and cancels this effect, snackbar and all.
-    state.notice?.let {
-      snackbar.showSnackbar(it)
-      onNoticeShown()
-    }
-  }
+  io.github.rashkash103.hermes.ui.components.ShowOnce(state.notice, onNoticeShown) { snackbar.showSnackbar(it) }
   var kind by rememberSaveable { mutableStateOf<ArtifactKind?>(null) }
   var open by rememberSaveable { mutableStateOf<String?>(null) }
   val all = state.artifacts

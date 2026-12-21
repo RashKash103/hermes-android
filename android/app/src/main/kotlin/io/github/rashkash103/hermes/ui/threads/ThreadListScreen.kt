@@ -89,7 +89,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.rashkash103.hermes.R
 import io.github.rashkash103.hermes.ui.components.HermesBanners
 import io.github.rashkash103.hermes.data.ThinkingPhrase
+import io.github.rashkash103.hermes.data.Snippet
 import io.github.rashkash103.hermes.data.ThreadSummary
+import io.github.rashkash103.hermes.ui.components.ShowOnce
 import io.github.rashkash103.hermes.ui.thread.LocalThinkingStyle
 import io.github.rashkash103.hermes.ui.thread.ConnectionBanner
 import java.time.Instant
@@ -209,22 +211,10 @@ fun ThreadListScreen(
   val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
   val listState = rememberLazyListState()
   val snackbar = remember { SnackbarHostState() }
-  LaunchedEffect(state.error) {
-    val error = state.error ?: return@LaunchedEffect
-    snackbar.showSnackbar(error, withDismissAction = true)
-    onDismissError()
-  }
-  LaunchedEffect(state.notice) {
-    val notice = state.notice ?: return@LaunchedEffect
-    // Show, then clear: clearing first changes the key and cancels this effect before it shows.
-    snackbar.showSnackbar(notice)
-    folderActions.onDismissNotice()
-  }
-  LaunchedEffect(state.archived) {
-    val thread = state.archived ?: return@LaunchedEffect
-    // Show, then clear: clearing first changes the key and cancels this effect, snackbar and all.
+  ShowOnce(state.error, onDismissError) { snackbar.showSnackbar(it, withDismissAction = true) }
+  ShowOnce(state.notice, folderActions.onDismissNotice) { snackbar.showSnackbar(it) }
+  ShowOnce(state.archived, archiveActions.onShown) { thread ->
     val result = snackbar.showSnackbar("Archived “${thread.label}”", actionLabel = "Undo", duration = SnackbarDuration.Long)
-    archiveActions.onShown()
     if (result == SnackbarResult.ActionPerformed) archiveActions.onUndo(thread)
   }
   val nearEnd by remember {
@@ -563,7 +553,9 @@ private fun ThreadRow(
           )
         },
         supportingContent = {
-          val snippet = thread.lastReply.ifBlank { if (thread.title.isNullOrBlank() && !isMain) "" else thread.preview }
+          val snippet = remember(thread, isMain) {
+            Snippet.of(thread.lastReply).ifEmpty { if (thread.title.isNullOrBlank() && !isMain) "" else Snippet.of(thread.preview) }
+          }
           if (thread.running) {
             WorkingLabel(thinking)
           } else if (snippet.isNotBlank()) {

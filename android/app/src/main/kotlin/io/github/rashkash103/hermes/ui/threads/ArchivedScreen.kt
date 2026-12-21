@@ -289,7 +289,7 @@ private fun ArchivedRow(
       headlineContent = { Text(thread.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
       supportingContent = {
         val when_ = thread.lastActive?.let { relativeTime(it, now) }
-        val snippet = if (thread.title.isNullOrBlank()) "" else thread.preview.lineSequence().firstOrNull().orEmpty()
+        val snippet = if (thread.title.isNullOrBlank()) "" else io.github.rashkash103.hermes.data.Snippet.of(thread.preview)
         val line = listOfNotNull(when_, snippet.takeIf { it.isNotBlank() }).joinToString(" · ")
         if (line.isNotEmpty()) Text(line, maxLines = 1, overflow = TextOverflow.Ellipsis)
       },
