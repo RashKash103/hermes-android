@@ -243,6 +243,20 @@ class AdminRepository(private val gateway: Gateway) {
 
   suspend fun learning(): Learning = Learning.parse(plugin("learning"))
 
+  /** One page of Hermes' plugin catalog matching [query] (every word), in [category] if not blank. */
+  suspend fun catalog(query: String, category: String, offset: Int, limit: Int = 30): CatalogPage =
+    CatalogPage.parse(
+      plugin(
+        "catalog",
+        buildJsonObject {
+          if (query.isNotBlank()) put("query", query.trim().take(100))
+          if (category.isNotBlank()) put("category", category)
+          put("offset", offset)
+          put("limit", limit)
+        },
+      ),
+    )
+
   suspend fun soul(): Soul = plugin("soul").let { Soul(it.string("soul").orEmpty(), it.string("sha256").orEmpty(), it.bool("truncated") == true) }
 
   suspend fun detail(id: String): LearnedDetail? {

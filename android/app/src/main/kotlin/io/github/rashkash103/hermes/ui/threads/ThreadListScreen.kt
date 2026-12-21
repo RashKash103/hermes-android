@@ -135,6 +135,7 @@ fun ThreadListRoute(
       onDismissNotice = viewModel::dismissNotice,
     ),
     pinActions = PinActions(onRefresh = viewModel::refreshPin, onUnpin = viewModel::unpin, onPinTracker = viewModel::pinTracker),
+    hideActions = HideActions(viewModel::hideThread, viewModel::toggleHidden),
     archiveActions = ArchiveActions(
       onArchive = viewModel::archiveThread,
       onUndo = viewModel::unarchiveThread,
@@ -143,6 +144,12 @@ fun ThreadListRoute(
     ),
   )
 }
+
+/** Hiding from the list: long-press a thread to hide it (or show it again), and open the Hidden section. */
+data class HideActions(
+  val onHide: (ThreadSummary, Boolean) -> Unit = { _, _ -> },
+  val onToggleSection: () -> Unit = {},
+)
 
 /** Archiving from the list: swipe or long-press a thread, undo from the snackbar, see the archived ones. */
 data class ArchiveActions(
@@ -177,6 +184,7 @@ fun ThreadListScreen(
   folderActions: FolderActions = FolderActions(),
   pinActions: PinActions = PinActions(),
   archiveActions: ArchiveActions = ArchiveActions(),
+  hideActions: HideActions = HideActions(),
 ) {
   // Folder dialogs: the thread being filed, the folder being made (and for which thread) or edited.
   var moving by remember { mutableStateOf<ThreadSummary?>(null) }
@@ -376,6 +384,51 @@ fun ThreadListScreen(
               }
             }
           }
+          val hiddenThreads = state.hiddenThreads
+          if (!state.loading && hiddenThreads.isNotEmpty()) {
+            item(key = "hidden-header") {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(top = 16.dp)
+                  .clip(MaterialTheme.shapes.large)
+                  .clickable(role = Role.Button, onClickLabel = if (state.showHidden) "Collapse" else "Expand", onClick = hideActions.onToggleSection)
+                  .padding(horizontal = 4.dp, vertical = 8.dp)
+                  .semantics { heading() }
+                  .testTag("threads-hidden")
+                  .animateItem(),
+              ) {
+                Text(
+                  "Hidden · ${hiddenThreads.size}",
+                  style = MaterialTheme.typography.titleSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.weight(1f),
+                )
+                Icon(
+                  painterResource(if (state.showHidden) R.drawable.ic_expand_less else R.drawable.ic_expand_more),
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            }
+            if (state.showHidden) {
+              itemsIndexed(hiddenThreads, key = { _, t -> "hidden-" + t.id }) { index, thread ->
+                ThreadRow(
+                  thread = thread,
+                  now = now,
+                  thinking = state.global.thinking[thread.id],
+                  shape = segmentShape(index, hiddenThreads.size),
+                  selected = thread.id == selectedId,
+                  onClick = { onOpen(thread, false) },
+                  onMove = { moving = thread },
+                  onArchive = { archiveActions.onArchive(thread) },
+                  isMain = false,
+                  modifier = Modifier.padding(top = 8.dp).animateItem(),
+                )
+              }
+            }
+          }
           if (state.loadingMore) item(key = "more") { CenteredLoading() }
         }
       }
@@ -399,6 +452,11 @@ fun ThreadListScreen(
       onArchive = {
         moving = null
         archiveActions.onArchive(thread)
+      },
+      hidden = thread.id in state.hidden,
+      onHide = { hide ->
+        moving = null
+        hideActions.onHide(thread, hide)
       },
     )
   }
@@ -479,7 +537,7 @@ private fun ThreadRow(
       contentColor = if (isMain) colors.onPrimaryContainer else colors.onSurface,
       modifier = Modifier.fillMaxWidth()
         .semantics { this.selected = selected }
-        .combinedClickable(role = Role.Button, onLongClickLabel = onMove?.let { "Move or archive" }, onLongClick = onMove, onClick = onClick)
+        .combinedClickable(role = Role.Button, onLongClickLabel = onMove?.let { "Move, hide or archive" }, onLongClick = onMove, onClick = onClick)
         .semantics {
           customActions = listOfNotNull(
             onMove?.let { m -> CustomAccessibilityAction("Move to folder") { m(); true } },

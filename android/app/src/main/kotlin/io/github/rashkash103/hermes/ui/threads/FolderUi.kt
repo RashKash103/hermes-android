@@ -232,13 +232,15 @@ internal fun MoveToFolderSheet(
   onNewFolder: () -> Unit,
   onDismiss: () -> Unit,
   onArchive: (() -> Unit)? = null,
+  hidden: Boolean = false,
+  onHide: ((Boolean) -> Unit)? = null,
 ) {
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     modifier = Modifier.testTag("move-sheet"),
   ) {
-    MoveToFolderContent(label, folders, current, onPick, onNewFolder, onArchive)
+    MoveToFolderContent(label, folders, current, onPick, onNewFolder, onArchive, hidden, onHide)
   }
 }
 
@@ -250,6 +252,8 @@ internal fun MoveToFolderContent(
   onPick: (String?) -> Unit,
   onNewFolder: () -> Unit,
   onArchive: (() -> Unit)? = null,
+  hidden: Boolean = false,
+  onHide: ((Boolean) -> Unit)? = null,
 ) {
   Column {
     Text(
@@ -279,10 +283,19 @@ internal fun MoveToFolderContent(
       colors = colors,
       leadingContent = { Icon(painterResource(R.drawable.ic_create_new_folder), contentDescription = null) },
       headlineContent = { Text("New folder…") },
-      modifier = Modifier.clickable(onClick = onNewFolder).padding(bottom = if (onArchive == null) 16.dp else 0.dp).testTag("move-to-new"),
+      modifier = Modifier.clickable(onClick = onNewFolder).padding(bottom = if (onArchive == null && onHide == null) 16.dp else 0.dp).testTag("move-to-new"),
     )
+    if (onArchive != null || onHide != null) HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+    if (onHide != null) {
+      ListItem(
+        colors = colors,
+        leadingContent = { Icon(painterResource(if (hidden) R.drawable.ic_visibility else R.drawable.ic_visibility_off), contentDescription = null) },
+        headlineContent = { Text(if (hidden) "Show in the list" else "Hide") },
+        supportingContent = { Text(if (hidden) "Back among your threads" else "Out of the list, still live and found by search") },
+        modifier = Modifier.clickable { onHide(!hidden) }.padding(bottom = if (onArchive == null) 16.dp else 0.dp).testTag("move-hide"),
+      )
+    }
     if (onArchive != null) {
-      HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
       ListItem(
         colors = colors,
         leadingContent = { Icon(painterResource(R.drawable.ic_archive), contentDescription = null) },

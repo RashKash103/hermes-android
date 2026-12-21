@@ -488,6 +488,15 @@ def _admin():
     return admin
 
 
+def catalog(params=None, **kw) -> dict:
+    """``plugin.hermes-android.catalog``: catalog.catalog, one page of Hermes' plugin catalog."""
+    try:
+        from . import catalog as mod
+    except ImportError:
+        import catalog as mod  # type: ignore[no-redef]
+    return mod.catalog(params, **kw)
+
+
 def install(params=None, **kw) -> dict:
     """``plugin.hermes-android.install``: install.install, the bridge's installer."""
     try:
@@ -749,6 +758,7 @@ def register(ctx) -> None:
     ctx.register_rpc("soul_write", soul_write)
     ctx.register_rpc("memory_change", memory_change)
     ctx.register_rpc("curator_pause", curator_pause)
+    ctx.register_rpc("catalog", catalog)
     ctx.register_rpc("install", install)
     # Only where the app can show it: gateway sessions run with the CLI's toolsets.
     ctx.register_tool(

@@ -115,6 +115,7 @@ var allowed = map[string]check{
 	memoryStatusMethod:   noParams(memoryStatusMethod),
 	learningMethod:       noParams(learningMethod),
 	soulMethod:           noParams(soulMethod),
+	catalogMethod:        catalogRule,
 	"learning.detail":    learningDetailRule,
 	"mcp.servers.list":   noParams("mcp.servers.list"),
 	"mcp.servers.status": noParams("mcp.servers.status"),

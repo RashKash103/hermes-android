@@ -85,12 +85,30 @@ class SettingsStore(private val store: DataStore<Preferences>) {
   /** The settings every phone of the user shares, by their name in the bridge's state, with their values here. */
   suspend fun syncedValues(): Map<String, Boolean> {
     val p = store.data.first()
-    return SYNCED.mapValues { (_, d) -> p[d.key] ?: d.default }
+    val hidden = p[HIDDEN_THREADS].orEmpty()
+    // A thread shown again is sent as false until the bridge has it, so other phones show it too.
+    val shown = p[PENDING_SYNC].orEmpty().filter { it.startsWith(HIDDEN_PREFIX) && it.removePrefix(HIDDEN_PREFIX) !in hidden }
+    return SYNCED.mapValues { (_, d) -> p[d.key] ?: d.default } +
+      hidden.associate { HIDDEN_PREFIX + it to true } + shown.associateWith { false }
+  }
+
+  /** Threads the user hid from the list (still found by search), by session id. Synced like a setting. */
+  val hiddenThreads: Flow<Set<String>> = store.data.map { it[HIDDEN_THREADS].orEmpty() }
+
+  /** Hides or shows thread [id] here; then [SettingsSync.changed] with [hiddenName] sends it. */
+  suspend fun setHidden(id: String, hidden: Boolean) {
+    store.edit { p -> p[HIDDEN_THREADS] = p[HIDDEN_THREADS].orEmpty().let { if (hidden) it + id else it - id } }
   }
 
   /** Takes another phone's values. Unknown names are ignored. */
   suspend fun applySynced(values: Map<String, Boolean>) {
-    store.edit { p -> values.forEach { (name, v) -> SYNCED[name]?.let { p[it.key] = v } } }
+    store.edit { p ->
+      values.forEach { (name, v) -> SYNCED[name]?.let { p[it.key] = v } }
+      val hidden = values.filterKeys { it.startsWith(HIDDEN_PREFIX) }.mapKeys { it.key.removePrefix(HIDDEN_PREFIX) }
+      if (hidden.isNotEmpty()) {
+        p[HIDDEN_THREADS] = p[HIDDEN_THREADS].orEmpty() + hidden.filterValues { it }.keys - hidden.filterValues { !it }.keys
+      }
+    }
   }
 
   /** Synced settings changed here and not yet sent. */
@@ -104,6 +122,7 @@ class SettingsStore(private val store: DataStore<Preferences>) {
   suspend fun clearPending(sent: Map<String, Boolean>) {
     store.edit { p ->
       val left = p[PENDING_SYNC].orEmpty().filterNot { name ->
+        if (name.startsWith(HIDDEN_PREFIX)) return@filterNot sent[name] == (name.removePrefix(HIDDEN_PREFIX) in p[HIDDEN_THREADS].orEmpty())
         val d = SYNCED[name] ?: return@filterNot true
         sent[name] == (p[d.key] ?: d.default)
       }.toSet()
@@ -155,5 +174,11 @@ class SettingsStore(private val store: DataStore<Preferences>) {
     private val THINKING_FACES = booleanPreferencesKey("thinking_faces")
     private val AUTO_FILE = booleanPreferencesKey("auto_file")
     private val PENDING_SYNC = stringSetPreferencesKey("pending_sync")
+    private val HIDDEN_THREADS = stringSetPreferencesKey("hidden_threads")
+
+    /** A hidden thread's synced name is this and its session id. */
+    const val HIDDEN_PREFIX = "hidden."
+
+    fun hiddenName(id: String) = HIDDEN_PREFIX + id
   }
 }

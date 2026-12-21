@@ -63,6 +63,10 @@ data class ThreadListUiState(
   val routine: ThreadSummary? = null,
   /** The thread just archived, once: the snackbar offers to undo it. */
   val archived: ThreadSummary? = null,
+  /** Threads the user hid from the list, by id: out of Recent and folders, still found by search. */
+  val hidden: Set<String> = emptySet(),
+  /** Whether the list's Hidden section is open. */
+  val showHidden: Boolean = false,
 ) {
   val searching: Boolean get() = query.isNotBlank()
   val folder: Folder? get() = folders.firstOrNull { it.id == folderId }
@@ -70,11 +74,16 @@ data class ThreadListUiState(
   /** What the list shows under the chips: the folder's threads (searched, if searching), or all. */
   val visibleThreads: List<ThreadSummary>
     get() {
-      if (folderId == null) return threads
-      if (!searching) return folderThreads
+      val shown = if (searching) threads else threads.filterNot { it.id in hidden }
+      if (folderId == null) return shown
+      if (!searching) return folderThreads.filterNot { it.id in hidden }
       val inFolder = folderThreads.mapTo(HashSet()) { it.id }
       return threads.filter { it.id in inFolder }
     }
+
+  /** The hidden threads loaded so far, for the Hidden section under Recent. */
+  val hiddenThreads: List<ThreadSummary>
+    get() = if (searching || folderId != null) emptyList() else threads.filter { it.id in hidden }
 }
 
 @OptIn(kotlinx.coroutines.FlowPreview::class)
@@ -89,6 +98,8 @@ class ThreadListViewModel @Inject constructor(
   private val pinRepository: io.github.rashkash103.hermes.data.PinRepository? = null,
   private val archive: io.github.rashkash103.hermes.data.ThreadArchive? = null,
   private val progress: io.github.rashkash103.hermes.data.ProgressRepository? = null,
+  private val settings: io.github.rashkash103.hermes.data.SettingsStore? = null,
+  private val sync: io.github.rashkash103.hermes.data.SettingsSync? = null,
 ) : ViewModel() {
   private val _state = MutableStateFlow(ThreadListUiState())
   val state: StateFlow<ThreadListUiState> = _state.asStateFlow()
@@ -97,6 +108,7 @@ class ThreadListViewModel @Inject constructor(
 
   init {
     viewModelScope.launch { gateway.state.collect { c -> _state.update { it.copy(connection = c) } } }
+    settings?.let { s -> viewModelScope.launch { s.hiddenThreads.collect { ids -> _state.update { it.copy(hidden = ids) } } } }
     global?.let { g -> viewModelScope.launch { g.state.collect { s -> _state.update { it.copy(global = s) } } } }
     inbox?.let { i -> viewModelScope.launch { i.state.collect { s -> _state.update { it.copy(inbox = s) } } } }
     memory?.let { m -> viewModelScope.launch { m.state.collect { s -> _state.update { it.copy(memoryPending = s.writes.size) } } } }
@@ -199,6 +211,19 @@ class ThreadListViewModel @Inject constructor(
   fun dismissNotice() = _state.update { it.copy(notice = null) }
 
   /** Archives [thread]: it leaves the list at once, and comes back if Hermes refuses. */
+  /** Hides [thread] from the list, or shows it again; every phone follows, through the bridge. */
+  fun hideThread(thread: ThreadSummary, hide: Boolean) {
+    val s = settings ?: return
+    if (thread.id == _state.value.main?.id) return // the Matrix chat stays in view
+    _state.update { it.copy(hidden = if (hide) it.hidden + thread.id else it.hidden - thread.id) }
+    viewModelScope.launch {
+      s.setHidden(thread.id, hide)
+      sync?.changed(io.github.rashkash103.hermes.data.SettingsStore.hiddenName(thread.id))
+    }
+  }
+
+  fun toggleHidden() = _state.update { it.copy(showHidden = !it.showHidden) }
+
   fun archiveThread(thread: ThreadSummary) {
     val repo = archive ?: return
     if (thread.id == _state.value.main?.id) return // the Matrix chat stays

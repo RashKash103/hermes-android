@@ -92,6 +92,9 @@ data object ExtensionsKey : NavKey
 data object ActivityKey : NavKey
 
 @Serializable
+data object CatalogKey : NavKey
+
+@Serializable
 data object JobsKey : NavKey
 
 /** Every artifact Hermes has shown. */
@@ -354,7 +357,10 @@ private fun PairedDisplay(
         io.github.rashkash103.hermes.ui.admin.ActivityRoute(onBack = pop)
       }
       entry<ExtensionsKey>(metadata = ListDetailSceneStrategy.detailPane()) {
-        io.github.rashkash103.hermes.ui.admin.ExtensionsRoute(onBack = pop)
+        io.github.rashkash103.hermes.ui.admin.ExtensionsRoute(onBack = pop, onBrowse = { push(CatalogKey) })
+      }
+      entry<CatalogKey>(metadata = ListDetailSceneStrategy.detailPane()) {
+        io.github.rashkash103.hermes.ui.admin.CatalogRoute(onBack = pop)
       }
       entry<JobsKey>(metadata = ListDetailSceneStrategy.listPane(detailPlaceholder = { NothingOpen(R.drawable.ic_event_repeat, "Pick a routine to see its runs.") })) {
         io.github.rashkash103.hermes.ui.jobs.JobsRoute(

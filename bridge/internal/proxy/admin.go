@@ -16,6 +16,8 @@ const (
 	memoryStatusMethod = "plugin.hermes-android.memory_status"
 	learningMethod     = "plugin.hermes-android.learning"
 	soulMethod         = "plugin.hermes-android.soul"
+	// One page of Hermes' curated plugin catalog (catalog.py). Installing goes through the bridge.
+	catalogMethod = "plugin.hermes-android.catalog"
 )
 
 // noParams allows a method with no params, null or {}.
@@ -68,6 +70,36 @@ func learningID(id string) bool {
 		}
 	}
 	return true
+}
+
+// catalogRule allows a search of the catalog: query, category, offset and limit, nothing else.
+func catalogRule(_ *connState, params json.RawMessage) *refusal {
+	if len(params) == 0 || string(params) == "null" {
+		return nil
+	}
+	var p struct {
+		Query    *string `json:"query"`
+		Category *string `json:"category"`
+		Offset   *int    `json:"offset"`
+		Limit    *int    `json:"limit"`
+	}
+	var keys map[string]json.RawMessage
+	bad := &refusal{"invalid_params", catalogMethod + " takes query, category, offset (0-100000) and limit (1-50)"}
+	if json.Unmarshal(params, &keys) != nil || json.Unmarshal(params, &p) != nil {
+		return bad
+	}
+	for k := range keys {
+		switch k {
+		case "query", "category", "offset", "limit":
+		default:
+			return bad
+		}
+	}
+	if (p.Query != nil && utf8.RuneCountInString(*p.Query) > 100) || (p.Category != nil && len(*p.Category) > 20) ||
+		(p.Offset != nil && (*p.Offset < 0 || *p.Offset > 100000)) || (p.Limit != nil && (*p.Limit < 1 || *p.Limit > 50)) {
+		return bad
+	}
+	return nil
 }
 
 func pluginsListRule(_ *connState, params json.RawMessage) *refusal {

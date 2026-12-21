@@ -106,6 +106,32 @@ class SettingsSyncTest {
   }
 
   @Test
+  fun hiddenThreadsFollowTheUserToEveryPhone() = runBlocking {
+    val bridge = Bridge(2, json("""{"settings":{"auto_file":true}}"""))
+    val one = store()
+    val two = store()
+    sync(one, bridge).sync()
+    sync(two, bridge).sync()
+
+    one.setHidden("s1", true)
+    one.markPending(SettingsStore.hiddenName("s1"))
+    assertTrue(sync(one, bridge).sync())
+    assertEquals(json("""{"auto_file":true,"hidden.s1":true}"""), bridge.state["settings"])
+    assertTrue(one.pendingSync().isEmpty())
+    assertTrue(sync(two, bridge).sync())
+    assertEquals(setOf("s1"), two.hiddenThreads.first())
+
+    // Shown again on the second phone: the first one shows it too.
+    two.setHidden("s1", false)
+    two.markPending(SettingsStore.hiddenName("s1"))
+    assertTrue(sync(two, bridge).sync())
+    assertEquals(json("""{"auto_file":true,"hidden.s1":false}"""), bridge.state["settings"])
+    assertTrue(two.pendingSync().isEmpty())
+    assertTrue(sync(one, bridge).sync())
+    assertTrue(one.hiddenThreads.first().isEmpty())
+  }
+
+  @Test
   fun offlineChangesWaitForTheNextSync() = runBlocking {
     val bridge = Bridge(1, json("""{"settings":{"auto_file":true}}"""))
     val phone = store()

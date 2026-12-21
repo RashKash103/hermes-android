@@ -252,6 +252,30 @@ adb shell input keyevent KEYCODE_BACK
 wait_for 'text="Search threads"' 15
 wait_for 'text="Plan the garden"' 30
 
+echo "== Hide a thread, find it under Hidden, and show it again"
+row=$(dump | grep -o '<node[^>]*text="Plan the garden"[^>]*>' | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' ') || true
+[ -n "$row" ] || fail "no Plan the garden row to long-press"
+# shellcheck disable=SC2086 # split into the four coordinates
+set -- $row
+adb shell input swipe $((($1 + $3) / 2)) $((($2 + $4) / 2)) $((($1 + $3) / 2)) $((($2 + $4) / 2)) 800
+wait_for 'text="Hide"' 15
+tap "Hide"
+wait_for 'text="Hidden · 1"' 15
+grep -qF 'text="Plan the garden"' <<<"$(dump)" && fail "the hidden thread is still listed"
+scroll_to "Hidden · 1"
+tap "Hidden · 1"
+scroll_to "Plan the garden"
+row=$(dump | grep -o '<node[^>]*text="Plan the garden"[^>]*>' | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' ') || true
+# shellcheck disable=SC2086 # split into the four coordinates
+set -- $row
+adb shell input swipe $((($1 + $3) / 2)) $((($2 + $4) / 2)) $((($1 + $3) / 2)) $((($2 + $4) / 2)) 800
+wait_for 'text="Show in the list"' 15
+tap "Show in the list"
+sleep 2
+grep -qF 'Hidden · ' <<<"$(dump)" && fail "the Hidden section stayed after showing its only thread"
+adb shell input swipe 540 800 540 1700 300
+wait_for 'text="Plan the garden"' 15
+
 echo "== Library and Settings tabs"
 tap "Library"
 # The plugin's artifact list, through the bridge: empty here, and not an error.
@@ -308,6 +332,26 @@ until grep -qF "Hermes has weather now." <<<"$(dump)"; do
   sleep 2
 done
 wait_for 'text="weather"' 15
+
+echo "== A plugin from Hermes' catalog, installed with biometrics"
+tap "Thousands of plugins, MCP servers among them, each pinned to a fixed version."
+wait_for "Spotify" 30
+tap "Search plugins"
+sleep 1
+adb shell input text "forecast"
+wait_for "Forecasts for any city" 15
+hide_keyboard
+tap "Weather"
+wait_for 'text="Install"' 15
+tap "Install"
+deadline=$((SECONDS + 60))
+until grep -qF "Installed weather." <<<"$(dump)"; do
+  ((SECONDS < deadline)) || fail "the catalog plugin wasn't installed"
+  adb emu finger touch 1 >/dev/null 2>&1 || true
+  sleep 2
+done
+adb shell input keyevent KEYCODE_BACK
+sleep 1
 adb shell input keyevent KEYCODE_BACK
 
 echo "== Hermes' soul, edited with biometrics"

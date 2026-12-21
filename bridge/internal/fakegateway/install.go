@@ -224,6 +224,15 @@ func (s *Server) installCall(method string, params json.RawMessage) (any, *rpcEr
 			return map[string]any{"ok": true, "restart_required": false}, nil, true
 		}
 		return map[string]any{"ok": false, "error": "unknown action"}, nil, true
+	case "plugin.hermes-android.catalog":
+		var p struct {
+			Query    string `json:"query"`
+			Category string `json:"category"`
+			Offset   int    `json:"offset"`
+			Limit    int    `json:"limit"`
+		}
+		_ = json.Unmarshal(params, &p)
+		return fakePluginCatalog(p.Query, p.Category, p.Offset, p.Limit), nil, true
 	case "plugin.config-repo.install":
 		// A stand-in installer plugin that proposes each change for review.
 		a.installs = append(a.installs, string(params))
@@ -235,4 +244,57 @@ func (s *Server) installCall(method string, params json.RawMessage) (any, *rpcEr
 			"url": "https://git.example/config/pull/7"}, nil, true
 	}
 	return nil, nil, false
+}
+
+// catalogEntries stands in for Hermes' plugin catalog: a few entries, official first.
+var catalogEntries = []map[string]any{
+	{"name": "spotify", "title": "Spotify", "tier": "official", "category": "tools", "maintainer": "Nous Research",
+		"description": "Play, queue and search music on your Spotify account.", "version": "1.2.0",
+		"repo": "https://github.com/example/hermes-spotify", "requires_env": []any{"SPOTIFY_CLIENT_ID"}},
+	{"name": "home-assistant", "title": "Home Assistant", "tier": "verified", "category": "automation", "maintainer": "Home folks",
+		"description": "Lights, locks and scenes through your Home Assistant.", "repo": "https://github.com/example/plugins",
+		"subdir": "home-assistant"},
+	{"name": "weather", "title": "Weather", "tier": "community", "category": "web", "maintainer": "someone",
+		"description": "Forecasts for any city, from Open-Meteo. No key needed.", "repo": "https://github.com/example/hermes-weather",
+		"known_issues": []any{"Hourly forecasts can lag by an hour."}},
+}
+
+func fakePluginCatalog(query, category string, offset, limit int) map[string]any {
+	if limit < 1 || limit > 50 {
+		limit = 20
+	}
+	var out []any
+	categories := map[string]int{}
+	for _, e := range catalogEntries {
+		text := strings.ToLower(e["name"].(string) + " " + e["title"].(string) + " " + e["description"].(string))
+		hit := true
+		for _, w := range strings.Fields(strings.ToLower(query)) {
+			hit = hit && strings.Contains(text, w)
+		}
+		if !hit {
+			continue
+		}
+		categories[e["category"].(string)]++
+		if category != "" && e["category"] != category {
+			continue
+		}
+		v := map[string]any{"sha": strings.Repeat("c", 40), "docs_url": "", "version": "", "requires_env": []any{}, "known_issues": []any{}, "subdir": ""}
+		for k, x := range e {
+			v[k] = x
+		}
+		v["source"] = e["repo"]
+		if sub, _ := e["subdir"].(string); sub != "" {
+			v["source"] = e["repo"].(string) + "#" + sub
+		}
+		out = append(out, v)
+	}
+	total := len(out)
+	if offset > len(out) {
+		offset = len(out)
+	}
+	out = out[offset:min(len(out), offset+limit)]
+	if out == nil {
+		out = []any{}
+	}
+	return map[string]any{"entries": out, "total": total, "categories": categories}
 }

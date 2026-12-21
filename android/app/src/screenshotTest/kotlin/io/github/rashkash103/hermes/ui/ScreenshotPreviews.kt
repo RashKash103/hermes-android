@@ -501,6 +501,14 @@ private fun UnfoldedPanes() {
   }
 }
 
+/** A thread hidden from Recent, with the Hidden section opened to show it. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ThreadListHidden() = Threads(
+  ThreadListUiState(sampleMain, sampleThreads, loading = false, connection = ConnectionState.Connected, hidden = setOf("s3"), showHidden = true),
+)
+
 @PreviewTest
 @PhonePreviews
 @Composable
@@ -590,7 +598,7 @@ fun FolderEdit() = HermesTheme(dynamicColor = false) {
 @Composable
 fun MoveToFolder() = HermesTheme(dynamicColor = false) {
   Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
-    MoveToFolderContent("Garden plan", sampleFolders, current = "p_garden", onPick = {}, onNewFolder = {})
+    MoveToFolderContent("Garden plan", sampleFolders, current = "p_garden", onPick = {}, onNewFolder = {}, onArchive = {}, onHide = {})
   }
 }
 
@@ -1206,6 +1214,34 @@ fun AdminActivity() = HermesTheme(dynamicColor = false) {
         io.github.rashkash103.hermes.data.AuditEntry("2026-12-20T11:05:00", "Pixel Fold", true, "hermes.soul", "done"),
         io.github.rashkash103.hermes.data.AuditEntry("2026-12-20T04:12:00", "Pixel 9", false, "approval.once", "terminal: git push origin main"),
       ),
+    ),
+    {},
+  )
+}
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun AdminPluginCatalog() = HermesTheme(dynamicColor = false) {
+  fun entry(name: String, title: String, tier: String, category: String, maintainer: String, version: String, description: String) =
+    io.github.rashkash103.hermes.data.CatalogPlugin(
+      name, title, "https://github.com/example/$name", "c".repeat(40), description, maintainer, tier, category, version, "", emptyList(), emptyList(),
+    )
+  io.github.rashkash103.hermes.ui.admin.CatalogScreen(
+    io.github.rashkash103.hermes.ui.admin.CatalogState(
+      query = "home",
+      entries = listOf(
+        entry("home-assistant", "Home Assistant", "verified", "automation", "Home folks", "2.1.0", "Lights, locks, thermostats and scenes through your Home Assistant, with confirmations for locks."),
+        entry("homebox", "Homebox", "community", "tools", "someone", "0.4.2", "Look up and add items in your Homebox inventory: where things are, warranties, receipts."),
+        entry("home-office", "", "community", "general", "desk-tools", "", "Focus timers and a standing reminder for working from home."),
+      ),
+      total = 3,
+      categories = mapOf("automation" to 1, "tools" to 1, "general" to 1),
+      loading = false,
+    ),
+    io.github.rashkash103.hermes.ui.admin.ExtensionsState(
+      listOf(io.github.rashkash103.hermes.data.InstalledPlugin("homebox", "0.4.2", "", "user", true, "enabled")),
+      emptyList(),
     ),
     {},
   )

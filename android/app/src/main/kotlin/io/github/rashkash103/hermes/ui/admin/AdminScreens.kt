@@ -19,7 +19,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -36,6 +38,7 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedListItem
@@ -51,6 +54,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,6 +90,8 @@ import io.github.rashkash103.hermes.data.AdminRepository
 import io.github.rashkash103.hermes.data.EditOutcome
 import io.github.rashkash103.hermes.data.HermesUsage
 import io.github.rashkash103.hermes.data.AuditEntry
+import io.github.rashkash103.hermes.data.CatalogPage
+import io.github.rashkash103.hermes.data.CatalogPlugin
 import io.github.rashkash103.hermes.data.InstallRequest
 import io.github.rashkash103.hermes.data.InstalledPlugin
 import io.github.rashkash103.hermes.data.InstallerInfo
@@ -107,6 +113,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** Something read from Hermes: on its way, there, or not (with why). */
@@ -122,6 +129,19 @@ data class LearningState(val learning: Learning, val status: MemoryStatus?)
 /** What the Plugins & MCP screen shows. [installer] is null until known, and blank for a bridge too old to install. */
 data class ExtensionsState(val plugins: List<InstalledPlugin>, val servers: List<McpServer>, val installer: InstallerInfo? = InstallerInfo()) {
   val canChange: Boolean get() = installer != null && installer.installer.isNotBlank()
+}
+
+/** The plugin catalog's search: what's asked, what came back so far, and whether more is coming. */
+data class CatalogState(
+  val query: String = "",
+  val category: String = "",
+  val entries: List<CatalogPlugin> = emptyList(),
+  val total: Int = 0,
+  val categories: Map<String, Int> = emptyMap(),
+  val loading: Boolean = true,
+  val error: String? = null,
+) {
+  val more: Boolean get() = entries.size < total
 }
 
 /** One line for the snackbar, with a link to open when a change was proposed somewhere. */
@@ -224,6 +244,42 @@ class AdminViewModel @Inject constructor(private val repo: AdminRepository, priv
   fun loadActivity() = load(_activity) { edits.activity() }
 
   fun loadExtensions() = load(_extensions) { ExtensionsState(repo.plugins(), repo.mcpServers(), edits.installer()) }
+
+  private val _catalog = MutableStateFlow(CatalogState())
+  val catalog: StateFlow<CatalogState> = _catalog.asStateFlow()
+  private var catalogJob: kotlinx.coroutines.Job? = null
+
+  /** Searches the catalog afresh for [query] in [category]; [delayMs] lets typing settle first. */
+  fun searchCatalog(query: String = _catalog.value.query, category: String = _catalog.value.category, delayMs: Long = 0) {
+    _catalog.update { it.copy(query = query, category = category, loading = true, error = null) }
+    catalogJob?.cancel()
+    catalogJob = viewModelScope.launch {
+      kotlinx.coroutines.delay(delayMs)
+      fetchCatalog(query, category, 0)
+    }
+  }
+
+  /** The next page of the current search, unless one is on its way or there's no more. */
+  fun moreCatalog() {
+    val c = _catalog.value
+    if (c.loading || !c.more) return
+    _catalog.update { it.copy(loading = true) }
+    catalogJob = viewModelScope.launch { fetchCatalog(c.query, c.category, c.entries.size) }
+  }
+
+  private suspend fun fetchCatalog(query: String, category: String, offset: Int) {
+    try {
+      val page: CatalogPage = repo.catalog(query, category, offset)
+      _catalog.update { c ->
+        val entries = if (offset == 0) page.entries else (c.entries + page.entries).distinctBy { it.name }
+        c.copy(entries = entries, total = page.total, categories = page.categories, loading = false, error = null)
+      }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      _catalog.update { it.copy(loading = false, error = e.message ?: "Couldn't reach Hermes") }
+    }
+  }
 
   fun open(node: Learning.Node) {
     _detail.value = Loadable.Loading
@@ -720,13 +776,13 @@ private fun NoticeEffect(viewModel: AdminViewModel, snackbar: SnackbarHostState)
 }
 
 @Composable
-fun ExtensionsRoute(onBack: () -> Unit, viewModel: AdminViewModel = hiltViewModel()) {
+fun ExtensionsRoute(onBack: () -> Unit, onBrowse: () -> Unit = {}, viewModel: AdminViewModel = hiltViewModel()) {
   LaunchedEffect(Unit) { viewModel.loadExtensions() }
   val state by viewModel.extensions.collectAsStateWithLifecycle()
   val busy by viewModel.busy.collectAsStateWithLifecycle()
   val snackbar = remember { SnackbarHostState() }
   NoticeEffect(viewModel, snackbar)
-  ExtensionsScreen(state, onBack, viewModel::loadExtensions, snackbar = snackbar, busy = busy, onInstall = viewModel::install)
+  ExtensionsScreen(state, onBack, viewModel::loadExtensions, snackbar = snackbar, busy = busy, onInstall = viewModel::install, onBrowse = onBrowse)
 }
 
 /** Which row's sheet is open: a server or a plugin, by name. */
@@ -749,6 +805,7 @@ fun ExtensionsScreen(
   busy: Boolean = false,
   startAdding: Boolean = false,
   onInstall: (InstallRequest, () -> Unit) -> Unit = { _, _ -> },
+  onBrowse: () -> Unit = {},
 ) {
   val ready = (state as? Loadable.Ready)?.value
   val subtitle = ready?.let { s -> "${s.plugins.count { it.enabled }} of ${s.plugins.size} plugins on · ${plural(s.servers.size, "MCP server")}" }
@@ -774,6 +831,16 @@ fun ExtensionsScreen(
               Text(note, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp).testTag("installer-note"))
             }
           }
+        }
+        item {
+          SegmentedListItem(
+            onClick = onBrowse,
+            shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
+            leadingContent = { Icon(painterResource(R.drawable.ic_storefront), null) },
+            supportingContent = { Text("Thousands of plugins, MCP servers among them, each pinned to a fixed version.") },
+            trailingContent = { Icon(painterResource(R.drawable.ic_chevron_right), null) },
+            modifier = Modifier.padding(bottom = 8.dp).testTag("extensions-browse"),
+          ) { Text("Browse Hermes' plugin catalog") }
         }
         item { Header("MCP servers") }
         if (s.servers.isEmpty()) {
@@ -843,6 +910,204 @@ fun ExtensionsScreen(
       }
     } ?: run { picked = null }
     null -> Unit
+  }
+}
+
+// ---------- Plugin catalog ----------
+
+@Composable
+fun CatalogRoute(onBack: () -> Unit, viewModel: AdminViewModel = hiltViewModel()) {
+  LaunchedEffect(Unit) {
+    viewModel.loadExtensions()
+    if (viewModel.catalog.value.entries.isEmpty()) viewModel.searchCatalog()
+  }
+  val state by viewModel.catalog.collectAsStateWithLifecycle()
+  val extensions by viewModel.extensions.collectAsStateWithLifecycle()
+  val busy by viewModel.busy.collectAsStateWithLifecycle()
+  val snackbar = remember { SnackbarHostState() }
+  NoticeEffect(viewModel, snackbar)
+  CatalogScreen(
+    state, (extensions as? Loadable.Ready)?.value, onBack,
+    onSearch = { q, c -> viewModel.searchCatalog(q, c, if (c == state.category) 300 else 0) },
+    onMore = viewModel::moreCatalog,
+    snackbar = snackbar, busy = busy,
+    onInstall = { r, done -> viewModel.install(r) { done(); viewModel.loadExtensions() } },
+  )
+}
+
+/** Hermes' curated plugins: search them, filter by category, and install one pinned to the catalog's commit. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun CatalogScreen(
+  state: CatalogState,
+  extensions: ExtensionsState?,
+  onBack: () -> Unit,
+  onSearch: (String, String) -> Unit = { _, _ -> },
+  onMore: () -> Unit = {},
+  snackbar: SnackbarHostState? = null,
+  busy: Boolean = false,
+  onInstall: (InstallRequest, () -> Unit) -> Unit = { _, _ -> },
+) {
+  var picked by remember { mutableStateOf<CatalogPlugin?>(null) }
+  val installed = extensions?.plugins.orEmpty().map { it.name }.toSet()
+  val list = rememberLazyListState()
+  // Near the end of what's loaded: ask for the next page.
+  LaunchedEffect(list, state.entries.size, state.more) {
+    snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
+      .collect { last -> if (state.more && last >= list.layoutInfo.totalItemsCount - 4) onMore() }
+  }
+  val subtitle = if (state.loading && state.entries.isEmpty()) null else plural(state.total, "plugin")
+  AdminScaffold("Plugin catalog", subtitle, "catalog", onBack, false, { onSearch(state.query, state.category) }, snackbar) {
+    Column(Modifier.fillMaxSize()) {
+      OutlinedTextField(
+        value = state.query,
+        onValueChange = { onSearch(it, state.category) },
+        singleLine = true,
+        placeholder = { Text("Search plugins") },
+        leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) },
+        trailingIcon = if (state.query.isNotEmpty()) {
+          { IconButton(onClick = { onSearch("", state.category) }) { Icon(painterResource(R.drawable.ic_close), "Clear") } }
+        } else {
+          null
+        },
+        shape = MaterialTheme.shapes.extraLarge,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("catalog-search"),
+      )
+      val categories = state.categories.entries.sortedByDescending { it.value }
+      LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        item {
+          FilterChip(selected = state.category.isEmpty(), onClick = { onSearch(state.query, "") }, label = { Text("All") })
+        }
+        items(categories, key = { it.key }) { (name, count) ->
+          FilterChip(
+            selected = state.category == name,
+            onClick = { onSearch(state.query, if (state.category == name) "" else name) },
+            label = { Text("${name.replaceFirstChar { it.uppercase() }} $count") },
+            modifier = Modifier.testTag("catalog-category-$name"),
+          )
+        }
+      }
+      when {
+        state.error != null && state.entries.isEmpty() -> Loaded(Loadable.Failed(state.error), { onSearch(state.query, state.category) }) {}
+        state.loading && state.entries.isEmpty() -> Loaded(Loadable.Loading, {}) {}
+        else -> LazyColumn(state = list, contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+          if (state.entries.isEmpty()) {
+            item { Text("No plugins match.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(4.dp)) }
+          }
+          itemsIndexed(state.entries, key = { _, e -> e.name }) { i, e ->
+            SegmentedListItem(
+              onClick = { picked = e },
+              shapes = ListItemDefaults.segmentedShapes(index = i, count = state.entries.size),
+              leadingContent = { TierIcon(e) },
+              supportingContent = {
+                Column {
+                  Text(e.description, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                  Text(
+                    listOf(e.maintainer, e.version, e.category).filter { it.isNotBlank() }.joinToString(" · "),
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              },
+              trailingContent = if (e.name in installed) {
+                { StatusText("Installed", true) }
+              } else {
+                null
+              },
+              modifier = Modifier.testTag("catalog-${e.name}"),
+            ) { Text(e.displayName) }
+          }
+          if (state.loading && state.entries.isNotEmpty()) {
+            item { Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { LoadingIndicator() } }
+          }
+        }
+      }
+    }
+  }
+  picked?.let { e ->
+    CatalogSheet(
+      e,
+      installed = e.name in installed,
+      canInstall = extensions?.canChange == true,
+      proposes = extensions?.installer?.proposes == true,
+      busy = busy,
+      onDismiss = { picked = null },
+    ) { r -> onInstall(r) { picked = null } }
+  }
+}
+
+@Composable
+private fun TierIcon(e: CatalogPlugin) {
+  if (e.reviewed) {
+    Icon(painterResource(R.drawable.ic_verified), e.tier.replaceFirstChar { it.uppercase() }, tint = MaterialTheme.colorScheme.primary)
+  } else {
+    Icon(painterResource(R.drawable.ic_extension), null)
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CatalogSheet(
+  e: CatalogPlugin,
+  installed: Boolean,
+  canInstall: Boolean,
+  proposes: Boolean,
+  busy: Boolean,
+  onDismiss: () -> Unit,
+  onInstall: (InstallRequest) -> Unit,
+) {
+  val uri = LocalUriHandler.current
+  val request = e.installRequest()
+  ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), modifier = Modifier.testTag("catalog-sheet")) {
+    Column(
+      Modifier.padding(start = 24.dp, end = 24.dp, bottom = 32.dp).verticalScroll(rememberScrollState()),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        TierIcon(e)
+        Text(e.displayName, style = MaterialTheme.typography.headlineSmall)
+      }
+      Text(
+        listOf(e.tier.replaceFirstChar { it.uppercase() }, e.maintainer, e.version.ifBlank { e.sha.take(7) }, e.category)
+          .filter { it.isNotBlank() }.joinToString(" · "),
+        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      Text(e.description, style = MaterialTheme.typography.bodyMedium)
+      if (e.requiresEnv.isNotEmpty()) {
+        Text(
+          "It reads ${e.requiresEnv.joinToString(", ")} from Hermes' environment. Set ${if (e.requiresEnv.size == 1) "it" else "them"} on Hermes' side.",
+          style = MaterialTheme.typography.bodyMedium,
+        )
+      }
+      e.knownIssues.forEach { issue ->
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          Icon(painterResource(R.drawable.ic_warning), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
+          Text(issue, style = MaterialTheme.typography.bodySmall)
+        }
+      }
+      if (e.docsUrl.isNotBlank()) {
+        TextButton(onClick = { runCatching { uri.openUri(e.docsUrl) } }, modifier = Modifier.testTag("catalog-docs")) {
+          Icon(painterResource(R.drawable.ic_open_in_new), null, Modifier.size(18.dp))
+          Spacer(Modifier.width(6.dp))
+          Text("Read its docs")
+        }
+      }
+      when {
+        installed -> Text("Hermes has it already.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        !canInstall -> Text("Update the bridge to install from here.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        request == null -> Text("This entry can't be installed from here.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else -> {
+          Button(onClick = { onInstall(request) }, enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("catalog-install")) {
+            Text(if (proposes) "Propose" else "Install")
+          }
+          Text(
+            (if (e.reviewed) "" else "Community plugins come from their authors: install only ones you trust. ") +
+              "It's pinned to the commit the catalog lists, and ${if (proposes) "proposing" else "installing"} asks for biometrics.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+      if (busy) LoadingIndicator(Modifier.align(Alignment.CenterHorizontally))
+    }
   }
 }
 

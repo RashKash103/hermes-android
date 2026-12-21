@@ -56,6 +56,19 @@ class ThreadListViewModelTest {
 
 
   @Test
+  fun hiddenThreadsLeaveTheListButSearchStillFindsThem() {
+    fun t(id: String) = io.github.rashkash103.hermes.data.ThreadSummary(id, id, "", "", null, false, null)
+    val state = ThreadListUiState(threads = listOf(t("a"), t("b"), t("c")), hidden = setOf("b"), loading = false)
+    assertEquals(listOf("a", "c"), state.visibleThreads.map { it.id })
+    assertEquals(listOf("b"), state.hiddenThreads.map { it.id })
+    val searching = state.copy(query = "b")
+    assertEquals(listOf("a", "b", "c"), searching.visibleThreads.map { it.id })
+    assertEquals(emptyList<String>(), searching.hiddenThreads.map { it.id })
+    val inFolder = state.copy(folderId = "f", folderThreads = listOf(t("b"), t("c")))
+    assertEquals(listOf("c"), inFolder.visibleThreads.map { it.id })
+  }
+
+  @Test
   fun archivingDropsTheThreadAndUndoBringsItBack() = runTest(dispatcher) {
     val gw = FakeGateway()
     val archived = mutableSetOf<String>()
