@@ -123,6 +123,8 @@ data class ThreadKey(
   val shareId: Long? = null,
   /** A new thread that opens listening for dictation. */
   val dictate: Boolean = false,
+  /** What the list called it, shown until the thread is read. */
+  val title: String? = null,
 ) : NavKey
 
 /** One delegated child of [sessionId]'s thread. */
@@ -314,7 +316,7 @@ private fun PairedDisplay(
     entryProvider = entryProvider {
       entry<ThreadsKey>(metadata = ListDetailSceneStrategy.listPane(detailPlaceholder = { NoThreadOpen() })) {
         ThreadListRoute(
-          onOpen = { thread, isMain -> open(ThreadKey(thread.id, isMain)) },
+          onOpen = { thread, isMain -> open(ThreadKey(thread.id, isMain, title = thread.label)) },
           onNewThread = { folder -> open(ThreadKey(null, folderId = folder)) },
           onUnpair = onUnpair,
           onOpenMemory = { open(MemoryKey) },
@@ -336,7 +338,7 @@ private fun PairedDisplay(
         )
       }
       entry<ArchivedKey>(metadata = ListDetailSceneStrategy.listPane(detailPlaceholder = { NoThreadOpen() })) {
-        io.github.rashkash103.hermes.ui.threads.ArchivedRoute(onBack = pop, onOpen = { push(ThreadKey(it.id)) })
+        io.github.rashkash103.hermes.ui.threads.ArchivedRoute(onBack = pop, onOpen = { push(ThreadKey(it.id, title = it.label)) })
       }
       entry<LibraryKey> {
         LibraryRoute()
@@ -389,6 +391,7 @@ private fun PairedDisplay(
         ThreadRoute(
           sessionId = key.sessionId,
           isMain = key.isMain,
+          title = key.title,
           folderId = key.folderId,
           initialText = key.draft.orEmpty(),
           sharedFiles = key.files,

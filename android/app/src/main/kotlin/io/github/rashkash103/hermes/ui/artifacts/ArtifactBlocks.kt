@@ -269,7 +269,9 @@ object ToolArtifacts {
    */
   private fun kept(tool: TranscriptItem.Tool, args: JsonObject, version: Int): Artifact? {
     if (tool.output?.contains("\"error\"") == true) return null
-    val id = args.string("id")?.takeIf { it.matches(ID) } ?: return null
+    // A dashboard its script draws has no content either, and maybe no id: the plugin names it by its title.
+    val drawn = args["refresh"] is JsonObject && !args.string("title").isNullOrBlank()
+    val id = args.string("id")?.takeIf { it.matches(ID) } ?: if (drawn) id(args) else return null
     val a = resultArtifact(tool)
     val kind = ArtifactKind.ofTool(args.string("kind")) ?: ArtifactKind.ofTool(a?.string("kind")) ?: ArtifactKind.Dashboard
     return Artifact(kind, "", args.string("title") ?: a?.string("title") ?: id, version, id)

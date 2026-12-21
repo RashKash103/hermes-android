@@ -72,6 +72,37 @@ func artifactsRule(_ *connState, params json.RawMessage) *refusal {
 	return nil
 }
 
+// The Library's archive and delete (archive_artifact, delete_artifact). Each touches only the
+// plugin's own files, picked by an id of fixed shape: the artifact's record, and the list of
+// archived ids. Neither runs a turn or touches a prompt, so neither can answer or turn off an
+// approval.
+const (
+	archiveArtifactMethod = "plugin.hermes-android.archive_artifact"
+	deleteArtifactMethod  = "plugin.hermes-android.delete_artifact"
+)
+
+func archiveArtifactRule(_ *connState, params json.RawMessage) *refusal {
+	var p map[string]json.RawMessage
+	if json.Unmarshal(params, &p) != nil || len(p) != 2 || !isArtifactID(p["id"]) ||
+		(string(p["archived"]) != "true" && string(p["archived"]) != "false") {
+		return &refusal{"invalid_params", archiveArtifactMethod + " takes an id and archived"}
+	}
+	return nil
+}
+
+func deleteArtifactRule(_ *connState, params json.RawMessage) *refusal {
+	var p map[string]json.RawMessage
+	if json.Unmarshal(params, &p) != nil || len(p) != 1 || !isArtifactID(p["id"]) {
+		return &refusal{"invalid_params", deleteArtifactMethod + " takes an id"}
+	}
+	return nil
+}
+
+func isArtifactID(raw json.RawMessage) bool {
+	var id string
+	return raw != nil && json.Unmarshal(raw, &id) == nil && artifactID.MatchString(id)
+}
+
 // refreshArtifactMethod is the plugin's rerun of a live dashboard's own script (refresh.py). The
 // script is named in the artifact's record, which only Hermes' side writes, and held to Hermes'
 // rules for a scheduled job's script; it runs no turn and touches no prompt, so the call can't

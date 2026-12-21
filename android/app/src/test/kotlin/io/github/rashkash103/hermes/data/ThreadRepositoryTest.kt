@@ -62,6 +62,99 @@ class ThreadRepositoryTest {
   private fun TestScope.repo(gw: FakeGateway, opened: MutableList<String> = mutableListOf()) =
     ThreadRepository(gw, backgroundScope) { opened += it }
 
+  private val dirs = mutableListOf<java.io.File>()
+
+  @org.junit.After fun removeFiles() = dirs.forEach { it.deleteRecursively() }
+
+  private fun cache() = ThreadCache(java.nio.file.Files.createTempDirectory("threads").toFile().also(dirs::add))
+
+  private fun thread(id: String, text: String, running: Boolean = false) = json(
+    """{"session_id":"$id","display_messages":[{"role":"user","text":"$text","row_id":1}],"running":$running,"last_sequence":1,"info":{"title":"About $text"}}""",
+  )
+
+  private fun texts(r: ThreadRepository) = r.transcript.value?.items?.filterIsInstance<TranscriptItem.User>()?.map { it.text }
+
+  @Test
+  fun aThreadOpenedAgainShowsItsCopyUntilHermesAnswers() = runTest(UnconfinedTestDispatcher()) {
+    val gw = FakeGateway()
+    val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+    var slow = false
+    var words = "beans"
+    gw.handlers["session.resume"] = { p -> if (slow) gate.await(); thread(p.string("session_id")!!, words) }
+    val r = ThreadRepository(gw, backgroundScope, cache())
+    r.open("a")
+    runCurrent()
+    r.open("b")
+    runCurrent()
+    slow = true
+    words = "peas"
+    r.open("a")
+    runCurrent()
+    val copy = r.transcript.value!!
+    assertTrue(copy.cached)
+    assertEquals("About beans", copy.title)
+    assertEquals(listOf("beans"), texts(r))
+    // Nothing is folded into the copy: Hermes' own has it.
+    gw.events.emit(GatewayEvent("message.start", "a", json("{}").jsonObject, 9, "e1", 1))
+    runCurrent()
+    assertEquals(copy, r.transcript.value)
+
+    gate.complete(Unit)
+    runCurrent()
+    assertEquals(false, r.transcript.value!!.cached)
+    assertEquals(listOf("peas"), texts(r))
+  }
+
+  @Test
+  fun aSlowAnswerForAThreadLeftDoesNotCoverTheNextOne() = runTest(UnconfinedTestDispatcher()) {
+    val gw = FakeGateway()
+    val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+    gw.handlers["session.resume"] = { p ->
+      val id = p.string("session_id")!!
+      if (id == "a") gate.await()
+      thread(id, id)
+    }
+    val r = ThreadRepository(gw, backgroundScope)
+    r.open("a")
+    runCurrent()
+    r.open("b")
+    runCurrent()
+    gate.complete(Unit)
+    runCurrent()
+    assertEquals("b", r.transcript.value?.sessionId)
+  }
+
+  @Test
+  fun copiesOutliveTheAppAndGoOnUnpairing() = runTest {
+    val dir = java.nio.file.Files.createTempDirectory("threads").toFile().also(dirs::add)
+    val t = TranscriptReducer.fromSnapshot(thread("a", "beans").jsonObject).let {
+      it.copy(
+        items = it.items + listOf(
+          TranscriptItem.Tool("tool-1", "terminal", "ls", json("""{"command":"ls"}""").jsonObject, ToolStatus.Succeeded, "out", 1.0),
+          TranscriptItem.Tool("tool-2", "terminal", "", null, ToolStatus.Running, null, null),
+          TranscriptItem.Approval("p", "p", 1, "rm", "", listOf("once"), open = true),
+          TranscriptItem.Assistant("x", "Half", streaming = true),
+        ),
+        running = true,
+      )
+    }
+    ThreadCache(dir).put(t)
+    val read = ThreadCache(dir).get("a")!!
+    assertEquals(listOf("row-1", "tool-1", "x"), read.items.map { it.key })
+    assertEquals(false, read.running)
+    assertEquals(TranscriptReducer.forCache(t), read)
+
+    // One this version can't read is as good as none.
+    java.io.File(dir, "bad.json").writeText("""{"sessionId":"bad","items":[{"_item":"gone"}]}""")
+    assertEquals(null, ThreadCache(dir).get("bad"))
+
+    val again = ThreadCache(dir)
+    again.get("a")
+    again.clear()
+    assertEquals(null, again.get("a"))
+    assertEquals(null, ThreadCache(dir).get("a"))
+  }
+
   @Test
   fun createsNewSessionWithGuiSource() = runTest(UnconfinedTestDispatcher()) {
     val gw = FakeGateway()

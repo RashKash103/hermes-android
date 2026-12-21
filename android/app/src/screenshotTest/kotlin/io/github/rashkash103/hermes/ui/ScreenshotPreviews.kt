@@ -391,6 +391,7 @@ fun LibraryGrid() = HermesTheme(dynamicColor = false) {
         a("spend", "Cloud spend by month", io.github.rashkash103.hermes.ui.artifacts.ArtifactKind.VegaLite, 2, 50),
         a("pulse", "Pipeline pulse", io.github.rashkash103.hermes.ui.artifacts.ArtifactKind.Dashboard, 6, 80),
         a("reading", "Reading list", io.github.rashkash103.hermes.ui.artifacts.ArtifactKind.Csv, 1, 200),
+        a("old", "Last year's trip", io.github.rashkash103.hermes.ui.artifacts.ArtifactKind.Markdown, 1, 900).copy(archived = true),
       ),
       pinned = setOf(io.github.rashkash103.hermes.data.PinRepository.refOf("tool:releases")),
     ),
@@ -469,6 +470,20 @@ fun ThreadHermesColors() {
 @PhonePreviews
 @Composable
 fun ThreadList() = Threads(ThreadListUiState(sampleMain, sampleThreads, loading = false, connection = ConnectionState.Connected))
+
+/** Main and a thread working, another waiting on the user. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ThreadListWorking() = Threads(
+  ThreadListUiState(
+    sampleMain, sampleThreads, loading = false, connection = ConnectionState.Connected,
+    activity = mapOf(
+      "dm" to io.github.rashkash103.hermes.data.ThreadActivity.Working,
+      "s1" to io.github.rashkash103.hermes.data.ThreadActivity.Waiting,
+    ),
+  ),
+)
 
 /**
  * Unfolded: the list beside the open thread, at the widths the list-detail scene gives them (a

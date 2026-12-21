@@ -96,6 +96,8 @@ var allowed = map[string]check{
 	// An artifact's newest version, from the files show_artifact keeps (artifact.go).
 	artifactMethod:        artifactRule,
 	artifactsMethod:       artifactsRule,
+	archiveArtifactMethod: archiveArtifactRule,
+	deleteArtifactMethod:  deleteArtifactRule,
 	refreshArtifactMethod: refreshArtifactRule,
 	imageMethod:           imageRule,
 	// A scheduled job's runs, by session ID, for the routine timeline (cronruns.go).

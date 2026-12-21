@@ -30,6 +30,17 @@ data class ThreadSummary(
   val label: String get() = title?.takeIf { it.isNotBlank() } ?: preview.lineSequence().firstOrNull()?.takeIf { it.isNotBlank() } ?: "Untitled thread"
 }
 
+/** What an open thread is doing (session.active_list's status). */
+enum class ThreadActivity {
+  Idle,
+
+  /** A turn is running, or about to. */
+  Working,
+
+  /** Its turn is paused on a question or an approval. */
+  Waiting,
+}
+
 /**
  * A page of the thread list. [main] is set on the first page when not searching, and so is
  * [routine]: the newest scheduled run with something to say (or, failing that, the newest run), for
@@ -69,6 +80,24 @@ class ThreadListRepository(
       page = loadPage(q, page.nextCursor).copy(routine = page.routine)
     }
     return page
+  }
+
+  /**
+   * What each open thread is doing, by session id. session.list can't say: its stored scope leaves
+   * out open threads, the working ones among them, and the tree they come from has no such field.
+   * Empty when Hermes doesn't answer.
+   */
+  suspend fun activity(): Map<String, ThreadActivity> = try {
+    gateway.call("session.active_list", buildJsonObject {}).jsonObject.objects("sessions").mapNotNull { row ->
+      val id = row.string("id") ?: return@mapNotNull null
+      id to when (row.string("status")) {
+        "working", "starting" -> ThreadActivity.Working
+        "waiting" -> ThreadActivity.Waiting
+        else -> ThreadActivity.Idle
+      }
+    }.toMap()
+  } catch (e: RpcException) {
+    emptyMap()
   }
 
   private suspend fun loadPage(q: String?, cursor: String?): ThreadPage {

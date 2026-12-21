@@ -193,7 +193,10 @@ version in `$HERMES_HOME/hermes-android/artifacts` (at most 200, oldest dropped 
 nothing anywhere. The app reads that copy with `plugin.hermes-android.artifact`, so a pinned or open
 artifact shows a revision made in any thread, a scheduled job's included, without a model call.
 `plugin.hermes-android.artifacts` lists what's kept (ids, titles, kinds and times, no content) for
-the app's Library tab.
+the app's Library tab. From there `archive_artifact` puts one away, or back, and `delete_artifact`
+removes its record. An archived artifact is still kept and still refreshes where it's pinned or open;
+it returns to the Library when Hermes revises it. Deleting leaves a dashboard's refresh script in
+`$HERMES_HOME/scripts`, and a skill's own artifact comes back the next time the skill writes it.
 
 ### Live dashboards
 

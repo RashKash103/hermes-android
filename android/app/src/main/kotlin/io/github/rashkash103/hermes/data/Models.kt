@@ -8,6 +8,7 @@ import io.github.rashkash103.hermes.core.rpc.strings
 import kotlinx.serialization.json.JsonObject
 
 /** The model a session runs on, from its `info` (tui_gateway/contracts/common.py SessionLiveInfo). */
+@kotlinx.serialization.Serializable
 data class ModelRoute(val model: String, val provider: String, val reasoningEffort: String = "") {
   companion object {
     fun from(info: JsonObject): ModelRoute? {

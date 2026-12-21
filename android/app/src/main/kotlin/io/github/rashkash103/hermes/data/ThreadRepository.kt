@@ -1,5 +1,7 @@
 package io.github.rashkash103.hermes.data
 
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.debounce
 import io.github.rashkash103.hermes.BuildConfig
 import io.github.rashkash103.hermes.core.rpc.ConnectionState
 import io.github.rashkash103.hermes.core.rpc.GatewayConnection
@@ -63,9 +65,11 @@ class ConnectionGateway(private val c: GatewayConnection) : Gateway {
  * Holds the open thread: subscribes to its session, folds events into a [Transcript],
  * and catches up after reconnects with session.events.since.
  */
+@OptIn(kotlinx.coroutines.FlowPreview::class)
 class ThreadRepository(
   private val gateway: Gateway,
   private val scope: CoroutineScope,
+  private val cache: ThreadCache? = null,
   private val onSessionOpened: suspend (String) -> Unit = {},
 ) {
   private val _transcript = MutableStateFlow<Transcript?>(null)
@@ -83,6 +87,9 @@ class ThreadRepository(
   val modelCatalogChanged: Flow<Unit> get() = gateway.events.filter { it.type == "model_catalog.changed" }.map { }
 
   private val lock = Mutex()
+
+  /** Counts [open]s, so an answer for a thread left meanwhile isn't shown over the one opened since. */
+  @Volatile private var opening = 0
   private var wantedSession: String? = null
   private var wantNew = false
   /** The folder a new thread goes in (session.create project_id). */
@@ -93,6 +100,12 @@ class ThreadRepository(
   private val bufferLock = Any()
 
   init {
+    cache?.let { c ->
+      scope.launch {
+        // Once things settle: a turn streams many changes a second.
+        _transcript.filterNotNull().filter { !it.cached }.debounce(CACHE_AFTER).collect { c.put(it) }
+      }
+    }
     scope.launch {
       gateway.events.collect { e ->
         val buffered = synchronized(bufferLock) { buffer?.add(e) != null }
@@ -124,8 +137,27 @@ class ThreadRepository(
     wantedSession = sessionId
     wantNew = sessionId == null
     wantedFolder = folderId
-    _transcript.value = null
+    val mine = ++opening
+    _transcript.value?.let { cache?.remember(it) }
+    val copy = sessionId?.let { cache?.peek(it) }
+    _transcript.value = copy
+    if (copy == null && sessionId != null && cache != null) {
+      scope.launch {
+        val saved = cache.get(sessionId) ?: return@launch
+        // Unless Hermes' own came first.
+        _transcript.update { t -> t ?: saved.takeIf { opening == mine } }
+      }
+    }
     if (gateway.state.value == ConnectionState.Connected) scope.launch { resubscribe() }
+  }
+
+  /** Forgets every thread, on unpairing. */
+  suspend fun forget() {
+    opening++
+    wantedSession = null
+    wantNew = false
+    _transcript.value = null
+    cache?.clear()
   }
 
   private suspend fun resync() = lock.withLock {
@@ -145,21 +177,28 @@ class ThreadRepository(
 
   private suspend fun resubscribe() = lock.withLock {
     _error.value = null
-    val current = _transcript.value
+    val mine = opening
+    // A copy from this phone isn't caught up but replaced.
+    val current = _transcript.value?.takeUnless { it.cached }
     synchronized(bufferLock) { buffer = mutableListOf() }
     try {
       if (current != null) {
-        catchUp(current)
+        catchUp(current, mine)
       } else if (wantNew) {
         val snapshot = gateway.call("session.create", createParams(wantedFolder)).jsonObject
+        if (opening != mine) return@withLock
         wantNew = false
         adopt(snapshot, created = true)
       } else {
         val id = wantedSession ?: return@withLock
         try {
-          adopt(gateway.call("session.resume", resumeParams(id)).jsonObject)
+          val snapshot = gateway.call("session.resume", resumeParams(id)).jsonObject
+          if (opening != mine) return@withLock
+          adopt(snapshot)
         } catch (e: RpcException) {
           if (e.reason != "not_found") throw e
+          cache?.remove(id)
+          if (opening != mine) return@withLock
           // The remembered thread was deleted elsewhere: start a fresh one.
           adopt(gateway.call("session.create", createParams(wantedFolder)).jsonObject, created = true)
         }
@@ -294,7 +333,8 @@ class ThreadRepository(
 
   /** [created] is true for a session this app just created, as gui, which shows reasoning already. */
   private suspend fun adopt(snapshot: JsonObject, created: Boolean = false) {
-    val previous = _transcript.value
+    // Of a copy, only a turn still running can have a message Hermes hasn't stored.
+    val previous = _transcript.value?.takeIf { !it.cached || snapshot.bool("running") == true }
     val t = TranscriptReducer.fromSnapshot(snapshot).let { fresh -> previous?.let { TranscriptReducer.keepUnsaved(it, fresh) } ?: fresh }
     wantedSession = t.sessionId
     _transcript.value = t
@@ -324,7 +364,7 @@ class ThreadRepository(
   }
 
   /** Resubscribes and replays what was missed; falls back to a fresh snapshot. */
-  private suspend fun catchUp(t: Transcript) {
+  private suspend fun catchUp(t: Transcript, mine: Int) {
     val snapshot = gateway.call("session.resume", resumeParams(t.sessionId)).jsonObject
     val since = runCatching {
       gateway.call(
@@ -336,6 +376,7 @@ class ThreadRepository(
         },
       ).jsonObject
     }.getOrNull()
+    if (opening != mine) return
     if (since == null || since.bool("snapshot_required") == true) {
       adopt(snapshot)
       return
@@ -857,3 +898,5 @@ class VoiceFailed(why: String) : Exception("Couldn't transcribe it: $why")
 /** JSON-RPC's code for an unknown method. */
 private const val METHOD_NOT_FOUND = -32601
 
+/** How long a thread must be still before its copy is written. */
+private const val CACHE_AFTER = 1_000L

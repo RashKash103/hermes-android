@@ -80,7 +80,7 @@ class PluginTest(unittest.TestCase):
 
     def test_registers_hooks_and_rpc(self):
         self.assertEqual(set(self.ctx.hooks), {"on_session_prompt", "on_session_prompt_settled", "on_session_end"})
-        self.assertEqual(set(self.ctx.rpcs), {"prompts", "transcribe", "artifact", "refresh_artifact", "image", "cron_runs", "memory_verdict", "artifacts", "archived_sessions", "archive_session", "delete_session", "progress", "about", "usage", "memory_status", "learning", "soul", "soul_write", "memory_change", "curator_pause", "install", "catalog", "catalog_readme", "preview_file", "plugin_keys", "set_plugin_keys"})
+        self.assertEqual(set(self.ctx.rpcs), {"prompts", "transcribe", "artifact", "refresh_artifact", "image", "cron_runs", "memory_verdict", "artifacts", "archive_artifact", "delete_artifact", "archived_sessions", "archive_session", "delete_session", "progress", "about", "usage", "memory_status", "learning", "soul", "soul_write", "memory_change", "curator_pause", "install", "catalog", "catalog_readme", "preview_file", "plugin_keys", "set_plugin_keys"})
         toolset, schema, _, kw = self.ctx.tools["show_artifact"]
         self.assertEqual(schema["name"], "show_artifact")
         # Only on the surface that can show it, never on messaging platforms.
@@ -327,6 +327,35 @@ class ShowArtifactTest(unittest.TestCase):
         with open(os.path.join(self.home, "hermes-android", "artifacts", "junk.json"), "w") as f:
             f.write("not json")
         self.assertEqual(len(self.mod.list_artifacts()["artifacts"]), 2)
+
+    def test_archives_and_deletes(self):
+        self.call(title="Plan", kind="markdown", content="# Plan", id="plan")
+        self.call(title="Pulse", kind="markdown", content="# v1", id="pulse")
+        archived = lambda: {a["id"] for a in self.mod.list_artifacts()["artifacts"] if a.get("archived")}
+        self.assertEqual(self.mod.archive_artifact({"id": "plan", "archived": True}), {"ok": True})
+        self.assertEqual(archived(), {"plan"})
+        # A skill's script rewriting its own record leaves it archived; Hermes revising it brings it back.
+        path = os.path.join(self.home, "hermes-android", "artifacts", "plan.json")
+        with open(path, encoding="utf-8") as f:
+            record = json.load(f)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({**record, "version": 9}, f)
+        self.assertEqual(archived(), {"plan"})
+        self.call(title="Plan", kind="markdown", content="# Plan 2", id="plan")
+        self.assertEqual(archived(), set())
+        self.mod.archive_artifact({"id": "pulse", "archived": True})
+        self.mod.archive_artifact({"id": "pulse", "archived": False})
+        self.assertEqual(archived(), set())
+        self.mod.archive_artifact({"id": "pulse", "archived": True})
+        self.assertEqual(self.mod.delete_artifact({"id": "pulse"}), {"ok": True})
+        self.assertEqual(self.mod.delete_artifact({"id": "pulse"}), {"ok": True})
+        self.assertEqual([a["id"] for a in self.mod.list_artifacts()["artifacts"]], ["plan"])
+        self.assertEqual(self.mod.archive_artifact({"id": "pulse", "archived": True})["reason"], "not_found")
+        for bad in (None, {}, {"id": "../plan"}, {"id": "plan\n"}, {"id": 3}):
+            self.assertIn("error", self.mod.delete_artifact(bad))
+            self.assertIn("error", self.mod.archive_artifact({**(bad or {}), "archived": True}))
+        self.assertIn("error", self.mod.archive_artifact({"id": "plan"}))
+        self.assertTrue(os.path.exists(path))
 
     def test_reading_takes_only_an_id_or_a_ref(self):
         self.assertEqual(self.mod.get_artifact({"id": "../../etc/passwd"}), {"error": "pass an id or a ref"})

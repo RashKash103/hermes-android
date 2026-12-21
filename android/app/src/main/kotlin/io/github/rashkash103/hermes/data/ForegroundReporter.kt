@@ -39,6 +39,8 @@ class ForegroundReporter(
     shown.value = sessionId
   }
 
+  fun isShown(sessionId: String) = shown.value == sessionId
+
   /** [sessionId] left the screen; another thread shown since is left alone. */
   fun hide(sessionId: String?) {
     shown.compareAndSet(sessionId, null)

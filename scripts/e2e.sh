@@ -318,6 +318,39 @@ wait_for 'text="City: Lisbon"' 15
 tap "Close"
 sleep 1
 
+echo "== A thread opened again: its dashboard is still a card, and a working one shows the turtle"
+hide_keyboard
+tap "Message Hermes"
+type_text "7738%s/slow"
+tap "Send"
+sleep 2
+hide_keyboard
+for _ in 1 2 3; do
+  grep -qF 'text="Search threads"' <<<"$(dump)" && break
+  adb shell input keyevent KEYCODE_BACK
+  sleep 1
+done
+wait_for 'content-desc="Working"' 20
+deadline=$((SECONDS + 90))
+while grep -qF 'content-desc="Working"' <<<"$(dump)"; do
+  ((SECONDS < deadline)) || fail "the thread still shows as working"
+  sleep 2
+done
+# Hermes stores the call behind its tool_call bridge, so this reads it from the stored thread.
+adb shell am force-stop "$package"
+adb shell monkey -p "$package" 1 >/dev/null 2>&1
+wait_for 'text="Search threads"' 60
+tap "Plan the garden"
+wait_for "You said: 7738" 60
+# The phone's own copy shows first; give Hermes' history time to replace it.
+sleep 4
+for _ in 1 2 3 4 5 6; do
+  grep -qF 'text="City air"' <<<"$(dump)" && break
+  adb shell input swipe 540 900 540 1700 300
+  sleep 1
+done
+wait_for 'text="City air"' 10
+
 echo "== A routine's runs as one timeline"
 hide_keyboard
 # Back to the thread list, and no further: Back there would leave the app.
@@ -399,6 +432,27 @@ tap "City air"
 wait_for "Reading 2 for Oslo" 30
 tap "Close"
 wait_for 'text="Library"' 15
+# Put away, back again, then deleted from Hermes for good.
+tap "More for City air"
+wait_for 'text="Archive"' 15
+tap "Archive"
+wait_for 'content-desc="Archived artifacts"' 15
+tap "Archived artifacts"
+wait_for "1 archived" 15
+tap "More for City air"
+wait_for 'text="Restore"' 15
+tap "Restore"
+wait_for 'content-desc="More for City air"' 15
+tap "More for City air"
+wait_for 'text="Delete"' 15
+tap "Delete"
+wait_for "Delete for good?" 15
+tap "Delete"
+deadline=$((SECONDS + 20))
+while grep -qF "City air" <<<"$(dump)"; do
+  ((SECONDS < deadline)) || fail "the deleted dashboard is still in the library"
+  sleep 1
+done
 tap "Settings"
 wait_for 'text="Memory to review"' 15
 tap "Memory to review"

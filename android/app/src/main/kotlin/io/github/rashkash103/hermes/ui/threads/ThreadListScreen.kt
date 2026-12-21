@@ -1,24 +1,15 @@
 package io.github.rashkash103.hermes.ui.threads
 
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
-import androidx.compose.runtime.rememberCoroutineScope
-import io.github.rashkash103.hermes.core.rpc.ConnectionState
-import io.github.rashkash103.hermes.data.Folder
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.ui.draw.clip
-import androidx.compose.material3.rememberSwipeToDismissBoxState
-import androidx.compose.material3.SwipeToDismissBoxValue
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.SnackbarDuration
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,16 +34,20 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -60,6 +55,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -67,38 +63,52 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.zIndex
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import io.github.rashkash103.hermes.R
-import io.github.rashkash103.hermes.ui.components.HermesBanners
-import io.github.rashkash103.hermes.data.ThinkingPhrase
+import io.github.rashkash103.hermes.core.rpc.ConnectionState
+import io.github.rashkash103.hermes.data.Folder
 import io.github.rashkash103.hermes.data.Snippet
+import io.github.rashkash103.hermes.data.ThinkingPhrase
+import io.github.rashkash103.hermes.data.ThreadActivity
 import io.github.rashkash103.hermes.data.ThreadSummary
+import io.github.rashkash103.hermes.ui.components.HermesBanners
 import io.github.rashkash103.hermes.ui.components.ShowOnce
-import io.github.rashkash103.hermes.ui.thread.LocalThinkingStyle
+import io.github.rashkash103.hermes.ui.mascot.Turtle
+import io.github.rashkash103.hermes.ui.mascot.TurtleMood
 import io.github.rashkash103.hermes.ui.thread.ConnectionBanner
+import io.github.rashkash103.hermes.ui.thread.LocalThinkingStyle
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.time.temporal.ChronoUnit
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun ThreadListRoute(
@@ -114,6 +124,8 @@ fun ThreadListRoute(
   val state by viewModel.state.collectAsStateWithLifecycle()
   // Coming back from a thread: its title or last message may have changed.
   LaunchedEffect(Unit) { viewModel.reload() }
+  val lifecycle = LocalLifecycleOwner.current
+  LaunchedEffect(lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { viewModel.watchActivity() } }
   ThreadListScreen(
     state = state,
     now = Instant.now(),
@@ -365,6 +377,7 @@ fun ThreadListScreen(
                   thread = thread,
                   now = now,
                   thinking = state.global.thinking[thread.id],
+                  activity = state.activityOf(thread),
                   shape = segmentShape(index, threads.size),
                   selected = thread.id == selectedId,
                   onClick = { onOpen(thread, isMain) },
@@ -411,6 +424,7 @@ fun ThreadListScreen(
                   thread = thread,
                   now = now,
                   thinking = state.global.thinking[thread.id],
+                  activity = state.activityOf(thread),
                   shape = segmentShape(index, hiddenThreads.size),
                   selected = thread.id == selectedId,
                   onClick = { onOpen(thread, false) },
@@ -509,6 +523,7 @@ private fun ThreadRow(
   thread: ThreadSummary,
   now: Instant,
   thinking: String?,
+  activity: ThreadActivity,
   shape: Shape,
   onClick: () -> Unit,
   onMove: (() -> Unit)?,
@@ -546,7 +561,7 @@ private fun ThreadRow(
           supportingColor = LocalContentColor.current.copy(alpha = 0.8f),
           trailingIconColor = LocalContentColor.current,
         ),
-        leadingContent = { if (isMain) MainBadge() else Badge(thread) },
+        leadingContent = { ActivityBadge(activity) { if (isMain) MainBadge() else Badge(thread) } },
         headlineContent = {
           Text(
             if (isMain) "Main" else thread.label,
@@ -559,8 +574,8 @@ private fun ThreadRow(
           val snippet = remember(thread, isMain) {
             Snippet.of(thread.lastReply).ifEmpty { if (thread.title.isNullOrBlank() && !isMain) "" else Snippet.of(thread.preview) }
           }
-          if (thread.running) {
-            WorkingLabel(thinking)
+          if (activity != ThreadActivity.Idle) {
+            ActivityLabel(activity, thinking)
           } else if (snippet.isNotBlank()) {
             Text(snippet, maxLines = 2, overflow = TextOverflow.Ellipsis)
           }
@@ -635,14 +650,42 @@ private fun Badge(thread: ThreadSummary) {
   }
 }
 
+/** The turtle in place of a thread's [badge] while Hermes works in it (walking) or waits on the user (looking up). */
 @Composable
-private fun WorkingLabel(thinking: String?, modifier: Modifier = Modifier) {
+private fun ActivityBadge(activity: ThreadActivity, badge: @Composable () -> Unit) {
+  val motion = MaterialTheme.motionScheme
+  AnimatedContent(
+    targetState = activity,
+    transitionSpec = {
+      (scaleIn(motion.defaultSpatialSpec(), initialScale = 0.6f) + fadeIn(motion.defaultEffectsSpec()))
+        .togetherWith(scaleOut(motion.fastSpatialSpec(), targetScale = 0.6f) + fadeOut(motion.fastEffectsSpec()))
+    },
+    contentAlignment = Alignment.Center,
+    label = "thread badge",
+  ) { a ->
+    Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+      when (a) {
+        ThreadActivity.Idle -> badge()
+        ThreadActivity.Working -> Turtle(TurtleMood.Working, Modifier.testTag("thread-working"), size = 40.dp, contentDescription = "Working")
+        ThreadActivity.Waiting -> Turtle(TurtleMood.Alert, Modifier.testTag("thread-waiting"), size = 40.dp)
+      }
+    }
+  }
+}
+
+/** Under the title while a turn runs: Hermes' thinking words, or that it's waiting on the user. */
+@Composable
+private fun ActivityLabel(activity: ThreadActivity, thinking: String?, modifier: Modifier = Modifier) {
   val style = LocalThinkingStyle.current
   val label = thinking?.takeIf { style.words }?.let { ThinkingPhrase.parse(it)?.label(style.faces) }?.trimEnd('.', '…', ' ') ?: "Working"
-  Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-    LoadingIndicator(Modifier.size(20.dp))
-    Text("$label…", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-  }
+  Text(
+    if (activity == ThreadActivity.Waiting) "Waiting for you" else "$label…",
+    maxLines = 1,
+    overflow = TextOverflow.Ellipsis,
+    style = MaterialTheme.typography.labelLarge,
+    color = MaterialTheme.colorScheme.primary,
+    modifier = modifier,
+  )
 }
 
 @Composable

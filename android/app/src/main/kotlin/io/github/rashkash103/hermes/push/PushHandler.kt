@@ -70,6 +70,9 @@ fun progressTag(ref: String) = "progress:$ref"
 interface RunBoard {
   fun working(sessionId: String, title: String?, since: Long, note: String? = null)
   fun notWorking(sessionId: String)
+
+  /** The thread was read: takes down what said its run ended. What still waits on the user stays. */
+  fun read(sessionId: String) {}
 }
 
 /** Turns a push into a notification: it fetches what to show from the bridge, signed. */
@@ -84,6 +87,8 @@ class PushHandler(
   private val tracker: suspend (BridgeCredentials, String) -> io.github.rashkash103.hermes.data.Tracker? = { _, _ -> null },
   /** After every push: e.g. the widget refreshes, since what needs the user may have changed. */
   private val afterPush: suspend () -> Unit = {},
+  /** Whether the user is looking at this thread now. */
+  private val onScreen: (String) -> Boolean = { false },
 ) {
   suspend fun handle(p: PushPayload) {
     try {
@@ -110,6 +115,8 @@ class PushHandler(
       PushPayload.Kind.Done, PushPayload.Kind.Error -> {
         val session = p.sessionId ?: return
         board.clear(runTag(session))
+        // Sent just before the thread was opened: the user is reading the reply already.
+        if (onScreen(session)) return
         val failed = p.kind == PushPayload.Kind.Error
         // The reply's start makes the notification worth reading; without it, a plain one.
         val sum = credentials()?.let { c -> runCatching { summary(c, session) }.getOrNull() }

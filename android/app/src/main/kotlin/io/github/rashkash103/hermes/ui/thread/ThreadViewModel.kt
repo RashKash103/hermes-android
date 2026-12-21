@@ -101,7 +101,7 @@ data class ThreadUiState(
   /** The context sheet, when open. */
   val context: io.github.rashkash103.hermes.data.ContextState? = null,
 ) {
-  val canSend: Boolean get() = transcript != null && connection == ConnectionState.Connected
+  val canSend: Boolean get() = transcript != null && !transcript.cached && connection == ConnectionState.Connected
 
   /** Offline in a thread that's already open: a message goes to the outbox. */
   val canQueue: Boolean get() = transcript != null && connection != ConnectionState.Connected
@@ -230,13 +230,13 @@ class ThreadViewModel @Inject constructor(
     pins?.let { p ->
       viewModelScope.launch {
         p.load()
-        repository.transcript.filterNotNull().filter { !it.running }.debounce(1_000).collect { t -> p.remember(t.sessionId, t.items) }
+        repository.transcript.filterNotNull().filter { !it.running && !it.cached }.debounce(1_000).collect { t -> p.remember(t.sessionId, t.items) }
       }
     }
     // The bridge is back: send the outbox now rather than after the worker's backoff.
     outbox?.let { box -> viewModelScope.launch { repository.connection.collect { if (it == ConnectionState.Connected) box.kick() } } }
     // Reload the catalog when a thread opens, after a reconnect, and when Hermes says it changed.
-    val opened = combine(repository.transcript.map { it?.sessionId }, repository.connection) { id, c ->
+    val opened = combine(repository.transcript.map { t -> t?.takeUnless { it.cached }?.sessionId }, repository.connection) { id, c ->
       id.takeIf { c == ConnectionState.Connected }
     }.distinctUntilChanged()
     viewModelScope.launch {
@@ -258,6 +258,11 @@ class ThreadViewModel @Inject constructor(
           if (id != null) foreground?.show(id) else foreground?.hide(reported)
           reported = id
         }
+    }
+    // Read: the thread is on screen, up to date and its turn over, so what the shade says is old news.
+    viewModelScope.launch {
+      combine(onScreen, repository.transcript) { on, t -> t?.takeIf { on && !it.cached && !it.running }?.sessionId }
+        .distinctUntilChanged().filterNotNull().collect { runs?.read(it) }
     }
     // Leaving a thread while Hermes works on it: a live notification follows the run until it ends
     // (the run's push clears it) or the thread is back on screen.

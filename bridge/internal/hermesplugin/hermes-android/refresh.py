@@ -370,7 +370,9 @@ def _number(value) -> float:
 def _keep(folder: str, before: dict, out: str, at: float) -> dict:
     """Keeps what the script printed, unless the artifact was revised meanwhile. A script that
     printed nothing keeps the artifact itself, so what it left there stands."""
-    record = _read(folder, before["id"]) or before
+    record = _read(folder, before["id"])
+    if record is None:
+        return before  # deleted while its script ran: it stays deleted
     revised = any(record.get(k) != before.get(k) for k in ("version", "content", "refresh"))
     if out and revised:
         return record

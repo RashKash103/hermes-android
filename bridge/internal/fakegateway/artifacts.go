@@ -138,6 +138,27 @@ func (s *Server) storedArtifact(id, ref string) map[string]any {
 	return map[string]any{"error": "not_found"}
 }
 
+// putAwayArtifact is the plugin's archive_artifact and delete_artifact.
+func (s *Server) putAwayArtifact(id string, archived, remove bool) map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, ok := s.artifacts[id]
+	switch {
+	case remove:
+		delete(s.artifacts, id)
+		if ok {
+			_ = os.Remove(filepath.Join(s.opts.Dir, "hermes-android", "artifacts", id+".json"))
+		}
+	case !ok:
+		return map[string]any{"error": "It's already gone.", "reason": "not_found"}
+	case archived:
+		a["archived"] = true
+	default:
+		delete(a, "archived")
+	}
+	return map[string]any{"ok": true}
+}
+
 // showArtifactCall streams a show_artifact tool call and stores it as Hermes would.
 func (s *Server) showArtifactCall(sess *session, title, kind, id, content string) {
 	s.storeArtifact(id, title, kind, content, "")
@@ -195,8 +216,9 @@ func (s *Server) toolCall(sess *session, name, context string, args map[string]a
 	}
 	s.publish(sess, "tool.complete", complete)
 	call := toolCall{ID: callID, Type: "function"}
-	argJSON, _ := json.Marshal(args)
-	call.Function.Name, call.Function.Arguments = name, string(argJSON)
+	// Live events name the tool; the stored call is the tool_call bridge the model reached it through.
+	argJSON, _ := json.Marshal(map[string]any{"calls": []any{map[string]any{"name": name, "arguments": args}}})
+	call.Function.Name, call.Function.Arguments = "tool_call", string(argJSON)
 	s.mu.Lock()
 	sess.appendRow(message{Role: "assistant", ToolCalls: []toolCall{call}})
 	sess.appendRow(message{Role: "tool", Content: body, ToolCallID: callID, ToolName: name})
@@ -288,7 +310,7 @@ func (s *Server) listArtifacts() map[string]any {
 	rows := make([]map[string]any, 0, len(s.artifacts))
 	for _, a := range s.artifacts {
 		row := map[string]any{}
-		for _, k := range []string{"id", "ref", "title", "kind", "version", "updated_at", "owner"} {
+		for _, k := range []string{"id", "ref", "title", "kind", "version", "updated_at", "owner", "archived"} {
 			if v, ok := a[k]; ok {
 				row[k] = v
 			}

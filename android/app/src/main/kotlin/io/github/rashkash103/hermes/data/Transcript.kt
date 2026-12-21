@@ -1,11 +1,13 @@
 package io.github.rashkash103.hermes.data
 
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
 /**
  * One row in a thread. What each gateway event becomes is in [EventCatalog]; the meaning of every
  * event is in docs/spikes/events.md.
  */
+@Serializable
 sealed interface TranscriptItem {
   val key: String
 
@@ -13,6 +15,7 @@ sealed interface TranscriptItem {
    * The user's message. [rowId] is the stored row, known from history or message.complete's
    * persisted_turn; reactions find their bubble by it. [steer] marks words sent while a turn ran.
    */
+  @Serializable
   data class User(
     override val key: String,
     val text: String,
@@ -27,6 +30,7 @@ sealed interface TranscriptItem {
   ) : TranscriptItem
 
   /** A run of the reply, one segment between tool calls. */
+  @Serializable
   data class Assistant(
     override val key: String,
     val text: String,
@@ -40,6 +44,7 @@ sealed interface TranscriptItem {
    * The model's reasoning. [startedAt] is when the first part arrived (epoch ms, live turns only) and
    * [durationMillis] how long it lasted, set when it ends; both are null for history.
    */
+  @Serializable
   data class Thinking(
     override val key: String,
     val text: String,
@@ -48,6 +53,7 @@ sealed interface TranscriptItem {
     val durationMillis: Long? = null,
   ) : TranscriptItem
 
+  @Serializable
   data class Tool(
     override val key: String,
     val name: String,
@@ -69,6 +75,7 @@ sealed interface TranscriptItem {
     val truncated: Boolean = false,
   ) : TranscriptItem
 
+  @Serializable
   data class Approval(
     override val key: String,
     val promptId: String,
@@ -79,6 +86,7 @@ sealed interface TranscriptItem {
     val open: Boolean,
   ) : TranscriptItem
 
+  @Serializable
   data class Question(
     override val key: String,
     val promptId: String,
@@ -95,6 +103,7 @@ sealed interface TranscriptItem {
    * the profile's .env and never shown to the model). Answered through the bridge, signed with the
    * approval key.
    */
+  @Serializable
   data class ValueRequest(
     override val key: String,
     val requestId: String,
@@ -104,10 +113,12 @@ sealed interface TranscriptItem {
     val prompt: String = "",
     val open: Boolean = true,
   ) : TranscriptItem {
+    @Serializable
     enum class Kind { Sudo, Secret }
   }
 
   /** What a slash command printed, e.g. /status. Shown only on this phone, as on the desktop. */
+  @Serializable
   data class CommandResult(
     override val key: String,
     val command: String,
@@ -116,8 +127,10 @@ sealed interface TranscriptItem {
   ) : TranscriptItem
 
   /** A scheduled job's output mirrored into the thread ("[Cron delivery: <job>]"). */
+  @Serializable
   data class ScheduledDelivery(override val key: String, val jobName: String, val text: String) : TranscriptItem
 
+  @Serializable
   data class Notice(
     override val key: String,
     val text: String,
@@ -126,6 +139,7 @@ sealed interface TranscriptItem {
   ) : TranscriptItem
 
   /** A failed turn, with what Hermes knows: retryable, when a limit resets, models to switch to. */
+  @Serializable
   data class TurnFailure(
     override val key: String,
     val message: String,
@@ -137,9 +151,11 @@ sealed interface TranscriptItem {
   ) : TranscriptItem
 
   /** Subagents a delegate_task started, as a tree (subagent.*). */
+  @Serializable
   data class Subagents(override val key: String, val agents: List<Subagent>) : TranscriptItem
 
   /** A Mixture-of-Agents step: reference answers, then the aggregator (moa.*). */
+  @Serializable
   data class MixtureOfAgents(
     override val key: String,
     val references: List<MoaReference>,
@@ -153,6 +169,7 @@ sealed interface TranscriptItem {
    * A card a plugin posted (plugin.card). Cards never change once posted; a plugin keeps live state
    * in its own session events ([Transcript.pluginState]). [directive] picks a native renderer.
    */
+  @Serializable
   data class PluginCard(
     override val key: String,
     val pluginId: String,
@@ -163,6 +180,7 @@ sealed interface TranscriptItem {
   ) : TranscriptItem
 
   /** The answer of a /background task or a /btw side question. Never stored in history. */
+  @Serializable
   data class SideResult(
     override val key: String,
     val kind: SideKind,
@@ -174,9 +192,11 @@ sealed interface TranscriptItem {
   ) : TranscriptItem
 
   /** Hermes opened a preview (open_preview); [open] is false once it closed it. */
+  @Serializable
   data class Preview(override val key: String, val url: String, val label: String, val open: Boolean = true) : TranscriptItem
 
   /** A manage_connections operation waiting on the user (connection.request / update). */
+  @Serializable
   data class Connection(
     override val key: String,
     val opId: String,
@@ -188,17 +208,23 @@ sealed interface TranscriptItem {
   ) : TranscriptItem
 
   /** Lines the agent printed during a turn (agent.print): compaction, budget, subagent notes. */
+  @Serializable
   data class Activity(override val key: String, val lines: List<String>) : TranscriptItem
 }
 
+@Serializable
 enum class ToolStatus { Generating, Running, Succeeded, Failed }
 
+@Serializable
 enum class NoticeTone { Info, Error, Warning, Memory, Fallback, Model }
 
+@Serializable
 enum class SideKind { Background, Btw }
 
+@Serializable
 data class Reaction(val emoji: String, val byAgent: Boolean)
 
+@Serializable
 data class ToolProgress(val progress: Double, val total: Double?, val percent: Int?, val message: String?) {
   /** 0..1 when the server gave a total or percent, else null (indeterminate). */
   val fraction: Float? get() = when {
@@ -208,12 +234,16 @@ data class ToolProgress(val progress: Double, val total: Double?, val percent: I
   }
 }
 
+@Serializable
 data class ToolLabel(val kind: String, val text: String, val app: String?, val action: String?, val emoji: String?)
 
+@Serializable
 data class ToolRisk(val level: String, val findings: List<String>, val redacted: Boolean)
 
+@Serializable
 data class ModelSuggestion(val model: String, val label: String, val provider: String?, val note: String?)
 
+@Serializable
 data class Subagent(
   val id: String,
   val parentId: String?,
@@ -249,8 +279,10 @@ data class Subagent(
   }
 }
 
+@Serializable
 data class MoaReference(val label: String, val text: String)
 
+@Serializable
 data class ConnectionTarget(
   val name: String,
   val kind: String,
@@ -262,25 +294,32 @@ data class ConnectionTarget(
 )
 
 /** The session's task list (todo.updated, or the resume snapshot's todo_state). */
+@Serializable
 data class TodoList(val items: List<Todo>, val revision: Long) {
   val done: Int get() = items.count { it.status == "completed" }
   val active: Todo? get() = items.firstOrNull { it.status == "in_progress" }
 }
 
+@Serializable
 data class Todo(val id: String, val content: String, val status: String, val parent: String? = null)
 
 /** The session's goal, loop and heartbeat (session.control.update). */
+@Serializable
 data class SessionControl(val goal: Goal?, val loop: Loop?, val heartbeat: Heartbeat?, val revision: String) {
   val isEmpty: Boolean get() = goal == null && loop == null && heartbeat == null
 }
 
+@Serializable
 data class Goal(val title: String, val status: String, val turnsUsed: Int?, val maxTurns: Int?, val subgoals: List<String>, val lastVerdict: String?)
 
+@Serializable
 data class Loop(val prompt: String, val status: String, val mode: String?, val intervalSeconds: Long?, val ticksFired: Int?, val nextDueAtMillis: Long?)
 
+@Serializable
 data class Heartbeat(val prompt: String, val status: String, val intervalSeconds: Long?, val fireCount: Int?)
 
 /** Token and context use, cumulative for the session (session.usage, message.complete). */
+@Serializable
 data class Usage(
   val model: String?,
   val input: Long,
@@ -296,6 +335,7 @@ data class Usage(
 )
 
 /** A keyed notice Hermes asked clients to show (notification.show). */
+@Serializable
 data class HermesNotification(
   val key: String,
   val text: String,
@@ -307,6 +347,7 @@ data class HermesNotification(
 )
 
 /** Output of a background process a turn started (agent.terminal.output), capped at [MAX_OUTPUT] chars. */
+@Serializable
 data class ProcessOutput(
   val id: String,
   val output: String,
@@ -321,12 +362,15 @@ data class ProcessOutput(
 }
 
 /** Ghost text for the empty composer after a turn (prompt.suggestion). */
+@Serializable
 data class Suggestion(val text: String, val turnId: String)
 
 /** Where the open segment of the reply ends, to drop frames a reconnect sends again. */
+@Serializable
 data class StreamCursor(val turnId: String, val segment: Int, val end: Int)
 
 /** The live state of one thread, built from a session snapshot and its event stream. */
+@Serializable
 data class Transcript(
   val sessionId: String,
   val title: String? = null,
@@ -365,6 +409,8 @@ data class Transcript(
   val branch: String? = null,
   /** The session's events overflowed the replay buffer; resubscribe for a fresh snapshot. */
   val replayGap: Boolean = false,
+  /** This phone's copy, shown until Hermes sends the thread ([TranscriptReducer.forCache]): to read, not to act on. */
+  val cached: Boolean = false,
 ) {
   /** The turn's open approval or question, if any. */
   val openPrompt: TranscriptItem? get() = items.lastOrNull {

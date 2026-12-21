@@ -3,10 +3,12 @@ package io.github.rashkash103.hermes.ui.threads
 import io.github.rashkash103.hermes.core.rpc.GatewayEvent
 import io.github.rashkash103.hermes.core.rpc.GatewayJson
 import io.github.rashkash103.hermes.data.FolderRepository
+import io.github.rashkash103.hermes.data.ThreadActivity
 import io.github.rashkash103.hermes.data.ThreadListRepository
 import io.github.rashkash103.hermes.data.ThreadRepositoryTest.FakeGateway
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -54,6 +56,37 @@ class ThreadListViewModelTest {
     assertEquals(listOf("b", "a"), vm.state.value.threads.map { it.id })
   }
 
+
+  @Test
+  fun anOpenThreadShowsWhatItIsDoingThoughTheListCannotSay() = runTest(dispatcher) {
+    val gw = FakeGateway()
+    var status = "working"
+    gw.handlers["session.list"] = { page("a", "b", "c") }
+    gw.handlers["session.active_list"] = {
+      GatewayJson.parseToJsonElement("""{"sessions":[{"id":"a","status":"$status"},{"id":"b","status":"idle"}]}""")
+    }
+    val vm = ThreadListViewModel(ThreadListRepository(gw) { null }, gw)
+    advanceUntilIdle()
+    fun shown() = vm.state.value.run { threads.associate { it.id to activityOf(it) } }
+    assertEquals(ThreadActivity.Idle, shown()["a"])
+
+    val watch = launch { vm.watchActivity() }
+    advanceTimeBy(100)
+    assertEquals(mapOf("a" to ThreadActivity.Working, "b" to ThreadActivity.Idle, "c" to ThreadActivity.Idle), shown())
+    status = "waiting"
+    advanceTimeBy(5_000)
+    assertEquals(ThreadActivity.Waiting, shown()["a"])
+    status = "idle"
+    gw.events.emit(signal("message.complete"))
+    advanceTimeBy(1_000)
+    assertEquals(ThreadActivity.Idle, shown()["a"])
+
+    // Off screen, nothing is asked.
+    watch.cancel()
+    val asked = gw.calls.count { it.first == "session.active_list" }
+    advanceTimeBy(60_000)
+    assertEquals(asked, gw.calls.count { it.first == "session.active_list" })
+  }
 
   @Test
   fun hiddenThreadsLeaveTheListButSearchStillFindsThem() {

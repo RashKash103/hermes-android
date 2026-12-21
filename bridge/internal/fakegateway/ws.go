@@ -628,6 +628,18 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 			return nil, unknownMethod(method)
 		}
 		return s.listArtifacts(), nil
+	case "plugin.hermes-android.archive_artifact", "plugin.hermes-android.delete_artifact":
+		if s.opts.NoPlugin {
+			return nil, unknownMethod(method)
+		}
+		var p struct {
+			ID       string `json:"id"`
+			Archived bool   `json:"archived"`
+		}
+		if e := decode(params, []string{"id", "archived"}, &p); e != nil {
+			return nil, e
+		}
+		return s.putAwayArtifact(p.ID, p.Archived, method == "plugin.hermes-android.delete_artifact"), nil
 	case "plugin.hermes-android.artifact":
 		if s.opts.NoPlugin {
 			return nil, unknownMethod(method)

@@ -1,5 +1,6 @@
 package io.github.rashkash103.hermes.ui.library
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,20 +19,27 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.toShape
@@ -89,6 +97,16 @@ data class LibraryUiState(
   val refreshing: Boolean = false,
   val error: String? = null,
   val notice: String? = null,
+  /** Just archived, once: the snackbar offers to undo it. */
+  val justArchived: ArtifactSummary? = null,
+)
+
+/** What a card's menu does. */
+class LibraryActions(
+  val onArchive: (ArtifactSummary) -> Unit = {},
+  val onRestore: (ArtifactSummary) -> Unit = {},
+  val onDelete: (ArtifactSummary) -> Unit = {},
+  val onArchivedShown: () -> Unit = {},
 )
 
 @HiltViewModel
@@ -137,18 +155,54 @@ class LibraryViewModel @Inject constructor(
     }
   }
 
+  fun archive(a: ArtifactSummary) = change({ library.setArchived(a.id, true) }) { s ->
+    s.copy(artifacts = s.artifacts?.map { if (it.id == a.id) it.copy(archived = true) else it }, justArchived = a)
+  }
+
+  fun restore(a: ArtifactSummary) = change({ library.setArchived(a.id, false) }) { s ->
+    s.copy(artifacts = s.artifacts?.map { if (it.id == a.id) it.copy(archived = false) else it })
+  }
+
+  /** Deletes it from Hermes, and takes its pin off Threads: there's nothing left for it to show. */
+  fun delete(a: ArtifactSummary) = change({
+    library.delete(a.id)
+    pins.pins.value.firstOrNull { it.pin.ref == a.ref }?.let { pins.unpin(it.pin.key) }
+  }) { s -> s.copy(artifacts = s.artifacts?.filterNot { it.id == a.id }) }
+
+  private fun change(call: suspend () -> Unit, then: (LibraryUiState) -> LibraryUiState) {
+    viewModelScope.launch {
+      try {
+        call()
+        _state.update(then)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        _state.update { it.copy(notice = e.message ?: "That didn't work. Try again.") }
+      }
+    }
+  }
+
+  fun archivedShown() = _state.update { it.copy(justArchived = null) }
+
   fun noticeShown() = _state.update { it.copy(notice = null) }
 }
 
 @Composable
 fun LibraryRoute(viewModel: LibraryViewModel = hiltViewModel()) {
   val state by viewModel.state.collectAsStateWithLifecycle()
-  LibraryScreen(state, onRefresh = viewModel::refresh, onTogglePin = viewModel::togglePin, onNoticeShown = viewModel::noticeShown)
+  LibraryScreen(
+    state,
+    onRefresh = viewModel::refresh,
+    onTogglePin = viewModel::togglePin,
+    onNoticeShown = viewModel::noticeShown,
+    actions = remember(viewModel) { LibraryActions(viewModel::archive, viewModel::restore, viewModel::delete, viewModel::archivedShown) },
+  )
 }
 
 /**
  * Library: every artifact Hermes has shown, from any thread or routine, newest first. A card opens
- * it full screen at its newest version; the viewer pins it to Threads.
+ * it full screen at its newest version; the viewer pins it to Threads. A card's menu archives or
+ * deletes it, and the top bar opens what was archived.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -158,15 +212,51 @@ fun LibraryScreen(
   onTogglePin: (Artifact) -> Unit,
   onNoticeShown: () -> Unit = {},
   now: Instant = Instant.now(),
+  actions: LibraryActions = LibraryActions(),
 ) {
   val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
   val snackbar = remember { SnackbarHostState() }
   io.github.rashkash103.hermes.ui.components.ShowOnce(state.notice, onNoticeShown) { snackbar.showSnackbar(it) }
   var kind by rememberSaveable { mutableStateOf<ArtifactKind?>(null) }
+  io.github.rashkash103.hermes.ui.components.ShowOnce(state.justArchived, actions.onArchivedShown) { a ->
+    val result = snackbar.showSnackbar("Archived “${a.title}”", actionLabel = "Undo", duration = SnackbarDuration.Long)
+    if (result == SnackbarResult.ActionPerformed) actions.onRestore(a)
+  }
+  var showArchived by rememberSaveable { mutableStateOf(false) }
+  var deleting by rememberSaveable { mutableStateOf<String?>(null) }
   var open by rememberSaveable { mutableStateOf<String?>(null) }
   val all = state.artifacts
-  val kinds = all.orEmpty().map { it.kind }.distinctBy { it.label }
-  val shown = all.orEmpty().filter { kind == null || it.kind.label == kind!!.label }
+  val anyArchived = all.orEmpty().any { it.archived }
+  // The last one restored or deleted: back to the rest.
+  val archivedView = showArchived && anyArchived
+  BackHandler(archivedView) { showArchived = false }
+  val listed = all.orEmpty().filter { it.archived == archivedView }
+  val kinds = listed.map { it.kind }.distinctBy { it.label }
+  val picked = kind?.takeIf { k -> kinds.any { it.label == k.label } }
+  val shown = listed.filter { picked == null || it.kind.label == picked.label }
+  all?.firstOrNull { it.id == deleting }?.let { a ->
+    AlertDialog(
+      onDismissRequest = { deleting = null },
+      icon = { Icon(painterResource(R.drawable.ic_delete), contentDescription = null) },
+      title = { Text("Delete for good?") },
+      text = {
+        Text(
+          "“${a.title}” is removed from Hermes and from every phone. This can't be undone." +
+            if (a.owner != null) " The ${a.owner} skill may make it again the next time it runs." else "",
+        )
+      },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            deleting = null
+            actions.onDelete(a)
+          },
+          modifier = Modifier.testTag("library-delete-confirm"),
+        ) { Text("Delete") }
+      },
+      dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+    )
+  }
   all?.firstOrNull { it.id == open }?.let { a ->
     val pins = remember(state.pinned) { ArtifactPins(state.pinned, onTogglePin) }
     CompositionLocalProvider(LocalArtifactPins provides pins) {
@@ -179,14 +269,26 @@ fun LibraryScreen(
     snackbarHost = { SnackbarHost(snackbar) },
     topBar = {
       LargeFlexibleTopAppBar(
-        title = { Text("Library") },
+        title = { Text(if (archivedView) "Archived" else "Library") },
+        navigationIcon = {
+          if (archivedView) {
+            IconButton(onClick = { showArchived = false }) { Icon(painterResource(R.drawable.ic_arrow_back), "Back to the library") }
+          }
+        },
+        actions = {
+          if (anyArchived && !archivedView) {
+            IconButton(onClick = { showArchived = true }, modifier = Modifier.testTag("library-archived")) {
+              Icon(painterResource(R.drawable.ic_archive), "Archived artifacts")
+            }
+          }
+        },
         subtitle = {
           Text(
             when {
               all == null -> "Reading…"
               all.isEmpty() -> "Nothing yet"
-              else -> "${all.size} ${if (all.size == 1) "artifact" else "artifacts"}" +
-                state.pinned.count { ref -> all.any { it.ref == ref } }.takeIf { it > 0 }?.let { ", $it pinned" }.orEmpty()
+              else -> "${listed.size} ${if (archivedView) "archived" else if (listed.size == 1) "artifact" else "artifacts"}" +
+                state.pinned.count { ref -> listed.any { it.ref == ref } }.takeIf { it > 0 }?.let { ", $it pinned" }.orEmpty()
             },
           )
         },
@@ -213,15 +315,28 @@ fun LibraryScreen(
           if (kinds.size > 1) {
             item(key = "kinds", span = { GridItemSpan(maxLineSpan) }) {
               LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item { FilterChip(kind == null, { kind = null }, { Text("All") }) }
+                item { FilterChip(picked == null, { kind = null }, { Text("All") }) }
                 items(kinds, key = { it.label }) { k ->
-                  FilterChip(kind?.label == k.label, { kind = if (kind?.label == k.label) null else k }, { Text(k.label + "s") }, modifier = Modifier.testTag("library-kind-${k.label}"))
+                  FilterChip(picked?.label == k.label, { kind = if (picked?.label == k.label) null else k }, { Text(k.label + "s") }, modifier = Modifier.testTag("library-kind-${k.label}"))
                 }
               }
             }
           }
+          if (listed.isEmpty()) {
+            item(key = "all-archived", span = { GridItemSpan(maxLineSpan) }) {
+              Text("Everything here is archived.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+            }
+          }
           items(shown, key = { it.id }) { a ->
-            LibraryCard(a, pinned = a.ref in state.pinned, now = now, onClick = { open = a.id }, modifier = Modifier.animateItem())
+            LibraryCard(
+              a,
+              pinned = a.ref in state.pinned,
+              now = now,
+              onClick = { open = a.id },
+              onPutAway = { if (a.archived) actions.onRestore(a) else actions.onArchive(a) },
+              onDelete = { deleting = a.id },
+              modifier = Modifier.animateItem(),
+            )
           }
         }
       }
@@ -231,7 +346,16 @@ fun LibraryScreen(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun LibraryCard(a: ArtifactSummary, pinned: Boolean, now: Instant, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun LibraryCard(
+  a: ArtifactSummary,
+  pinned: Boolean,
+  now: Instant,
+  onClick: () -> Unit,
+  onPutAway: () -> Unit,
+  onDelete: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  var menu by remember { mutableStateOf(false) }
   val colors = MaterialTheme.colorScheme
   val shape = when (a.kind) {
       ArtifactKind.Dashboard -> MaterialShapes.Cookie9Sided
@@ -247,20 +371,44 @@ private fun LibraryCard(a: ArtifactSummary, pinned: Boolean, now: Instant, onCli
     shape = MaterialTheme.shapes.large,
     modifier = modifier.fillMaxWidth().heightIn(min = 136.dp).testTag("library-card-${a.id}"),
   ) {
-    Column(Modifier.padding(16.dp)) {
+    Column(Modifier.padding(start = 16.dp, top = 12.dp, bottom = 16.dp)) {
       Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(40.dp).clip(shape).background(colors.tertiaryContainer), contentAlignment = Alignment.Center) {
           Icon(painterResource(a.kind.iconRes()), null, Modifier.size(20.dp), tint = colors.onTertiaryContainer)
         }
         Spacer(Modifier.weight(1f))
         if (pinned) Icon(painterResource(R.drawable.ic_keep), "Pinned", Modifier.size(18.dp), tint = colors.primary)
+        Box {
+          IconButton(onClick = { menu = true }, modifier = Modifier.testTag("library-menu-${a.id}")) {
+            Icon(painterResource(R.drawable.ic_more_vert), "More for ${a.title}", Modifier.size(20.dp), tint = colors.onSurfaceVariant)
+          }
+          DropdownMenu(menu, { menu = false }) {
+            DropdownMenuItem(
+              text = { Text(if (a.archived) "Restore" else "Archive") },
+              leadingIcon = { Icon(painterResource(if (a.archived) R.drawable.ic_unarchive else R.drawable.ic_archive), null) },
+              onClick = {
+                menu = false
+                onPutAway()
+              },
+            )
+            DropdownMenuItem(
+              text = { Text("Delete") },
+              leadingIcon = { Icon(painterResource(R.drawable.ic_delete), null) },
+              onClick = {
+                menu = false
+                onDelete()
+              },
+            )
+          }
+        }
       }
-      Spacer(Modifier.size(12.dp))
-      Text(a.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+      Spacer(Modifier.size(8.dp))
+      Text(a.title, modifier = Modifier.padding(end = 16.dp), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
       Spacer(Modifier.size(4.dp))
       Text(
         listOfNotNull(a.kind.label, a.version.takeIf { it > 1 }?.let { "v$it" }, a.updatedAt?.let { relativeTime(it.epochSecond.toDouble(), now) })
           .joinToString(" · "),
+        modifier = Modifier.padding(end = 16.dp),
         style = MaterialTheme.typography.labelMedium,
         color = colors.onSurfaceVariant,
         maxLines = 1,

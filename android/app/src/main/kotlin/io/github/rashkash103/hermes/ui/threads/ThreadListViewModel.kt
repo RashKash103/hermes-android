@@ -7,13 +7,14 @@ import io.github.rashkash103.hermes.core.rpc.ConnectionState
 import io.github.rashkash103.hermes.core.rpc.RpcException
 import io.github.rashkash103.hermes.data.Folder
 import io.github.rashkash103.hermes.data.FolderRepository
-import io.github.rashkash103.hermes.data.Inbox
-import io.github.rashkash103.hermes.data.InboxState
 import io.github.rashkash103.hermes.data.Gateway
 import io.github.rashkash103.hermes.data.GlobalEvents
 import io.github.rashkash103.hermes.data.GlobalState
-import io.github.rashkash103.hermes.data.ThreadListRepository
+import io.github.rashkash103.hermes.data.Inbox
+import io.github.rashkash103.hermes.data.InboxState
+import io.github.rashkash103.hermes.data.ThreadActivity
 import io.github.rashkash103.hermes.data.ThreadArchiveException
+import io.github.rashkash103.hermes.data.ThreadListRepository
 import io.github.rashkash103.hermes.data.ThreadSummary
 import javax.inject.Inject
 import kotlinx.coroutines.Job
@@ -23,8 +24,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class ThreadListUiState(
   val main: ThreadSummary? = null,
@@ -67,7 +70,13 @@ data class ThreadListUiState(
   val hidden: Set<String> = emptySet(),
   /** Whether the list's Hidden section is open. */
   val showHidden: Boolean = false,
+  /** What Hermes' open threads are doing, by id. */
+  val activity: Map<String, ThreadActivity> = emptyMap(),
 ) {
+  /** What [thread] is doing: as Hermes last said, else as it was listed. */
+  fun activityOf(thread: ThreadSummary): ThreadActivity =
+    activity[thread.id] ?: if (thread.running) ThreadActivity.Working else ThreadActivity.Idle
+
   val searching: Boolean get() = query.isNotBlank()
   val folder: Folder? get() = folders.firstOrNull { it.id == folderId }
 
@@ -132,6 +141,22 @@ class ThreadListViewModel @Inject constructor(
         .filter { it.type in LIST_SIGNALS }
         .debounce(CHANGE_DEBOUNCE)
         .collect { load(showRefresh = false, keepLoaded = true) }
+    }
+  }
+
+  /**
+   * Keeps [ThreadListUiState.activity] current until cancelled, so only while the list is on screen.
+   * Hermes tells a phone of turns only in threads it has open, so this asks: sooner while something
+   * is working, and as soon as a signal says something moved.
+   */
+  suspend fun watchActivity() {
+    while (true) {
+      gateway.state.first { it == ConnectionState.Connected }
+      val now = repository.activity()
+      _state.update { it.copy(activity = now) }
+      val wait = if (now.values.any { it != ThreadActivity.Idle }) ACTIVITY_BUSY else ACTIVITY_QUIET
+      withTimeoutOrNull(wait) { gateway.events.first { it.type in ACTIVITY_SIGNALS } }
+      delay(CHANGE_DEBOUNCE)
     }
   }
 
@@ -345,9 +370,7 @@ class ThreadListViewModel @Inject constructor(
         val rows = repo.threads(id)
         _state.update { s ->
           if (s.folderId != id) return@update s
-          // Project rows don't say what's running; the main list does.
-          val running = (s.threads + listOfNotNull(s.main)).filter { it.running }.mapTo(HashSet()) { it.id }
-          s.copy(folderThreads = rows.map { it.copy(running = it.id in running) }, folderLoading = false)
+          s.copy(folderThreads = rows, folderLoading = false)
         }
       } catch (e: Exception) {
         if (e is kotlinx.coroutines.CancellationException) throw e
@@ -412,5 +435,8 @@ class ThreadListViewModel @Inject constructor(
     const val SEARCH_DEBOUNCE = 300L
     const val CHANGE_DEBOUNCE = 500L
     val LIST_SIGNALS = setOf("sessions.changed", "projects.changed")
+    const val ACTIVITY_BUSY = 4_000L
+    const val ACTIVITY_QUIET = 15_000L
+    val ACTIVITY_SIGNALS = setOf("sessions.changed", "message.start", "message.complete")
   }
 }

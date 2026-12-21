@@ -22,6 +22,22 @@ class PreviewCallsTest {
     assertEquals("https://weather.gov/mfl", PreviewCalls.of(call("weather.gov/mfl"))!!.url)
   }
 
+  private fun stored(call: String) = io.github.rashkash103.hermes.data.TranscriptReducer.fromSnapshot(
+    io.github.rashkash103.hermes.core.rpc.GatewayJson.parseToJsonElement(
+      """{"session_id":"s","display_messages":[{"role":"tool","name":"tool_call","tool_call_id":"c","args":$call}]}""",
+    ) as kotlinx.serialization.json.JsonObject,
+  ).items.single() as TranscriptItem.Tool
+
+  @Test
+  fun aStoredCallIsTheToolBehindTheBridge() {
+    val live = ToolArtifacts.of(stored("""{"calls":[{"name":"show_artifact","arguments":{"title":"Local Weather","kind":"dashboard","refresh":{"script":"w.py"}}}]}"""))!!
+    assertEquals(Triple("local-weather", ArtifactKind.Dashboard, ""), Triple(live.id, live.kind, live.source))
+    assertEquals("x.html", PreviewCalls.of(stored("""{"name":"desktop_preview","arguments":"{\"action\":\"open\",\"url\":\"x.html\"}"}"""))!!.url)
+    // A batch of connector calls, or something unreadable, stays as it came.
+    assertEquals("tool_call", stored("""{"calls":[{"name":"a","arguments":{}},{"name":"b","arguments":{}}]}""").name)
+    assertEquals("tool_call", stored("""{"calls":"nonsense"}""").name)
+  }
+
   @Test
   fun otherCallsStayTools() {
     assertNull(PreviewCalls.of(call("a.html", action = "close")))

@@ -208,6 +208,18 @@ class RefreshTest(unittest.TestCase):
             go.set()
             t.join()
 
+    def test_one_deleted_meanwhile_stays_deleted(self):
+        self.make()
+        self.now += 1000
+
+        def run(*_):
+            self.mod.delete_artifact({"id": "air"})
+            return '{"sections":[{"type":"markdown","markdown":"New"}]}'
+
+        with mock.patch.object(refresh, "run_script", side_effect=run):
+            self.ask()
+        self.assertEqual(self.mod.get_artifact({"id": "air"}), {"error": "not_found"})
+
     def test_a_revision_made_meanwhile_wins(self):
         self.make()
 

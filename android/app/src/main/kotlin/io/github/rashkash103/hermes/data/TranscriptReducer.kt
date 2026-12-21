@@ -1,5 +1,6 @@
 package io.github.rashkash103.hermes.data
 
+import io.github.rashkash103.hermes.core.rpc.GatewayJson
 import io.github.rashkash103.hermes.core.rpc.GatewayEvent
 import io.github.rashkash103.hermes.core.rpc.bool
 import io.github.rashkash103.hermes.core.rpc.double
@@ -45,11 +46,12 @@ object TranscriptReducer {
         }
         "system" -> if (content.isNotBlank()) items += TranscriptItem.Notice(key, content, isError = false)
         "tool" -> if (display != null) {
+          val (name, args) = unwrap(m.string("name") ?: "tool", m.obj("args"))
           items += TranscriptItem.Tool(
             key = "tool-" + (m.string("tool_call_id") ?: "d$index"),
-            name = m.string("name") ?: "tool",
+            name = name,
             summary = m.string("context").orEmpty(),
-            args = m.obj("args"),
+            args = args,
             status = ToolStatus.Succeeded,
             output = m.string("content"),
             durationSeconds = null,
@@ -174,6 +176,32 @@ object TranscriptReducer {
     running = false,
   )
 
+  /**
+   * [t] as this phone keeps it, to show at once when the thread is opened again. Only what can be
+   * read: nothing half done, and nothing to answer, which may be settled by then. The message
+   * sent last stays marked as this phone's while its turn runs, as Hermes doesn't have it stored yet.
+   */
+  fun forCache(t: Transcript): Transcript {
+    val unsaved = if (t.running) t.items.lastOrNull { it is TranscriptItem.User && it.key.startsWith("local-") }?.key else null
+    val items = idle(t).items.mapNotNull { item ->
+      when {
+        item is TranscriptItem.User && item.key.startsWith("local-") && item.key != unsaved -> item.copy(key = "cached-" + item.key, pending = false)
+        item is TranscriptItem.Tool && (item.status == ToolStatus.Generating || item.status == ToolStatus.Running) -> null
+        item is TranscriptItem.Approval && item.open -> null
+        item is TranscriptItem.Question && item.open -> null
+        item is TranscriptItem.ValueRequest -> null
+        item is TranscriptItem.Connection && !item.settled -> null
+        else -> item
+      }
+    }
+    return Transcript(
+      t.sessionId, t.title, items.takeLast(MAX_CACHED_ITEMS), model = t.model, todos = t.todos, usage = t.usage,
+      pluginState = t.pluginState, cwd = t.cwd, branch = t.branch, cached = true,
+    )
+  }
+
+  private const val MAX_CACHED_ITEMS = 300
+
   /** Ends a turn Hermes no longer runs but never closed: what streamed so far stays as it is. */
   fun idle(t: Transcript): Transcript = if (!t.running) {
     t
@@ -200,6 +228,8 @@ object TranscriptReducer {
 
   /** Applies one event. Events already applied (by sequence number) are ignored. */
   fun apply(t: Transcript, e: GatewayEvent, now: Long = System.currentTimeMillis()): Transcript {
+    // Hermes' own copy, on its way, has whatever happened.
+    if (t.cached) return t
     // Broadcasts carry session_id "" and belong to GlobalEvents; other sessions' events are not ours.
     if (e.sessionId != null && e.sessionId != t.sessionId) return t
     val seq = e.seq
@@ -536,16 +566,39 @@ object TranscriptReducer {
 
   // --- Tools -----------------------------------------------------------------------------------
 
+  /**
+   * The tool behind Hermes' tool_call bridge, which models call plugin and MCP tools through. Live
+   * events already name the tool itself, but the stored thread keeps the bridge: {calls: [{name,
+   * arguments}]}, one entry each (agent/tool_call_batches.py), or the older {name, arguments}. A
+   * batch of connector calls stays as it is.
+   */
+  internal fun unwrap(name: String, args: JsonObject?): Pair<String, JsonObject?> {
+    if (name != "tool_call" || args == null) return name to args
+    fun parsed(e: kotlinx.serialization.json.JsonElement?) = when {
+      e is JsonPrimitive && e.isString -> runCatching { GatewayJson.parseToJsonElement(e.content) }.getOrNull()
+      else -> e
+    }
+    val calls = parsed(args["calls"])
+    val call = when (calls) {
+      null -> args
+      is JsonArray -> calls.singleOrNull() as? JsonObject
+      else -> calls as? JsonObject
+    }
+    val inner = call?.string("name")?.trim()?.takeIf { it.isNotEmpty() } ?: return name to args
+    return inner to (parsed(call["arguments"]) as? JsonObject ?: JsonObject(emptyMap()))
+  }
+
   private fun toolId(p: JsonObject) = p.string("tool_call_id") ?: p.string("tool_id")
 
   private fun toolStart(t: Transcript, p: JsonObject, now: Long): Transcript {
     val id = toolId(p) ?: return t
     if (t.items.any { it.key == "tool-$id" }) return t
+    val (name, args) = unwrap(p.string("tool_name") ?: p.string("name") ?: "tool", p.obj("args"))
     val tool = TranscriptItem.Tool(
       key = "tool-$id",
-      name = p.string("tool_name") ?: p.string("name") ?: "tool",
+      name = name,
       summary = p.string("context").orEmpty(),
-      args = p.obj("args"),
+      args = args,
       status = ToolStatus.Running,
       output = null,
       durationSeconds = null,
@@ -580,7 +633,8 @@ object TranscriptReducer {
     val withTool = if (index >= 0) {
       t.copy(items = t.items.replaceAt(index, update(t.items[index] as TranscriptItem.Tool)))
     } else {
-      val tool = TranscriptItem.Tool("tool-$id", p.string("tool_name") ?: p.string("name") ?: "tool", p.string("context").orEmpty(), p.obj("args"), ToolStatus.Running, null, null)
+      val (name, args) = unwrap(p.string("tool_name") ?: p.string("name") ?: "tool", p.obj("args"))
+      val tool = TranscriptItem.Tool("tool-$id", name, p.string("context").orEmpty(), args, ToolStatus.Running, null, null)
       t.copy(items = t.items + update(tool))
     }
     // Todo tools carry the new snapshot too (local_viewer_events.py:207-232).

@@ -64,6 +64,7 @@ MAX_AGE_S = 7 * 24 * 3600
 MAX_OPEN = 512
 
 _lock = threading.Lock()
+_archive_lock = threading.Lock()
 _open: dict[str, dict] = {}
 
 
@@ -396,6 +397,9 @@ def _store_artifact(artifact_id: str, title: str, kind: str, content: str, refre
                   "content": content, "version": version, "updated_at": time.time()}
         if refresh:
             record["refresh"] = refresh
+        # Hermes showing it again is a reason to see it again.
+        with contextlib.suppress(OSError):
+            _set_archived(artifact_id, False)
         fd, tmp = tempfile.mkstemp(dir=folder, suffix=".tmp")
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(record, f)
@@ -483,6 +487,7 @@ MAX_LISTED_ARTIFACTS = 500
 def list_artifacts(params=None, **_ignored) -> dict:
     """``plugin.hermes-android.artifacts``: every kept artifact, newest first, without content."""
     folder = _artifacts_dir()
+    archived = _archived_ids()
     rows = []
     with contextlib.suppress(OSError):
         for name in os.listdir(folder):
@@ -499,9 +504,85 @@ def list_artifacts(params=None, **_ignored) -> dict:
             row["ref"] = artifact_ref(name[:-5])
             if isinstance(record.get("owner"), str):
                 row["owner"] = record["owner"]
+            if name[:-5] in archived:
+                row["archived"] = True
             rows.append(row)
     rows.sort(key=lambda r: r.get("updated_at") or 0, reverse=True)
     return {"artifacts": rows[:MAX_LISTED_ARTIFACTS]}
+
+
+def _archived_file() -> str:
+    # Beside the records, not in them: a skill's script rewrites its own record on every run.
+    return os.path.join(os.path.dirname(_artifacts_dir()), "archived-artifacts.json")
+
+
+def _archived_ids() -> set:
+    with contextlib.suppress(OSError, ValueError):
+        with open(_archived_file(), encoding="utf-8") as f:
+            ids = json.load(f)
+        if isinstance(ids, list):
+            return {i for i in ids if isinstance(i, str)}
+    return set()
+
+
+def _set_archived(artifact_id: str, archived: bool) -> None:
+    with _archive_lock:
+        ids = _archived_ids()
+        if (artifact_id in ids) == archived:
+            return
+        ids = ids | {artifact_id} if archived else ids - {artifact_id}
+        path = _archived_file()
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(sorted(ids), f)
+            os.replace(tmp, path)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.remove(tmp)
+            raise
+
+
+def _kept_path(params):
+    """The file of the artifact ``id`` names, or None."""
+    wanted = params.get("id") if isinstance(params, dict) else None
+    if not isinstance(wanted, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", wanted):
+        return None
+    return os.path.join(_artifacts_dir(), wanted + ".json")
+
+
+def archive_artifact(params=None, **_ignored) -> dict:
+    """``plugin.hermes-android.archive_artifact``: ``{id, archived}`` puts an artifact away in the
+    app's Library, or back. It is still kept, and still refreshes wherever it is open or pinned."""
+    path = _kept_path(params)
+    if path is None or not isinstance(params.get("archived"), bool):
+        return {"error": "archive_artifact takes an id and archived"}
+    if not os.path.isfile(path):
+        return {"error": "It's already gone.", "reason": "not_found"}
+    try:
+        _set_archived(params["id"], params["archived"])
+    except OSError:
+        logger.warning("hermes-android: couldn't archive artifact %s", params["id"], exc_info=True)
+        return {"error": "Hermes couldn't save that."}
+    return {"ok": True}
+
+
+def delete_artifact(params=None, **_ignored) -> dict:
+    """``plugin.hermes-android.delete_artifact``: ``{id}`` removes the kept artifact. Only its own
+    record goes: a refresh script stays in Hermes' scripts folder, where other things may use it."""
+    path = _kept_path(params)
+    if path is None:
+        return {"error": "delete_artifact takes an id"}
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass  # already gone, from another phone say
+    except OSError:
+        logger.warning("hermes-android: couldn't delete artifact %s", params["id"], exc_info=True)
+        return {"error": "Hermes couldn't delete that."}
+    with contextlib.suppress(OSError):
+        _set_archived(params["id"], False)
+    return {"ok": True}
 
 
 def _stored(artifact_id: str):
@@ -909,6 +990,8 @@ def register(ctx) -> None:
     ctx.register_rpc("image", get_image)
     ctx.register_rpc("cron_runs", cron_runs)
     ctx.register_rpc("artifacts", list_artifacts)
+    ctx.register_rpc("archive_artifact", archive_artifact)
+    ctx.register_rpc("delete_artifact", delete_artifact)
     ctx.register_rpc("refresh_artifact", refresh_artifact)
     ctx.register_rpc("memory_verdict", memory_verdict)
     ctx.register_rpc("archived_sessions", archived_sessions)

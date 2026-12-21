@@ -62,6 +62,15 @@ class PushHandlerTest {
   }
 
   @Test
+  fun aRunThatEndsInTheThreadOnScreenSaysNothing() = runTest {
+    val board = Board()
+    val handler = PushHandler({ creds }, { _, _ -> null }, board, onScreen = { it == "s1" })
+    handler.handle(PushPayload(PushPayload.Kind.Done, "turn:t1", null, "s1"))
+    handler.handle(PushPayload(PushPayload.Kind.Done, "turn:t2", null, "s2"))
+    assertEquals(listOf("s2"), board.runs.map { it.sessionId })
+  }
+
+  @Test
   fun payloadsParseFromBothTransports() {
     val json = """{"v":1,"kind":"approval","id":"prompt:p1","request_id":"p1","session_id":"s1"}"""
     assertEquals(PushPayload(PushPayload.Kind.Approval, "prompt:p1", "p1", "s1"), PushPayload.fromJson(json.toByteArray()))

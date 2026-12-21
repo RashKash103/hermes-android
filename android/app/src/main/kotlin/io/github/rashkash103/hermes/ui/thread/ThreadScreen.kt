@@ -115,6 +115,8 @@ fun ThreadRoute(
   isMain: Boolean,
   onBack: () -> Unit,
   onUnpair: () -> Unit,
+  /** What the list called it, until the thread itself is here. */
+  title: String? = null,
   folderId: String? = null,
   initialText: String = "",
   /** Files shared from another app, attached once the thread is open. */
@@ -158,6 +160,7 @@ fun ThreadRoute(
   ) {
     ThreadScreen(
       state = state,
+      openingTitle = if (sessionId == null) null else title ?: "Thread",
       tabletopFold = tabletopFold(),
       onSend = viewModel::send,
       onStop = viewModel::stop,
@@ -310,6 +313,8 @@ fun ThreadScreen(
   progress: ProgressDockState? = null,
   progressActions: ProgressActions = ProgressActions(),
   initialProgressOpen: Boolean = false,
+  /** The top bar's title until the thread itself is here; null for a new thread. */
+  openingTitle: String? = null,
 ) {
   var sheetOpen by rememberSaveable { mutableStateOf(initialSheetOpen) }
   var progressOpen by rememberSaveable { mutableStateOf(initialProgressOpen) }
@@ -462,6 +467,7 @@ fun ThreadScreen(
       } else {
         ThreadTopBar(
         state,
+        openingTitle,
         scrollBehavior,
         onNewThread,
         onUnpair,
@@ -539,6 +545,11 @@ fun ThreadScreen(
     },
   ) { padding ->
     Column(Modifier.fillMaxSize().padding(padding)) {
+      Box(Modifier.fillMaxWidth()) {
+        io.github.rashkash103.hermes.ui.components.SyncBar(
+          transcript?.cached == true && state.error == null && state.connection == ConnectionState.Connected, tag = "thread-syncing",
+        )
+      }
       ConnectionBanner(state.connection)
       transcript?.let { NotificationBanners(it.notifications, events.onDismissNotification) }
       if (transcript == null) {
@@ -593,6 +604,7 @@ fun ThreadScreen(
 @Composable
 private fun ThreadTopBar(
   state: ThreadUiState,
+  openingTitle: String?,
   scrollBehavior: androidx.compose.material3.TopAppBarScrollBehavior,
   onNewThread: () -> Unit,
   onUnpair: () -> Unit,
@@ -616,7 +628,7 @@ private fun ThreadTopBar(
         Text(
           when {
             state.isMain -> "Main"
-            else -> state.transcript?.title?.takeIf { it.isNotBlank() } ?: "New thread"
+            else -> state.transcript?.title?.takeIf { it.isNotBlank() } ?: openingTitle ?: "New thread"
           },
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,

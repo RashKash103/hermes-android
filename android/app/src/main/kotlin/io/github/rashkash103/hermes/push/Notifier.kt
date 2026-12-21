@@ -185,6 +185,7 @@ class Notifier(private val context: Context, private val push: PushState? = null
       .setSubText(n.thread)
       .setCategory(if (n.preview != null) NotificationCompat.CATEGORY_MESSAGE else NotificationCompat.CATEGORY_STATUS)
       .setGroup(GROUP_RUNS)
+      .addExtras(android.os.Bundle().apply { putString(EXTRA_THREAD_READ, n.sessionId) })
       .setContentIntent(open(n.sessionId, n.tag))
       .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
       .setPublicVersion(publicVersion(CHANNEL_RUNS, if (n.failed) "Hermes ran into an error" else "Hermes finished"))
@@ -305,6 +306,10 @@ class Notifier(private val context: Context, private val push: PushState? = null
     manager.cancel(runTag(sessionId), ID)
   }
 
+  override fun read(sessionId: String) {
+    manager.activeNotifications.filter { it.notification.extras.getString(EXTRA_THREAD_READ) == sessionId }.forEach { clear(it.tag) }
+  }
+
   /** Stop from the notification didn't go through: it stays, saying so. */
   fun stopFailed(sessionId: String, why: String) {
     val w = working[sessionId] ?: return
@@ -390,6 +395,8 @@ class Notifier(private val context: Context, private val push: PushState? = null
   )
 
   companion object {
+    /** On a finished run's notification: the thread that, once read, takes it down. */
+    private const val EXTRA_THREAD_READ = "hermes.thread.read"
     const val CHANNEL_PROMPTS = "prompts"
     const val CHANNEL_RUNS = "runs"
     const val CHANNEL_WORKING = "working"

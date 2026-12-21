@@ -161,7 +161,7 @@ object AppModule {
 
   @Provides
   @Singleton
-  fun pushHandler(@ApplicationContext context: Context, bridge: BridgeApi, settings: SettingsStore, notifier: Notifier) =
+  fun pushHandler(@ApplicationContext context: Context, bridge: BridgeApi, settings: SettingsStore, notifier: Notifier, foreground: ForegroundReporter) =
     PushHandler(
       credentials = { settings.currentCredentials() },
       request = bridge::request,
@@ -170,6 +170,7 @@ object AppModule {
       pinnedTrackers = { c -> io.github.rashkash103.hermes.data.ProgressRepository.pinsOf(bridge.state(c).state).map { it.ref }.toSet() },
       tracker = bridge::progress,
       afterPush = { io.github.rashkash103.hermes.widget.WidgetRefresh.now(context) },
+      onScreen = foreground::isShown,
     )
 
   @Provides
@@ -379,8 +380,19 @@ object AppModule {
 
   @Provides
   @Singleton
-  fun threads(gateway: Gateway, settings: SettingsStore, bridge: BridgeApi, @AppScope scope: CoroutineScope) =
-    ThreadRepository(gateway, scope) { sessionId ->
+  fun threadCache(@ApplicationContext context: Context) =
+    io.github.rashkash103.hermes.data.ThreadCache(java.io.File(context.filesDir, "threads"))
+
+  @Provides
+  @Singleton
+  fun threads(
+    gateway: Gateway,
+    settings: SettingsStore,
+    bridge: BridgeApi,
+    cache: io.github.rashkash103.hermes.data.ThreadCache,
+    @AppScope scope: CoroutineScope,
+  ) =
+    ThreadRepository(gateway, scope, cache) { sessionId ->
       settings.setLastSession(sessionId)
       settings.currentCredentials()?.let { creds ->
         scope.launch {

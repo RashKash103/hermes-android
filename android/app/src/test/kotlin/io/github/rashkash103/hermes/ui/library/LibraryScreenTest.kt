@@ -46,6 +46,37 @@ class LibraryScreenTest {
   }
 
   @Test
+  fun aCardsMenuArchivesAndDeletesAndArchivedOnesHaveTheirOwnView() {
+    val did = mutableListOf<String>()
+    compose.setContent {
+      HermesTheme(dynamicColor = false) {
+        LibraryScreen(
+          LibraryUiState(
+            artifacts = listOf(a("releases", "Releases", ArtifactKind.Dashboard), a("plan", "Garden plan", ArtifactKind.Markdown).copy(archived = true)),
+          ),
+          onRefresh = {},
+          onTogglePin = {},
+          now = now,
+          actions = LibraryActions({ did += "archive ${it.id}" }, { did += "restore ${it.id}" }, { did += "delete ${it.id}" }),
+        )
+      }
+    }
+    compose.onNodeWithText("Garden plan").assertDoesNotExist()
+    compose.onNodeWithTag("library-menu-releases").performClick()
+    compose.onNodeWithText("Archive").performClick()
+    // Deleting asks first.
+    compose.onNodeWithTag("library-menu-releases").performClick()
+    compose.onNodeWithText("Delete").performClick()
+    compose.runOnIdle { org.junit.Assert.assertEquals(listOf("archive releases"), did) }
+    compose.onNodeWithTag("library-delete-confirm").performClick()
+    compose.onNodeWithTag("library-archived").performClick()
+    compose.onNodeWithText("Releases").assertDoesNotExist()
+    compose.onNodeWithTag("library-menu-plan").performClick()
+    compose.onNodeWithText("Restore").performClick()
+    compose.runOnIdle { org.junit.Assert.assertEquals(listOf("archive releases", "delete releases", "restore plan"), did) }
+  }
+
+  @Test
   fun anEmptyLibrarySaysWhatGoesThereOrWhatWentWrong() {
     compose.setContent {
       HermesTheme(dynamicColor = false) {

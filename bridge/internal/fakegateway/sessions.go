@@ -253,6 +253,10 @@ func (s *Server) listSessions(p sessionListParams) map[string]any {
 		if sess.deleted || sess.archived {
 			continue
 		}
+		// As Hermes: a thread working now is left to session.active_list and the project tree.
+		if p.Scope == "stored" && p.Query == "" && sess.running {
+			continue
+		}
 		if p.Query != "" && !strings.Contains(strings.ToLower(sess.title+" "+lastText(sess)), strings.ToLower(p.Query)) {
 			continue
 		}

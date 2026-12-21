@@ -40,6 +40,7 @@ class AppViewModel @Inject constructor(
   private val bridge: BridgeApi,
   private val push: PushRegistrar,
   private val pins: io.github.rashkash103.hermes.data.PinRepository? = null,
+  private val threads: io.github.rashkash103.hermes.data.ThreadRepository? = null,
 ) : ViewModel() {
   val state: StateFlow<AppState> = combine(settings.credentials, signIn.needsSignIn) { creds, needsSignIn ->
     when {
@@ -99,6 +100,7 @@ class AppViewModel @Inject constructor(
       signIn.forget()
       settings.clear()
       pins?.forget()
+      threads?.forget()
       try {
         signer.deleteKeys()
       } catch (_: Exception) {

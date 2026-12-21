@@ -37,6 +37,21 @@ class ArtifactLibraryTest {
   }
 
   @Test
+  fun archivesAndDeletesByIdAndSaysWhyItCouldNot() = runTest {
+    val g = ThreadRepositoryTest.FakeGateway()
+    val sent = mutableListOf<String>()
+    g.handlers[ArtifactLibrary.ARCHIVE] = { sent += it.toString(); GatewayJson.parseToJsonElement("""{"ok":true}""") }
+    g.handlers[ArtifactLibrary.DELETE] = { GatewayJson.parseToJsonElement("""{"error":"Hermes couldn't delete that."}""") }
+    val library = ArtifactLibrary(g)
+    library.setArchived("plan", true)
+    assertEquals(listOf("""{"id":"plan","archived":true}"""), sent)
+    val why = runCatching { library.delete("plan") }.exceptionOrNull()
+    assertEquals("Hermes couldn't delete that.", why?.message)
+    g.handlers[ArtifactLibrary.DELETE] = { throw RpcException(-32000, "no", buildJsonObject { put("reason", "method_not_allowed") }) }
+    assertEquals(ArtifactLibrary.NEEDS_UPDATE, runCatching { library.delete("plan") }.exceptionOrNull()?.message)
+  }
+
+  @Test
   fun saysWhatIsMissingWhenThePluginOrBridgeIsOld() = runTest {
     suspend fun failing(e: RpcException): String? {
       val g = ThreadRepositoryTest.FakeGateway().apply { handlers[ArtifactLibrary.METHOD] = { throw e } }

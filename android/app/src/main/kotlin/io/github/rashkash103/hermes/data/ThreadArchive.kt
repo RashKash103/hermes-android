@@ -17,7 +17,7 @@ data class ArchivedPage(val threads: List<ThreadSummary>, val more: Boolean)
  * hermes-android plugin (archived_sessions). Deleting (session.delete) is for good, and Hermes
  * refuses it while the thread is still open in a runtime.
  */
-class ThreadArchive @Inject constructor(private val gateway: Gateway) {
+class ThreadArchive @Inject constructor(private val gateway: Gateway, private val cache: ThreadCache? = null) {
   suspend fun archive(id: String, archived: Boolean = true) {
     viaPluginIfRefused(
       { call("session.archive") { put("session_id", id); put("archived", archived) } },
@@ -31,6 +31,7 @@ class ThreadArchive @Inject constructor(private val gateway: Gateway) {
         { call("session.delete") { put("session_id", id) } },
         { call(DELETE_METHOD) { put("session_id", id) } },
       )
+      cache?.remove(id)
     } catch (e: RpcException) {
       throw ThreadArchiveException(
         when (e.code) {
