@@ -1202,9 +1202,9 @@ fun AdminActivity() = HermesTheme(dynamicColor = false) {
   io.github.rashkash103.hermes.ui.admin.ActivityScreen(
     io.github.rashkash103.hermes.ui.admin.Loadable.Ready(
       listOf(
-        io.github.rashkash103.hermes.data.AuditEntry("2026-12-20T17:42:00Z", "Pixel Fold", true, "hermes.install.mcp.add", "proposed: Opened PR #18: Add the MCP server weather. It applies once you merge it.\nplugin:hermes-android https://weather.example/mcp (with a key)"),
-        io.github.rashkash103.hermes.data.AuditEntry("2026-12-20T16:05:00Z", "Pixel Fold", true, "hermes.soul", "done"),
-        io.github.rashkash103.hermes.data.AuditEntry("2026-12-20T09:12:00Z", "Pixel 9", false, "approval.once", "terminal: git push origin main"),
+        io.github.rashkash103.hermes.data.AuditEntry("2026-12-20T12:42:00", "Pixel Fold", true, "hermes.install.mcp.add", "proposed: Opened PR #18: Add the MCP server weather. It applies once you merge it.\nplugin:hermes-android https://weather.example/mcp (with a key)"),
+        io.github.rashkash103.hermes.data.AuditEntry("2026-12-20T11:05:00", "Pixel Fold", true, "hermes.soul", "done"),
+        io.github.rashkash103.hermes.data.AuditEntry("2026-12-20T04:12:00", "Pixel 9", false, "approval.once", "terminal: git push origin main"),
       ),
     ),
     {},
