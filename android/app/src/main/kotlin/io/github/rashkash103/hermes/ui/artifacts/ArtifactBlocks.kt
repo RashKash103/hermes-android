@@ -200,6 +200,28 @@ object ArtifactBlocks {
 }
 
 /**
+ * Hermes' desktop_preview tool, as Desktop draws it: a card for what the call opened. From the call
+ * itself, which the stored transcript keeps; the preview.open event is only heard live.
+ */
+object PreviewCalls {
+  const val TOOL = "desktop_preview"
+  private val DOMAIN = Regex("^[\\w-]+(\\.[\\w-]+)*\\.[a-z]{2,}(:\\d+)?(/.*)?$", RegexOption.IGNORE_CASE)
+  private val FILE = Regex("\\.(html?|png|jpe?g|gif|webp)$", RegexOption.IGNORE_CASE)
+
+  fun of(tool: TranscriptItem.Tool): TranscriptItem.Preview? {
+    if (tool.name != TOOL || tool.status == ToolStatus.Failed || tool.args?.string("action") != "open") return null
+    if (tool.output?.contains("\"error\"") == true) return null
+    val given = tool.args.string("url")?.trim()?.trim('`')?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    // Hermes completes a bare domain the same way (tools/open_preview_tool.py).
+    val url = if (!isFile(given) && DOMAIN.matches(given)) "https://$given" else given
+    return TranscriptItem.Preview(tool.key, url, tool.args.string("label")?.ifBlank { null } ?: url.trimEnd('/').substringAfterLast('/').ifEmpty { url })
+  }
+
+  /** A page or picture on the Hermes host, which the plugin can hand over. */
+  fun isFile(target: String): Boolean = (!target.contains("://") || target.startsWith("file://")) && FILE.containsMatchIn(target)
+}
+
+/**
  * The hermes-android plugin's show_artifact tool (bridge/internal/hermesplugin): the app draws the
  * call from its arguments, which Hermes keeps in the stored transcript too.
  */

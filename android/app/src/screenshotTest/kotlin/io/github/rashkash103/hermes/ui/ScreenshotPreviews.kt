@@ -1396,3 +1396,18 @@ fun ReplyDirectives() = HermesTheme(dynamicColor = false) {
     }
   }
 }
+
+/** A page in the preview pane asking for the internet. */
+@PreviewTest
+@Preview(widthDp = 411)
+@Preview(widthDp = 411, uiMode = UI_MODE_NIGHT_YES)
+@Preview(widthDp = 411, fontScale = 2f)
+@Composable
+fun PreviewPaneSites() = HermesTheme(dynamicColor = false) {
+  androidx.compose.material3.Surface {
+    androidx.compose.foundation.layout.Column {
+      io.github.rashkash103.hermes.ui.artifacts.SiteRequest(listOf("api.weather.gov", "radar.weather.gov"), more = false, onKeep = {}, onAllow = {})
+      io.github.rashkash103.hermes.ui.artifacts.SiteRequest(listOf("a-rather-long-name-for-a-content-network.cdn.example.com"), more = true, onKeep = {}, onAllow = {})
+    }
+  }
+}

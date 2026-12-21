@@ -171,8 +171,16 @@ UI, with no WebView.
 Hermes takes the app's threads for its desktop app's, whose system prompt sends pages to a preview pane,
 and lists a plugin's tools by one line each. So the plugin adds a short section to the system prompt of
 threads the app opened (by the client name the app gives; other clients' threads don't get it) that
-says to use `show_artifact`. Hermes freezes the prompt when a thread starts, so a thread keeps the
+says to use `show_artifact`, to keep the preview pane for pages the user asks for, and to ask when a
+request could be either. Hermes freezes the prompt when a thread starts, so a thread keeps the
 section it began with.
+
+A page or picture the agent opens with `desktop_preview` is a card in the thread; Open shows it full
+screen, read through `plugin.hermes-android.preview_file`, so only from Hermes' working and scratch
+folders. A page starts offline. When it asks for a site, the app names it and the user can allow it for
+that page (its exact content, until the app restarts). The app then fetches for the page: https reads
+only, without cookies, and never an address on the phone's own network, whatever name or redirect leads
+there. A page is one file: scripts, styles and pictures beside it aren't loaded, so inline them.
 
 A form sends what the user fills in to the dashboard's thread as their own message, through the
 bridge's message endpoint, so it is checked like anything they type (no slash commands, no bare

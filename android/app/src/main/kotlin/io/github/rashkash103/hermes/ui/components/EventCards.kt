@@ -1,5 +1,7 @@
 package io.github.rashkash103.hermes.ui.components
 
+import io.github.rashkash103.hermes.ui.artifacts.PreviewPane
+import io.github.rashkash103.hermes.ui.artifacts.PreviewCalls
 import androidx.compose.runtime.remember
 import androidx.compose.material3.IconButton
 import androidx.compose.animation.AnimatedVisibility
@@ -339,11 +341,16 @@ fun SideResultCard(item: TranscriptItem.SideResult, modifier: Modifier = Modifie
   }
 }
 
-/** A preview Hermes opened. Web links open on the phone; host paths and localhost can't be reached from here. */
+/**
+ * A preview Hermes opened. Web links open in the browser, and a page or picture in Hermes' working
+ * folder in the preview pane; localhost and other files can't be reached from here.
+ */
 @Composable
 fun PreviewCard(item: TranscriptItem.Preview, modifier: Modifier = Modifier) {
   val uri = LocalUriHandler.current
   val reachable = isPhoneReachable(item.url)
+  val file = PreviewCalls.isFile(item.url)
+  var pane by rememberSaveable { mutableStateOf(false) }
   Card(
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     shape = MaterialTheme.shapes.large,
@@ -354,7 +361,7 @@ fun PreviewCard(item: TranscriptItem.Preview, modifier: Modifier = Modifier) {
       Column(Modifier.weight(1f)) {
         Text(item.label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(
-          if (reachable) item.url else "${item.url}\nOn the Hermes host; open it on the desktop.",
+          if (reachable || file) item.url else "${item.url}\nOn the Hermes host; open it on the desktop.",
           style = MaterialTheme.typography.bodySmall.merge(CodeStyle),
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           maxLines = 3,
@@ -362,8 +369,10 @@ fun PreviewCard(item: TranscriptItem.Preview, modifier: Modifier = Modifier) {
         )
       }
       if (reachable && item.open) TextButton(onClick = { uri.openUri(item.url) }) { Text("Open") }
+      if (file && item.open) TextButton(onClick = { pane = true }, modifier = Modifier.testTag("preview-open")) { Text("Open") }
     }
   }
+  if (pane) PreviewPane(item.url, item.label, onDismiss = { pane = false })
 }
 
 /** http(s) links to somewhere other than the Hermes host's loopback. */

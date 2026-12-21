@@ -178,14 +178,17 @@ func (s *Server) keepFile(record map[string]any) {
 	}
 }
 
-// toolCall publishes a finished call of a plugin tool and stores it in the thread.
-func (s *Server) toolCall(sess *session, name, context string, args map[string]any, body string) {
+// toolCall publishes a finished call of a tool, with what it does while it runs, and stores it in the thread.
+func (s *Server) toolCall(sess *session, name, context string, args map[string]any, body string, during ...func()) {
 	s.mu.Lock()
 	callID := fmt.Sprintf("call_art_%d", sess.nextRow+1)
 	s.mu.Unlock()
 	start := map[string]any{"tool_id": callID, "name": name, "context": context, "tool_call_id": callID,
 		"tool_name": name, "args": args}
 	s.publish(sess, "tool.start", start)
+	for _, f := range during {
+		f()
+	}
 	complete := map[string]any{"duration_s": 0.01, "is_error": false, "result": body}
 	for k, v := range start {
 		complete[k] = v

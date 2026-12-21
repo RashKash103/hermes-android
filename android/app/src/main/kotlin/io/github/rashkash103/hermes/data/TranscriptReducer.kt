@@ -307,6 +307,8 @@ object TranscriptReducer {
       "reaction" -> t.copy(vibes = t.vibes + 1)
       "preview.open" -> {
         val url = p.string("url") ?: return t
+        // The call that opened it is drawn as its card (PreviewCalls).
+        if (t.items.any { it is TranscriptItem.Tool && it.name == "desktop_preview" && it.status == ToolStatus.Running }) return t
         if (t.items.any { it is TranscriptItem.Preview && it.url == url && it.open }) return t
         t.copy(items = t.items + TranscriptItem.Preview("preview-${t.items.size}", url, p.string("label") ?: url))
       }

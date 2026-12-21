@@ -210,13 +210,17 @@ MAX_ARTIFACT_CHARS = 200_000
 MAX_TITLE_CHARS = 120
 
 # The app opens its threads as Hermes' desktop app does (source gui), so Hermes' prompt sends pages to a
-# preview pane the phone doesn't have, and lists show_artifact by its first sentence alone (plugin tools
+# preview pane, which on the phone is only a card to tap, and lists show_artifact by its first sentence alone (plugin tools
 # are deferred: tools/deferral.py). This says otherwise, in threads the app opened.
 PROMPT_SECTION = (
     "The user is in the Hermes Android app, on a phone. This section wins over the desktop app's instructions. "
-    "The phone has no preview pane: a file opened with desktop_preview is never seen (a public web link is fine). "
-    "To show a dashboard, page, app, mockup, chart, diagram, table or document, call show_artifact, reading its "
-    "schema first with tool_describe if it isn't loaded.\n"
+    "To show a dashboard, app, mockup, chart, diagram, table or document, call show_artifact, reading its schema "
+    "first with tool_describe if it isn't loaded. desktop_preview is for a web link, or when the user asks for the "
+    "preview pane, a web page or an HTML file: on the phone it leaves a card that opens the page, which must be one "
+    "file (styles, scripts and pictures inlined) and has no network until the user allows each site it loads from.\n"
+    "\"Dashboard\" alone means show_artifact's. If what they want could as well be a web page in the preview pane or "
+    "a live dashboard, ask which in one short question, saying a dashboard refreshes by itself and fits the "
+    "home-screen widget, and a page can look and work any way they like. Don't ask when their words settle it.\n"
     "A dashboard is show_artifact's kind dashboard: JSON the app draws as native UI, never an HTML page unless "
     "the user asks for HTML. If its figures change (weather, prices, a status) or the user says live, give it "
     "refresh: a script that fetches the data and prints that JSON. The app then runs the script whenever the "
@@ -227,7 +231,9 @@ PROMPT_SECTION = (
 
 def prompt_section(info) -> str:
     """PROMPT_SECTION for a thread the app opened; empty (Hermes skips it) for any other."""
-    return PROMPT_SECTION if info.get("client") == "hermes-android" else ""
+    if info.get("client") != "hermes-android":
+        return ""
+    return f"{PROMPT_SECTION}\nDashboard scripts go in {os.path.join(_home(), 'scripts')}/."
 
 
 SHOW_ARTIFACT_SCHEMA = {
@@ -359,13 +365,16 @@ def _dashboard_error(content: str):
 MAX_STORED_ARTIFACTS = 200
 
 
-def _artifacts_dir():
+def _home() -> str:
     try:
         from hermes_constants import get_hermes_home
-        home = str(get_hermes_home())
+        return str(get_hermes_home())
     except Exception:
-        home = os.environ.get("HERMES_HOME") or os.path.expanduser("~/.hermes")
-    return os.path.join(home, PLUGIN_ID, "artifacts")
+        return os.environ.get("HERMES_HOME") or os.path.expanduser("~/.hermes")
+
+
+def _artifacts_dir():
+    return os.path.join(_home(), PLUGIN_ID, "artifacts")
 
 
 def artifact_ref(artifact_id: str) -> str:
@@ -920,7 +929,7 @@ def register(ctx) -> None:
     ctx.register_rpc("plugin_keys", plugin_keys)
     ctx.register_rpc("set_plugin_keys", set_plugin_keys)
     ctx.register_rpc("install", install)
-    ctx.register_system_prompt_section("hermes-android", prompt_section, max_chars=2000)
+    ctx.register_system_prompt_section("hermes-android", prompt_section, max_chars=2500)
     # Only where the app can show it: gateway sessions run with the CLI's toolsets.
     ctx.register_tool(
         name="show_artifact", toolset="hermes-android", schema=SHOW_ARTIFACT_SCHEMA, handler=show_artifact,

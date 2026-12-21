@@ -58,10 +58,10 @@ class PluginTest(unittest.TestCase):
         self.ctx = FakeCtx()
         self.mod.register(self.ctx)
 
-    def test_only_the_apps_threads_are_told_there_is_no_preview_pane(self):
+    def test_only_the_apps_threads_are_told_to_use_show_artifact(self):
         section, kw = self.ctx.sections["hermes-android"]
         text = section({"client": "hermes-android", "platform": "desktop"})
-        for word in ("show_artifact", "desktop_preview", "tool_describe", "refresh"):
+        for word in ("show_artifact", "desktop_preview", "tool_describe", "refresh", "ask which", os.path.join(os.environ["HERMES_HOME"], "scripts")):
             self.assertIn(word, text)
         # Hermes drops a section over its limit, with only a warning in its log.
         self.assertLessEqual(len(text), kw["max_chars"])

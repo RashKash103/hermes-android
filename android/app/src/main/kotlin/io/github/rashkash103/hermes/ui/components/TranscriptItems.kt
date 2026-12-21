@@ -128,6 +128,7 @@ fun TranscriptRow(
       ?.takeIf { item.key !in actions.supersededArtifacts }
       ?.let { ArtifactCard(it, modifier) }
       ?: io.github.rashkash103.hermes.data.ProgressConclusion.of(item)?.let { io.github.rashkash103.hermes.ui.progress.ProgressConclusionCard(it, modifier) }
+      ?: io.github.rashkash103.hermes.ui.artifacts.PreviewCalls.of(item)?.let { PreviewCard(it, modifier) }
       ?: ToolCard(item, modifier, onReviewMemory = actions.onReviewMemory)
     is TranscriptItem.Question -> QuestionCard(item, actions.onAnswer, modifier)
     is TranscriptItem.Approval -> ApprovalCard(item, actions.approvals[item.promptId], { actions.onApprove(item, it) }, modifier)

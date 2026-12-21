@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- The preview pane's page, in a sandboxed frame that inherits this policy. "https:" here isn't
+     access: the app answers every request itself, and refuses any site the user hasn't allowed for
+     this page (PageSites.kt). What the app wouldn't see stays shut: sockets, WebRTC, frames, forms. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https: 'unsafe-inline' 'unsafe-eval'; style-src https: 'unsafe-inline'; img-src https: data: blob:; font-src https: data:; media-src https:; connect-src https:; form-action 'none'; base-uri 'none'; webrtc 'block'">
+<meta http-equiv="x-dns-prefetch-control" content="off">
+<style>
+  html, body { margin: 0; background: var(--md-surface); color: var(--md-on-surface); }
+  iframe { display: block; border: 0; width: 100%; background: #fff; }
+  .error { padding: 16px; white-space: pre-wrap; font: 400 14px/20px Roboto, sans-serif; }
+</style>
+<script src="view.js"></script>
+</head>
+<body><div id="out"></div></body>
+</html>

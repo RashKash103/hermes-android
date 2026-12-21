@@ -205,6 +205,23 @@ wait_for "21°C" 30
 tap "Tomorrow"
 wait_for "You said: And tomorrow?" 60
 
+echo "== The preview pane: a page Hermes opened, offline until a site is allowed"
+tap "Message Hermes"
+type_text "7737%s/pane"
+tap "Send"
+wait_for "You said: 7737" 60
+hide_keyboard
+wait_for "station.html" 30
+tap "Open"
+wait_for "Station report" 30
+wait_for "api.station.example" 30
+tap "Allow"
+# Drawn again with the site allowed; it never answers, so the page says so and nothing more is asked.
+wait_for "No reading" 30
+sleep 2
+if grep -qF "api.station.example" <<<"$(dump)"; then fail "the allowed site was asked for again"; fi
+tap "Close"
+
 echo "== An approval, answered with biometrics"
 tap "Message Hermes"
 type_text "7732%s/approve"

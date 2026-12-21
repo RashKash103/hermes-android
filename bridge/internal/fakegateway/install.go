@@ -267,6 +267,9 @@ func (s *Server) installCall(method string, params json.RawMessage) (any, *rpcEr
 			Path string `json:"path"`
 		}
 		_ = json.Unmarshal(params, &p)
+		if path.Base(p.Path) == "station.html" {
+			return map[string]any{"name": "station.html", "kind": "html", "text": fakeStationPage}, nil, true
+		}
 		if strings.TrimSuffix(path.Base(p.Path), "`") != "forecast.html" {
 			return map[string]any{"error": "That file isn't in Hermes' working folder, so the app doesn't open it."}, nil, true
 		}
@@ -364,6 +367,22 @@ const fakeForecastPage = `<!DOCTYPE html><html><head><style>
 .t{font-size:40px;color:var(--foreground)}.s{color:var(--muted-foreground)}
 </style></head><body><div class="card"><div class="t" id="t">21°C</div><div class="s">Lisbon · sunny</div>
 <button data-hermes-send="And tomorrow?">Tomorrow</button></div></body></html>`
+
+// fakeStationPage stands in for a page the agent opens in the preview pane, which loads its data from
+// a site: one that never answers (RFC 2606), so a test needs no network.
+const fakeStationPage = `<!DOCTYPE html><html><head><title>Station</title></head><body style="font:18px sans-serif;padding:16px">
+<h1>Station report</h1><p id="s">Loading</p>
+<script>fetch("https://api.station.example/latest").catch(function(){document.getElementById("s").textContent="No reading"})</script>
+</body></html>`
+
+// showPane is the agent opening a page beside the chat (desktop_preview): the event as it opens,
+// and the call, which is what the stored thread keeps.
+func (s *Server) showPane(sess *session) {
+	const file = "/opt/data/workspace/station.html"
+	s.toolCall(sess, "desktop_preview", "Station", map[string]any{"action": "open", "url": file, "label": "Station"},
+		`{"success": true, "url": "`+file+`", "label": "Station"}`,
+		func() { s.publish(sess, "preview.open", map[string]any{"url": file, "label": "Station"}) })
+}
 
 // catalogReadmes are the READMEs catalog_readme returns, as the plugin cleans them.
 var catalogReadmes = map[string]string{

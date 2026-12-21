@@ -237,7 +237,11 @@ fun ArtifactViewer(given: Artifact, onDismiss: () -> Unit, onOpenThread: (() -> 
   }
 }
 
-private const val ASSETS = "https://appassets.androidplatform.net/assets/artifacts/"
+private const val ASSETS_HOST = "appassets.androidplatform.net"
+private const val ASSETS = "https://$ASSETS_HOST/assets/artifacts/"
+
+private fun io.github.rashkash103.hermes.data.PageSites.answer(request: WebResourceRequest): WebResourceResponse? =
+  fetch(request.method, request.url.toString(), request.requestHeaders.orEmpty())?.let { WebResourceResponse(it.mime, it.charset, it.code, it.reason, it.headers, it.body) }
 
 /**
  * A `::preview` page inside a reply, as Hermes Desktop draws it: the app's theme under Desktop's
@@ -258,6 +262,11 @@ internal fun InlinePage(html: String, title: String, onSend: ((String) -> Unit)?
   )
 }
 
+/** A page for the preview pane, styled by itself alone, whose requests [sites] answers. */
+@Composable
+internal fun PageWebView(html: String, title: String, sites: io.github.rashkash103.hermes.data.PageSites, modifier: Modifier = Modifier) =
+  ArtifactWebView(Artifact(ArtifactKind.Html, html, title), modifier, sites = sites)
+
 /**
  * A WebView that can show the artifact and nothing else: pages only from the app's own assets,
  * every other request refused, no file or content access, no JavaScript bridge, and navigation
@@ -271,6 +280,8 @@ private fun ArtifactWebView(
   modifier: Modifier = Modifier,
   /** For a widget: the content's height in CSS pixels (dp), and prompts it asked to send. */
   onWidget: ((height: Int, sends: List<String>) -> Unit)? = null,
+  /** The preview pane's page: what it may load, by the app. Null: nothing. */
+  sites: io.github.rashkash103.hermes.data.PageSites? = null,
 ) {
   var crashed by remember { mutableStateOf(false) }
   var ready by remember { mutableStateOf(false) }
@@ -308,7 +319,7 @@ private fun ArtifactWebView(
       )
     }.toString()
   }
-  val call = "renderArtifact(${JsonPrimitive(artifact.kind.name)}, ${JsonPrimitive(artifact.source)}, $theme)"
+  val call = "renderArtifact(${JsonPrimitive(if (sites != null) "Page" else artifact.kind.name)}, ${JsonPrimitive(artifact.source)}, $theme)"
   Box(modifier) {
   AndroidView(
     modifier = Modifier.fillMaxSize().alpha(if (ready) 1f else 0f).testTag("artifact-webview"),
@@ -335,7 +346,7 @@ private fun ArtifactWebView(
           override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
             val url = request.url
             val ours = url.toString().startsWith(ASSETS)
-            return (if (ours) assets.shouldInterceptRequest(url) else null)
+            return (if (ours) assets.shouldInterceptRequest(url) else if (url.host == ASSETS_HOST) null else sites?.answer(request))
               ?: WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), "".byteInputStream())
           }
 
@@ -384,7 +395,7 @@ private fun ArtifactWebView(
             }
           }
         }
-        loadUrl(ASSETS + "view.html")
+        loadUrl(ASSETS + if (sites != null) "page.html" else "view.html")
       }
     },
     onRelease = { it.destroy() },

@@ -150,6 +150,9 @@ img,svg,video,canvas{max-width:100%;height:auto}
 </style>`;
 }
 
+// WebRTC connects without asking the app, and older WebViews don't know the policy that stops it.
+const NO_RTC = "<script>delete window.RTCPeerConnection;delete window.webkitRTCPeerConnection;document.currentScript.remove()</" + "script>";
+
 function withBase(source, base) {
   const viewport = /<meta[^>]+name=["']?viewport/i.test(source) ? "" :
     '<meta name="viewport" content="width=device-width, initial-scale=1">';
@@ -284,12 +287,13 @@ window.renderArtifact = async function (kind, source, theme) {
         out.appendChild(wrap);
         break;
       }
+      case "Page":
       case "Html": {
         // Scripts may run, but in an opaque origin: no top navigation, popups, forms or storage.
         out.className = "page";
         const frame = document.createElement("iframe");
         frame.setAttribute("sandbox", "allow-scripts");
-        frame.srcdoc = withBase(source, materialBase(c, theme.dark));
+        frame.srcdoc = withBase(source, kind === "Page" ? NO_RTC : materialBase(c, theme.dark));
         out.appendChild(frame);
         // Percent and vh heights come out as zero in this WebView; follow the viewport instead.
         const fit = () => { frame.style.height = window.innerHeight + "px"; };
