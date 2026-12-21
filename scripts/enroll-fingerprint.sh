@@ -17,6 +17,10 @@ dump() {
   printf '%s' "$xml"
 }
 
+locked() {
+  grep -q 'mDreamingLockscreen=true\|isKeyguardShowing=true\|mShowingLockscreen=true' <<<"$(adb shell dumpsys window 2>/dev/null)"
+}
+
 # Keeps the screen on and gets past the lock screen, entering the PIN (1111) if one is set.
 unlock() {
   adb shell svc power stayon true >/dev/null 2>&1 || true
@@ -24,7 +28,7 @@ unlock() {
   adb shell input keyevent KEYCODE_WAKEUP
   adb shell wm dismiss-keyguard >/dev/null 2>&1 || true
   sleep 1
-  if grep -q 'mDreamingLockscreen=true\|isKeyguardShowing=true\|mShowingLockscreen=true' <<<"$(adb shell dumpsys window 2>/dev/null)"; then
+  if locked; then
     adb shell input swipe 540 1800 540 500 200
     sleep 1
     adb shell input text 1111
@@ -66,11 +70,22 @@ sleep 2
 
 pin_tries=0
 detours=0
+unlocks=0
 for _ in $(seq 1 60); do
   if enrolled; then
     tap_text "Done" || true
     echo "Fingerprint 1 enrolled."
     exit 0
+  fi
+  # A slow emulator can put its lock screen up after the unlock above. The sensor can't open it before
+  # a fingerprint is enrolled, so touching it would go on until the tries run out.
+  if locked; then
+    ((unlocks++ < 4)) || break
+    echo "The screen is locked; unlocking it and going back to enrollment." >&2
+    unlock
+    adb shell am start -a android.settings.FINGERPRINT_ENROLL >/dev/null
+    sleep 2
+    continue
   fi
   # Settings asks for the PIN first, whenever it gets there (a slow emulator may take a while).
   # The PIN screen is a secure window: it captures black, but uiautomator still reads it.
