@@ -225,6 +225,9 @@ fun ThreadListScreen(
     }
   }
   LaunchedEffect(nearEnd, state.nextCursor) { if (nearEnd && state.nextCursor != null) onLoadMore() }
+  // A list short enough to be at its end already reads on after every refresh: that's no news to
+  // the user, so only someone who scrolled down to the end sees it loading.
+  val scrolled by remember { derivedStateOf { listState.canScrollBackward } }
   val fabExpanded by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 } }
 
   Scaffold(
@@ -419,7 +422,7 @@ fun ThreadListScreen(
               }
             }
           }
-          if (state.loadingMore) item(key = "more") { CenteredLoading() }
+          if (state.loadingMore && scrolled) item(key = "more") { CenteredLoading() }
         }
       }
     }

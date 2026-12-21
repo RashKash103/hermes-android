@@ -41,6 +41,11 @@ class ReplyDirectivesTest {
   }
 
   @Test
+  fun anAvatarLeavesNothingBehind() {
+    assertEquals(listOf(ReplyPart.Text("Hi.")), ArtifactBlocks.split("::avatar{mood=\"happy\"}\nHi."))
+  }
+
+  @Test
   fun attributesAreLowercasedAndUnwrapped() {
     assertEquals(
       mapOf("otherlabel" to "Other", "url" to "https://x.example/a"),

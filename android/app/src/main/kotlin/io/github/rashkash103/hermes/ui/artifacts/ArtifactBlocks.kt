@@ -170,6 +170,8 @@ object ArtifactBlocks {
         if (segments != null) {
           for (seg in segments) {
             if (seg is TranscriptDirective) {
+              // A desktop overlay: nothing to draw, and no gap for it.
+              if (seg.name == "avatar") continue
               flush(prose, parts)
               parts += ReplyPart.Directive(seg)
             } else if ((seg as String).isNotBlank()) {

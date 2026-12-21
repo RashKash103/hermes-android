@@ -31,6 +31,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import io.github.rashkash103.hermes.ui.thread.ApprovalAnswer
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.LaunchedEffect
@@ -289,7 +290,9 @@ fun AssistantMessage(
         Markdown(state, modifier = Modifier.fillMaxWidth())
       }
     } else {
-      parts.forEach { part ->
+      parts.forEachIndexed { i, part ->
+        // Splitting took the blank line between text and a card; the card's own margin is 4 dp.
+        if (i > 0 && (part is ReplyPart.Text) != (parts[i - 1] is ReplyPart.Text)) Spacer(Modifier.height(8.dp))
         when (part) {
           is ReplyPart.Text -> {
             val state = rememberMarkdownState(part.markdown, retainState = true, immediate = true)
