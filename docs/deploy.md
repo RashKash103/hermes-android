@@ -352,6 +352,8 @@ to a new Hermes version:
 
 1. Regenerate the approval words:
    `python3 scripts/approval-words.py <hermes-agent checkout> <version>`.
+   Regenerate the variables a plugin's key may not use, so a new Hermes setting can't be set from
+   the phone: `python3 scripts/reserved-env.py <hermes-agent checkout> <version>`.
 2. Re-read the notes in `docs/spikes` against the new source, and check each allowed method's
    parameters and each allowed command for anything that could answer or turn off an approval.
 3. Run the bridge's tests, and the app against the new Hermes (`scripts/real-hermes.sh`).

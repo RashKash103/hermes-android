@@ -442,24 +442,31 @@ func newInstaller(cfg *config.Config, dialer *gateway.Dialer) (installer.Install
 	return &installer.Hermes{Dialer: dialer}, nil
 }
 
-// decryptKeys: decrypt-keys --identity FILE --prefix MCP_[,PLUGIN_] --out FILE DIR. Writes the
-// export lines for a shell to source before Hermes starts, readable by its owner only.
+// decryptKeys: decrypt-keys --identity FILE --prefix MCP_[,PLUGIN_] [--plugin-keys] --out FILE DIR.
+// Writes the export lines for a shell to source before Hermes starts, readable by its owner only.
+// --plugin-keys also takes plugins' keys (secrets/plugins/<plugin>/<NAME>.age), under any name
+// Hermes itself never reads.
 func decryptKeys(args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("decrypt-keys", flag.ContinueOnError)
 	identity := fs.String("identity", "", "age identity (private key) file")
 	prefix := fs.String("prefix", "MCP_", "comma-separated name prefixes a key may have")
 	dest := fs.String("out", "", "file to write the export lines to")
+	pluginKeys := fs.Bool("plugin-keys", false, "also take plugins' keys, under names Hermes itself never reads")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if *identity == "" || *dest == "" || fs.NArg() != 1 {
-		return errors.New("usage: decrypt-keys --identity FILE [--prefix MCP_] --out FILE DIR")
+		return errors.New("usage: decrypt-keys --identity FILE [--prefix MCP_] [--plugin-keys] --out FILE DIR")
 	}
 	f, err := os.OpenFile(*dest, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
 	}
-	n, err := keys.DecryptDir(*identity, fs.Arg(0), strings.Split(*prefix, ","), f, os.Stderr)
+	var allow func(string) error
+	if *pluginKeys {
+		allow = hermesplugin.PluginKeyName
+	}
+	n, err := keys.DecryptDir(*identity, fs.Arg(0), strings.Split(*prefix, ","), allow, f, os.Stderr)
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}

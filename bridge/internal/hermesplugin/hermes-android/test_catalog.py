@@ -36,7 +36,7 @@ class Entry:
 ENTRIES = [
     Entry("weather", description="Forecasts  for\nany city.", category="web"),
     Entry("recipes", description="Plan meals.", tier="verified", subdir="plugins/recipes"),
-    Entry("zeta", description="Official weather radar.", tier="official", category="web", capabilities=Caps(["RADAR_KEY"])),
+    Entry("zeta", description="Official weather radar.", tier="official", category="web", capabilities=Caps(["RADAR_KEY", {"name": "OPENAI_API_KEY", "secret": True}, {"no": "name"}, "RADAR_KEY"])),
     Entry("mac-weather", description="Weather in the menu bar.", platforms=["macos"]),
     Entry("gone", description="weather, but removed"),
 ]
@@ -59,7 +59,8 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual(out["total"], 2)
         self.assertEqual(out["categories"], {"web": 2})
         self.assertEqual(out["entries"][1]["description"], "Forecasts for any city.")
-        self.assertEqual(out["entries"][0]["requires_env"], ["RADAR_KEY"])
+        self.assertEqual(out["entries"][0]["requires_env"], ["RADAR_KEY", "OPENAI_API_KEY"])
+        self.assertEqual(out["entries"][0]["reserved_env"], ["OPENAI_API_KEY"])
         with fake_catalog(ENTRIES):
             self.assertEqual(catalog.catalog({"query": "weather radar"})["total"], 1)
 

@@ -497,6 +497,24 @@ def catalog(params=None, **kw) -> dict:
     return mod.catalog(params, **kw)
 
 
+def plugin_keys(params=None, **kw) -> dict:
+    """``plugin.hermes-android.plugin_keys``: keys.plugin_keys, which keys a plugin asks for."""
+    try:
+        from . import keys as mod
+    except ImportError:
+        import keys as mod  # type: ignore[no-redef]
+    return mod.plugin_keys(params, **kw)
+
+
+def set_plugin_keys(params=None, **kw) -> dict:
+    """``plugin.hermes-android.set_plugin_keys``: keys.set_plugin_keys, for the bridge alone."""
+    try:
+        from . import keys as mod
+    except ImportError:
+        import keys as mod  # type: ignore[no-redef]
+    return mod.set_plugin_keys(params, **kw)
+
+
 def install(params=None, **kw) -> dict:
     """``plugin.hermes-android.install``: install.install, the bridge's installer."""
     try:
@@ -759,6 +777,8 @@ def register(ctx) -> None:
     ctx.register_rpc("memory_change", memory_change)
     ctx.register_rpc("curator_pause", curator_pause)
     ctx.register_rpc("catalog", catalog)
+    ctx.register_rpc("plugin_keys", plugin_keys)
+    ctx.register_rpc("set_plugin_keys", set_plugin_keys)
     ctx.register_rpc("install", install)
     # Only where the app can show it: gateway sessions run with the CLI's toolsets.
     ctx.register_tool(

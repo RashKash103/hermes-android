@@ -21,12 +21,17 @@ data class CatalogPlugin(
   val category: String,
   val version: String,
   val docsUrl: String,
-  /** Keys it reads from Hermes' environment, set on Hermes' side. */
+  /** Keys it reads from Hermes' environment. */
   val requiresEnv: List<String>,
   val knownIssues: List<String>,
+  /** Those of [requiresEnv] Hermes reads itself, which only Hermes' side can set. */
+  val reservedEnv: List<String> = emptyList(),
 ) {
   val displayName: String get() = title.ifBlank { name }
   val reviewed: Boolean get() = tier == "official" || tier == "verified"
+
+  /** The keys the phone can set: those Hermes doesn't read itself. */
+  val settableEnv: List<String> get() = requiresEnv - reservedEnv.toSet()
 
   /** Installing it, pinned to the catalog's commit; null when the entry can't be installed from here. */
   fun installRequest(): InstallRequest? = sha.takeIf { it.length == 40 }?.let { InstallRequest.addPlugin(source, it, name) }
@@ -46,6 +51,7 @@ data class CatalogPlugin(
         version = o.string("version").orEmpty(),
         docsUrl = o.string("docs_url").orEmpty().takeIf { it.startsWith("https://") }.orEmpty(),
         requiresEnv = o.strings("requires_env"),
+        reservedEnv = o.strings("reserved_env"),
         knownIssues = o.strings("known_issues"),
       )
     }
@@ -60,5 +66,30 @@ data class CatalogPage(val entries: List<CatalogPlugin>, val total: Int, val cat
       total = (o.long("total") ?: 0L).toInt(),
       categories = o.obj("categories")?.mapNotNull { (k, _) -> o.obj("categories")?.long(k)?.let { k to it.toInt() } }?.toMap().orEmpty(),
     )
+  }
+}
+
+/** A key a plugin asks for (its manifest's requires_env or optional_env), as Hermes has it now. */
+data class PluginKey(
+  val name: String,
+  val description: String,
+  val url: String,
+  val required: Boolean,
+  val set: Boolean,
+  /** Why the phone can't set it (Hermes reads it itself), or null. */
+  val refused: String?,
+) {
+  companion object {
+    fun parse(o: JsonObject): PluginKey? {
+      val name = o.string("name")?.takeIf { it.isNotBlank() } ?: return null
+      return PluginKey(
+        name = name,
+        description = o.string("description").orEmpty(),
+        url = o.string("url").orEmpty().takeIf { it.startsWith("https://") }.orEmpty(),
+        required = o["required"]?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content == "true" } ?: true,
+        set = (o["set"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "true",
+        refused = o.string("refused"),
+      )
+    }
   }
 }

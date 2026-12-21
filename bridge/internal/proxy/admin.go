@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"encoding/json"
+	"regexp"
 	"unicode"
 	"unicode/utf8"
 )
@@ -18,6 +19,9 @@ const (
 	soulMethod         = "plugin.hermes-android.soul"
 	// One page of Hermes' curated plugin catalog (catalog.py). Installing goes through the bridge.
 	catalogMethod = "plugin.hermes-android.catalog"
+	// Which keys an installed plugin asks for, and whether each is set: never a value (keys.py).
+	// Saving them (set_plugin_keys) is the bridge's alone, for a signed install request.
+	pluginKeysMethod = "plugin.hermes-android.plugin_keys"
 )
 
 // noParams allows a method with no params, null or {}.
@@ -101,6 +105,20 @@ func catalogRule(_ *connState, params json.RawMessage) *refusal {
 	}
 	return nil
 }
+
+// pluginKeysRule allows the keys of one plugin, named as Hermes lists its user plugins.
+func pluginKeysRule(_ *connState, params json.RawMessage) *refusal {
+	var p struct {
+		Name string `json:"name"`
+	}
+	var keys map[string]json.RawMessage
+	if json.Unmarshal(params, &keys) != nil || len(keys) != 1 || json.Unmarshal(params, &p) != nil || !pluginName.MatchString(p.Name) {
+		return &refusal{"invalid_params", pluginKeysMethod + " takes one plugin's name"}
+	}
+	return nil
+}
+
+var pluginName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
 
 func pluginsListRule(_ *connState, params json.RawMessage) *refusal {
 	var p map[string]json.RawMessage

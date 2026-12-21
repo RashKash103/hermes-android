@@ -30,11 +30,13 @@ type adminState struct {
 	learned map[string]string
 	paused  bool
 	// install.go's
-	mcp      []fakeMCP
-	plugins  []fakePlugin
-	reloads  int
-	mcpKeys  map[string]string
-	installs []string
+	mcp     []fakeMCP
+	plugins []fakePlugin
+	reloads int
+	mcpKeys map[string]string
+	// pluginEnv is what set_plugin_keys saved, by variable.
+	pluginEnv map[string]string
+	installs  []string
 }
 
 func (a *adminState) init() {

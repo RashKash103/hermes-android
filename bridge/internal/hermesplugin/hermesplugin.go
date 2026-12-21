@@ -10,12 +10,15 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
 )
 
 // Name is the plugin's directory and manifest name, and what plugins.enabled lists.
 const Name = "hermes-android"
 
-//go:embed hermes-android/plugin.yaml hermes-android/__init__.py hermes-android/admin.py hermes-android/catalog.py hermes-android/images.py hermes-android/install.py hermes-android/progress.py
+//go:embed hermes-android/plugin.yaml hermes-android/__init__.py hermes-android/admin.py hermes-android/catalog.py hermes-android/images.py hermes-android/install.py hermes-android/keys.py hermes-android/progress.py hermes-android/reserved_env.txt
 var files embed.FS
 
 // Install writes the plugin to dir/hermes-android, replacing what was there. Only this UID can
@@ -53,4 +56,46 @@ func Install(dir string) error {
 		return err
 	}
 	return os.RemoveAll(old)
+}
+
+// envName is what a plugin's key may be stored under: an upper-case variable name.
+var envName = regexp.MustCompile(`^[A-Z][A-Z0-9_]{1,63}$`)
+
+var reserved = sync.OnceValues(func() (map[string]bool, []string) {
+	raw, err := files.ReadFile(Name + "/reserved_env.txt")
+	if err != nil {
+		panic(err) // embedded above
+	}
+	exact, prefixes := map[string]bool{}, []string{}
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		switch {
+		case line == "" || strings.HasPrefix(line, "#"):
+		case strings.HasSuffix(line, "*"):
+			prefixes = append(prefixes, strings.TrimSuffix(line, "*"))
+		default:
+			exact[line] = true
+		}
+	}
+	return exact, prefixes
+})
+
+// PluginKeyName says whether a plugin's key may be stored under name, and if not, why: it must be
+// a variable name that Hermes itself never reads (reserved_env.txt, generated from its source by
+// scripts/reserved-env.py), so a key from the phone can't set a model provider's key, a chat
+// platform's token, or a switch that changes how Hermes runs or answers approvals.
+func PluginKeyName(name string) error {
+	if !envName.MatchString(name) {
+		return fmt.Errorf("%q isn't a variable name (A-Z, 0-9 and _)", name)
+	}
+	exact, prefixes := reserved()
+	if exact[name] {
+		return fmt.Errorf("%s is one Hermes reads itself; set it on Hermes' side", name)
+	}
+	for _, p := range prefixes {
+		if strings.HasPrefix(name, p) {
+			return fmt.Errorf("%s is one Hermes reads itself; set it on Hermes' side", name)
+		}
+	}
+	return nil
 }

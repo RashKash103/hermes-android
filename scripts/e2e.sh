@@ -95,6 +95,22 @@ tap() {
   adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2))
 }
 
+# Types $1 (adb's %s for a space) into the focused field, and checks the field then holds exactly
+# that: on a cold emulator the first key can be lost before the field takes input. Retypes up to
+# three times, clearing what went in.
+type_text() {
+  local want=${1//%s/ } attempt
+  for attempt in 1 2 3; do
+    adb shell input text "$1"
+    sleep 1
+    grep -qF "text=\"$want\"" <<<"$(dump)" && return 0
+    echo "typing \"$want\" didn't take (attempt $attempt); clearing and retyping" >&2
+    adb shell input keyevent KEYCODE_MOVE_END
+    for _ in $(seq $((${#want} + 8))); do adb shell input keyevent KEYCODE_DEL; done
+  done
+  fail "couldn't type \"$want\""
+}
+
 # Scrolls down until something called $1 is on screen (a list longer than the phone).
 scroll_to() {
   for _ in 1 2 3 4 5; do
@@ -148,13 +164,13 @@ tap "Plan the garden"
 wait_for "Message Hermes" 30
 tap "Message Hermes"
 # Digits only: the on-screen keyboard autocorrects words.
-adb shell input text "7731"
+type_text "7731"
 tap "Send"
 wait_for "You said: 7731" 60
 
 echo "== An approval, answered with biometrics"
 tap "Message Hermes"
-adb shell input text "7732%s/approve"
+type_text "7732%s/approve"
 tap "Send"
 wait_for "Allow once" 60
 hide_keyboard
@@ -168,7 +184,7 @@ done
 
 echo "== A progress tracker over the composer, pinned"
 tap "Message Hermes"
-adb shell input text "7733%s/progress"
+type_text "7733%s/progress"
 tap "Send"
 # The fake moves through its steps, then waits on the user: the dock says what it asks.
 wait_for "Which branch should it go to?" 60
@@ -199,7 +215,7 @@ wait_for 'text="Pin"' 30
 adb shell input keyevent KEYCODE_BACK
 sleep 1
 tap "Message Hermes"
-adb shell input text "7734%s/progress%sdone"
+type_text "7734%s/progress%sdone"
 tap "Send"
 wait_for "Merged and deployed" 60
 
@@ -318,10 +334,10 @@ tap "Add"
 wait_for "Add to Hermes" 15
 tap "Name"
 sleep 1
-adb shell input text "weather"
+type_text "weather"
 tap "URL or command"
 sleep 1
-adb shell input text "https://weather.example/mcp"
+type_text "https://weather.example/mcp"
 hide_keyboard
 wait_for 'text="Add server"' 15
 tap "Add server"
@@ -338,7 +354,7 @@ tap "Thousands of plugins, MCP servers among them, each pinned to a fixed versio
 wait_for "Spotify" 30
 tap "Search plugins"
 sleep 1
-adb shell input text "forecast"
+type_text "forecast"
 wait_for "Forecasts for any city" 15
 hide_keyboard
 tap "Weather"
@@ -350,6 +366,34 @@ until grep -qF "Installed weather." <<<"$(dump)"; do
   adb emu finger touch 1 >/dev/null 2>&1 || true
   sleep 2
 done
+adb shell input keyevent KEYCODE_BACK
+
+echo "== A plugin's key, set with biometrics"
+scroll_to "notes-sync"
+tap "notes-sync"
+wait_for 'text="Keys"' 15
+tap "Keys"
+wait_for 'text="NOTES_SYNC_TOKEN"' 30
+# One Hermes reads itself is named, with no field to type it into.
+grep -qF "OPENAI_API_KEY: Hermes reads it itself" <<<"$(dump)" || fail "the reserved key isn't explained"
+tap "NOTES_SYNC_TOKEN"
+sleep 1
+adb shell input text "tok-e2e"
+hide_keyboard
+tap "Save"
+deadline=$((SECONDS + 60))
+until grep -qF "Saved notes-sync" <<<"$(dump)"; do
+  ((SECONDS < deadline)) || fail "the plugin's key wasn't saved"
+  adb emu finger touch 1 >/dev/null 2>&1 || true
+  sleep 2
+done
+# Hermes has it now: the sheet says so, without the value.
+sleep 2
+tap "notes-sync"
+wait_for 'text="Keys"' 15
+tap "Keys"
+wait_for 'text="Set"' 30
+grep -qF "tok-e2e" <<<"$(dump)" && fail "the key's value came back to the phone"
 adb shell input keyevent KEYCODE_BACK
 sleep 1
 adb shell input keyevent KEYCODE_BACK

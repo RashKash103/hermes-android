@@ -199,3 +199,89 @@ func TestInstallWithAKey(t *testing.T) {
 		}
 	}
 }
+
+// A plugin's keys: only names its manifest declares and Hermes never reads, saved by Hermes on its
+// own installer; sealed one by one for an installer plugin; never in the audit log.
+func TestPluginKeys(t *testing.T) {
+	e := newEnv(t)
+	d := e.pair("phone")
+	// With the install: the catalog's Spotify asks for SPOTIFY_CLIENT_ID.
+	add := map[string]any{"kind": "plugin", "action": "add", "name": "spotify", "source": "https://github.com/example/hermes-spotify",
+		"ref": strings.Repeat("a", 40), "keys": map[string]string{"SPOTIFY_CLIENT_ID": "spot-123"}}
+	res, body := d.doApproval("POST", "/v1/hermes/install", add)
+	if res.StatusCode != http.StatusOK || !strings.Contains(string(body), "with its keys") || e.fake.PluginEnv("SPOTIFY_CLIENT_ID") != "spot-123" {
+		t.Fatalf("add: %d %s %q", res.StatusCode, body, e.fake.PluginEnv("SPOTIFY_CLIENT_ID"))
+	}
+	// Later, for an installed plugin.
+	set := map[string]any{"kind": "plugin", "action": "keys", "name": "notes-sync", "keys": map[string]string{"NOTES_SYNC_TOKEN": "tok-9"}}
+	if res, body := d.doApproval("POST", "/v1/hermes/install", set); res.StatusCode != http.StatusOK || e.fake.PluginEnv("NOTES_SYNC_TOKEN") != "tok-9" {
+		t.Fatalf("keys: %d %s", res.StatusCode, body)
+	}
+	// One the plugin doesn't declare: Hermes' side refuses it.
+	undeclared := map[string]any{"kind": "plugin", "action": "keys", "name": "notes-sync", "keys": map[string]string{"OTHER_TOKEN": "x"}}
+	if res, body := d.doApproval("POST", "/v1/hermes/install", undeclared); res.StatusCode != http.StatusConflict || !strings.Contains(string(body), "doesn't ask for") {
+		t.Fatalf("undeclared: %d %s", res.StatusCode, body)
+	}
+	for _, bad := range []map[string]any{
+		// Hermes' own variables, whatever the plugin declares.
+		{"kind": "plugin", "action": "keys", "name": "notes-sync", "keys": map[string]string{"OPENAI_API_KEY": "sk"}},
+		{"kind": "plugin", "action": "keys", "name": "notes-sync", "keys": map[string]string{"HERMES_YOLO_MODE": "1"}},
+		{"kind": "plugin", "action": "keys", "name": "notes-sync", "keys": map[string]string{"PATH": "/x"}},
+		{"kind": "plugin", "action": "keys", "name": "notes-sync", "keys": map[string]string{"lower_case": "x"}},
+		{"kind": "plugin", "action": "keys", "name": "notes-sync", "keys": map[string]string{"NOTES_SYNC_TOKEN": "a\nb"}},
+		{"kind": "plugin", "action": "keys", "name": "notes-sync", "keys": map[string]string{"NOTES_SYNC_TOKEN": ""}},
+		{"kind": "plugin", "action": "keys", "name": "notes-sync"},
+		{"kind": "plugin", "action": "keys", "name": "notes-sync", "source": "a/b", "keys": map[string]string{"NOTES_SYNC_TOKEN": "x"}},
+		{"kind": "mcp", "action": "keys", "name": "github", "keys": map[string]string{"NOTES_SYNC_TOKEN": "x"}},
+		{"kind": "plugin", "action": "remove", "name": "notes-sync", "keys": map[string]string{"NOTES_SYNC_TOKEN": "x"}},
+		{"kind": "plugin", "action": "keys", "name": "notes-sync", "sealed_keys": []map[string]string{{"name": "A_B", "age": "x"}}, "keys": map[string]string{"NOTES_SYNC_TOKEN": "x"}},
+	} {
+		if res, body := d.doApproval("POST", "/v1/hermes/install", bad); res.StatusCode != http.StatusBadRequest {
+			t.Fatalf("%v: %d %s", bad, res.StatusCode, body)
+		}
+	}
+
+	// Through an installer plugin: each key sealed, the plugin never sees a value.
+	dialer := &gateway.Dialer{Control: &gateway.Control{SocketPath: e.fake.SocketPath()}}
+	e.api.Installer = &installer.Plugin{ID: "config-repo", Dialer: dialer}
+	if res, body := d.doApproval("POST", "/v1/hermes/install", set); res.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "keys_unsupported") {
+		t.Fatalf("no recipient: %d %s", res.StatusCode, body)
+	}
+	id, _ := age.GenerateHybridIdentity()
+	e.api.Installer = &installer.Plugin{ID: "config-repo", Dialer: dialer, Recipient: id.Recipient()}
+	two := map[string]any{"kind": "plugin", "action": "keys", "name": "weather", "keys": map[string]string{"WEATHER_UNITS": "metric", "WEATHER_KEY": "w-1"}}
+	if res, body := d.doApproval("POST", "/v1/hermes/install", two); res.StatusCode != http.StatusOK {
+		t.Fatalf("%d %s", res.StatusCode, body)
+	}
+	reqs := e.fake.InstallRequests()
+	sent := reqs[len(reqs)-1]
+	if strings.Contains(sent, "w-1") || strings.Contains(sent, "metric") || strings.Contains(sent, `"keys":`) {
+		t.Fatalf("the plugin saw a key: %s", sent)
+	}
+	var got installer.Request
+	_ = json.Unmarshal([]byte(sent), &got)
+	if len(got.SealedKeys) != 2 || got.SealedKeys[0].Name != "WEATHER_KEY" || got.SealedKeys[1].Name != "WEATHER_UNITS" {
+		t.Fatalf("sealed: %+v", got.SealedKeys)
+	}
+	r, err := age.Decrypt(armor.NewReader(strings.NewReader(got.SealedKeys[0].Age)), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain, _ := io.ReadAll(r); string(plain) != "w-1" {
+		t.Fatalf("decrypted %q", plain)
+	}
+
+	log, _ := e.store.AuditLog(context.Background(), 50)
+	names := false
+	for _, a := range log {
+		for _, v := range []string{"spot-123", "tok-9", "w-1", "metric"} {
+			if strings.Contains(a.Detail, v) {
+				t.Fatalf("audit holds a key: %s", a.Detail)
+			}
+		}
+		names = names || strings.Contains(a.Detail, "(keys: WEATHER_KEY, WEATHER_UNITS)")
+	}
+	if !names {
+		t.Fatal("the audit doesn't say which keys were set")
+	}
+}

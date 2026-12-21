@@ -21,6 +21,9 @@ import (
 //   - Plugin add: plugins.manage install from a git source, enabled. No capability consent is
 //     given, so a plugin's declared capabilities stay pending until granted on Hermes' side.
 //   - Plugin remove, enable, disable: plugins.manage remove, toggle.
+//   - A plugin's keys (with its add, or alone): plugin.hermes-android.set_plugin_keys, which saves
+//     them to Hermes' .env as `hermes plugins install` does when it prompts, under names the
+//     plugin's manifest declares and Hermes itself never reads (keys.py; checked here too).
 //
 // Hermes has no call to switch an MCP server off, so enable and disable for MCP are refused.
 type Hermes struct {
@@ -81,7 +84,27 @@ func (h *Hermes) Install(ctx context.Context, r Request) (Result, error) {
 		if err != nil || res.Status == StatusFailed {
 			return res, err
 		}
-		return h.pluginResult(a, "Installed "+r.Name+"."), nil
+		if len(r.Keys) == 0 {
+			return h.pluginResult(a, "Installed "+r.Name+"."), nil
+		}
+		// Hermes names the plugin from its manifest, which may differ from the catalog's name.
+		name := a.PluginName
+		if name == "" {
+			name = r.Name
+		}
+		if res, err := h.setKeys(ctx, c, name, r.Keys); err != nil || res.Status == StatusFailed {
+			if err == nil {
+				res.Message = "Hermes has " + name + ", but didn't take its keys: " + res.Message
+			}
+			return res, err
+		}
+		return h.pluginResult(a, "Installed "+name+", with its keys."), nil
+	case r.Action == ActionKeys:
+		res, err := h.setKeys(ctx, c, r.Name, r.Keys)
+		if err != nil || res.Status == StatusFailed {
+			return res, err
+		}
+		return Result{Status: StatusApplied, Message: "Saved " + r.Name + "'s keys. If it was already running without them, Hermes may need a restart."}, nil
 	case r.Action == ActionRemove:
 		res, _, err := h.do(ctx, c, "plugins.manage", map[string]any{"action": "remove", "name": r.Name})
 		if err != nil || res.Status == StatusFailed {
@@ -108,6 +131,31 @@ type answer struct {
 	Error           string `json:"error"`
 	RestartRequired bool   `json:"restart_required"`
 	Warnings        []any  `json:"warnings"`
+	PluginName      string `json:"plugin_name"`
+}
+
+// setKeys saves a plugin's keys through the hermes-android plugin's set_plugin_keys.
+func (h *Hermes) setKeys(ctx context.Context, c caller, name string, values map[string]string) (Result, error) {
+	raw, err := c.call(ctx, "plugin.hermes-android.set_plugin_keys", map[string]any{"name": name, "values": values})
+	if err != nil {
+		var rpc *gateway.RPCError
+		if errors.As(err, &rpc) {
+			return Result{Status: StatusFailed, Message: rpc.Message}, nil
+		}
+		return Result{}, err
+	}
+	var got struct {
+		Saved []string `json:"saved"`
+		Error string   `json:"error"`
+	}
+	if json.Unmarshal(raw, &got) != nil || got.Error != "" || len(got.Saved) != len(values) {
+		msg := got.Error
+		if msg == "" {
+			msg = "Hermes didn't say it saved them."
+		}
+		return Result{Status: StatusFailed, Message: msg}, nil
+	}
+	return Result{Status: StatusApplied}, nil
 }
 
 // do calls method. A refusal (an RPC error, or ok: false) is a failed Result with Hermes' reason;

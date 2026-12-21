@@ -154,6 +154,12 @@ func TestPolicy(t *testing.T) {
 		{`{"jsonrpc":"2.0","id":81,"method":"plugin.hermes-android.catalog","params":{"offset":-1}}`, "invalid_params"},
 		{`{"jsonrpc":"2.0","id":81,"method":"plugin.hermes-android.catalog","params":{"query":7}}`, "invalid_params"},
 		{`{"jsonrpc":"2.0","id":81,"method":"plugin.hermes-android.catalog","params":{"name":"x","action":"install"}}`, "invalid_params"},
+		{`{"jsonrpc":"2.0","id":82,"method":"plugin.hermes-android.plugin_keys","params":{"name":"weather"}}`, ""},
+		{`{"jsonrpc":"2.0","id":82,"method":"plugin.hermes-android.plugin_keys","params":{"name":"../etc"}}`, "invalid_params"},
+		{`{"jsonrpc":"2.0","id":82,"method":"plugin.hermes-android.plugin_keys","params":{"name":"weather","values":{"A_B":"v"}}}`, "invalid_params"},
+		{`{"jsonrpc":"2.0","id":82,"method":"plugin.hermes-android.plugin_keys"}`, "invalid_params"},
+		// Saving keys is the bridge's, for a signed request: never the app's socket.
+		{`{"jsonrpc":"2.0","id":83,"method":"plugin.hermes-android.set_plugin_keys","params":{"name":"weather","values":{"A_B":"v"}}}`, "method_not_allowed"},
 		{`{"jsonrpc":"2.0","id":80,"method":"plugin.hermes-android.learning"}`, ""},
 		{`{"jsonrpc":"2.0","id":80,"method":"plugin.hermes-android.soul","params":{"soul":"x"}}`, "invalid_params"},
 		{`{"jsonrpc":"2.0","id":80,"method":"learning.detail","params":{"id":"memory:profile:0:abcd"}}`, ""},

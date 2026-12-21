@@ -1256,6 +1256,26 @@ fun AdminAddExtension() = HermesTheme(dynamicColor = false) {
   }
 }
 
+/** An installed plugin's keys: one set, one not, and one only Hermes' side can set. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun AdminPluginKeys() = HermesTheme(dynamicColor = false) {
+  androidx.compose.material3.Surface {
+    io.github.rashkash103.hermes.ui.admin.KeysForm(
+      "notes-sync",
+      io.github.rashkash103.hermes.ui.admin.Loadable.Ready(
+        listOf(
+          io.github.rashkash103.hermes.data.PluginKey("NOTES_SYNC_TOKEN", "From your notes app's settings", "https://notes.example/tokens", required = true, set = true, refused = null),
+          io.github.rashkash103.hermes.data.PluginKey("NOTES_SYNC_FOLDER", "", "", required = false, set = false, refused = null),
+          io.github.rashkash103.hermes.data.PluginKey("OPENAI_API_KEY", "", "", required = false, set = false, refused = "OPENAI_API_KEY is one Hermes reads itself; set it on Hermes' side."),
+        ),
+      ),
+      proposes = true, busy = false,
+    ) {}
+  }
+}
+
 @PreviewTest
 @PhonePreviews
 @Composable

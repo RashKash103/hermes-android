@@ -32,11 +32,26 @@ func TestInstallReplacesThePlugin(t *testing.T) {
 	for _, e := range got {
 		names = append(names, e.Name())
 	}
-	if strings.Join(names, ",") != "__init__.py,admin.py,catalog.py,images.py,install.py,plugin.yaml,progress.py" {
+	if strings.Join(names, ",") != "__init__.py,admin.py,catalog.py,images.py,install.py,keys.py,plugin.yaml,progress.py,reserved_env.txt" {
 		t.Fatalf("files: %v", names)
 	}
 	manifest, _ := os.ReadFile(filepath.Join(dir, "hermes-android", "plugin.yaml"))
 	if !strings.Contains(string(manifest), "name: hermes-android") {
 		t.Fatalf("manifest: %s", manifest)
+	}
+}
+
+func TestPluginKeyNames(t *testing.T) {
+	for _, ok := range []string{"SPOTIFY_CLIENT_ID", "WEATHER_KEY", "A1"} {
+		if err := hermesplugin.PluginKeyName(ok); err != nil {
+			t.Errorf("%s: %v", ok, err)
+		}
+	}
+	// Hermes' own: a model key, a platform token, its switches (a prefix), the process's.
+	for _, bad := range []string{"OPENAI_API_KEY", "TELEGRAM_BOT_TOKEN", "GITHUB_TOKEN", "HERMES_YOLO_MODE",
+		"HERMES_ANYTHING_NEW", "MCP_X_API_KEY", "PATH", "LD_PRELOAD", "PYTHONPATH", "lower", "1ABC", "A", "A-B", ""} {
+		if hermesplugin.PluginKeyName(bad) == nil {
+			t.Errorf("%q was allowed", bad)
+		}
 	}
 }

@@ -35,7 +35,9 @@ Before pushing, `scripts/ci-local.sh` runs all of CI here, the e2e on an emulato
   an approval (`approval.respond`, `/approve` or `/yolo` by command or message, `config.set` of the
   approval mode, a bare "yes" while an approval is open). Add a method only after checking in the
   Hermes source that it can't do either, and that serve mode serves it
-  (`tests/hermes_cli/serve_handler_ledger.json`, see docs/spikes/README.md); update `scripts/approval-words.py` output with Hermes.
+  (`tests/hermes_cli/serve_handler_ledger.json`, see docs/spikes/README.md); update `scripts/approval-words.py` and `scripts/reserved-env.py` output with Hermes.
+- A plugin's keys from the phone go only under names its manifest declares and Hermes never reads
+  (`reserved_env.txt`); saving them (`set_plugin_keys`) is the bridge's, never the app socket's.
 - Never commit `google-services.json`, keystores, or `HANDOFF.md`.
 - Hermes protocol facts come from the source at the pinned version. When the deployed version
   changes, re-check `docs/spikes` and the vendored contract before relying on them.

@@ -2,6 +2,7 @@ package keys
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -51,6 +52,10 @@ func TestRoundTripThroughADirectory(t *testing.T) {
 	write("secrets..PATH.age", "/evil")          // not an allowed prefix
 	write("secrets..mcp_lower.age", "x")         // not a variable name
 	write("secrets..MCP_X_API_KEY.age.bak", "x") // not .age
+	// A plugin's keys: taken only with pluginKey, and only under names it allows.
+	write("secrets..plugins..spotify..SPOTIFY_CLIENT_ID.age", "spot")
+	write("secrets..plugins..spotify..OPENAI_API_KEY.age", "sk-model")
+	write("secrets..plugins..PATH.age", "/evil") // not in a plugin's folder
 	other, _ := age.GenerateHybridIdentity()
 	ct, _ := Encrypt(other.Recipient(), "for someone else")
 	_ = os.WriteFile(filepath.Join(keyDir, "MCP_OTHER_API_KEY.age"), []byte(ct), 0o600)
@@ -60,9 +65,23 @@ func TestRoundTripThroughADirectory(t *testing.T) {
 	}
 
 	var out, errs bytes.Buffer
-	n, err := DecryptDir(idFile, keyDir, []string{"MCP_"}, &out, &errs)
-	if err != nil || n != 2 {
+	n, err := DecryptDir(idFile, keyDir, []string{"MCP_"}, nil, &out, &errs)
+	if err != nil || n != 2 || strings.Contains(out.String(), "SPOTIFY") {
 		t.Fatalf("%d %v\n%s", n, err, errs.String())
+	}
+	var plugins, perrs bytes.Buffer
+	allow := func(name string) error {
+		if name == "OPENAI_API_KEY" || name == "PATH" {
+			return errors.New("Hermes' own")
+		}
+		return nil
+	}
+	if n, err := DecryptDir(idFile, keyDir, []string{"MCP_"}, allow, &plugins, &perrs); err != nil || n != 3 {
+		t.Fatalf("with plugin keys: %d %v\n%s", n, err, perrs.String())
+	}
+	if !strings.Contains(plugins.String(), "export SPOTIFY_CLIENT_ID='spot'") || strings.Contains(plugins.String(), "sk-model") ||
+		strings.Contains(plugins.String(), "/evil") || !strings.Contains(perrs.String(), "OPENAI_API_KEY.age") {
+		t.Fatalf("plugin keys: %s\n%s", plugins.String(), perrs.String())
 	}
 	if !strings.Contains(errs.String(), "PATH.age") || !strings.Contains(errs.String(), "MCP_OTHER_API_KEY.age") {
 		t.Fatalf("skips: %s", errs.String())

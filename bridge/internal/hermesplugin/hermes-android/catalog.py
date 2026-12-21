@@ -23,6 +23,14 @@ def _str(value, limit=300) -> str:
     return value.strip()[:limit] if isinstance(value, str) else ""
 
 
+def _refused(name: str) -> bool:
+    try:
+        from . import keys
+    except ImportError:
+        import keys  # type: ignore[no-redef]
+    return keys.refusal(name) is not None
+
+
 def _entries() -> list:
     from hermes_cli.plugin_catalog import load_catalog_live, match_removed, resolved_removed_entries
 
@@ -35,6 +43,12 @@ def _entries() -> list:
 
 def _view(e) -> dict:
     caps = getattr(e, "capabilities", None)
+    env = []
+    for v in getattr(caps, "requires_env", None) or []:
+        name = v if isinstance(v, str) else v.get("name") if isinstance(v, dict) else None
+        if isinstance(name, str) and name and name not in env:
+            env.append(_str(name, 100))
+    env = env[:10]
     source = e.install_identifier() if callable(getattr(e, "install_identifier", None)) else e.repo
     return {
         "name": _str(e.name, 64),
@@ -50,7 +64,9 @@ def _view(e) -> dict:
         "category": _str(e.category, 20),
         "version": _str(getattr(e, "version", ""), 40),
         "docs_url": _str(getattr(e, "docs_url", ""), 500),
-        "requires_env": [_str(v, 100) for v in (getattr(caps, "requires_env", None) or [])][:10],
+        "requires_env": env,
+        # Those Hermes reads itself: the app can't set them, so it says to set them on Hermes' side.
+        "reserved_env": [v for v in env if _refused(v)],
         "known_issues": [" ".join(_str(v, 500).split()) for v in (getattr(e, "known_issues", None) or [])][:5],
     }
 

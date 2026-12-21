@@ -52,4 +52,39 @@ class CatalogTest {
     AdminRepository(g).catalog("  weather radar ", "web", 30)
     assertEquals("""{"query":"weather radar","category":"web","offset":30,"limit":30}""", asked)
   }
+
+  @Test
+  fun aPluginsKeysGoWithItsInstallAndNeverHermesOwn() {
+    val e = CatalogPage.parse(
+      GatewayJson.parseToJsonElement(
+        """{"entries":[{"name":"spotify","source":"https://github.com/example/spotify","sha":"$sha",
+          "requires_env":["SPOTIFY_CLIENT_ID","OPENAI_API_KEY"],"reserved_env":["OPENAI_API_KEY"]}],"total":1}""",
+      ).jsonObject,
+    ).entries.single()
+    assertEquals(listOf("SPOTIFY_CLIENT_ID"), e.settableEnv)
+    val r = e.installRequest()!!.withKeys(mapOf("SPOTIFY_CLIENT_ID" to "  spot-1 ", "OTHER_KEY" to " "))!!
+    assertEquals(
+      """{"kind":"plugin","action":"add","name":"spotify","source":"https://github.com/example/spotify","ref":"$sha","keys":{"SPOTIFY_CLIENT_ID":"spot-1"}}""",
+      r.toJson().toString(),
+    )
+    // The values never reach a log line.
+    assertTrue("spot-1" !in r.toString())
+    assertNull(e.installRequest()!!.withKeys(mapOf("lower" to "x")))
+    assertNull(e.installRequest()!!.withKeys(mapOf("A_KEY" to "two\nlines")))
+  }
+
+  @Test
+  fun settingAnInstalledPluginsKeys() {
+    val r = InstallRequest.pluginKeys("notes-sync", mapOf("NOTES_SYNC_TOKEN" to "tok", "NOTES_SYNC_URL" to ""))!!
+    assertEquals("""{"kind":"plugin","action":"keys","name":"notes-sync","keys":{"NOTES_SYNC_TOKEN":"tok"}}""", r.toJson().toString())
+    // Nothing typed: nothing to send.
+    assertNull(InstallRequest.pluginKeys("notes-sync", mapOf("NOTES_SYNC_TOKEN" to " ")))
+    val keys = GatewayJson.parseToJsonElement(
+      """{"keys":[{"name":"NOTES_SYNC_TOKEN","description":"From settings","url":"http://x","required":true,"set":true},
+        {"name":"OPENAI_API_KEY","required":false,"set":false,"refused":"Hermes reads it itself."},{"name":""}]}""",
+    ).jsonObject["keys"]!!.let { arr -> (arr as kotlinx.serialization.json.JsonArray).map { PluginKey.parse(it.jsonObject) } }
+    assertEquals(PluginKey("NOTES_SYNC_TOKEN", "From settings", "", required = true, set = true, refused = null), keys[0])
+    assertEquals("Hermes reads it itself.", keys[1]!!.refused)
+    assertNull(keys[2])
+  }
 }

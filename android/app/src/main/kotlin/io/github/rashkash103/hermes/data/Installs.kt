@@ -21,12 +21,22 @@ data class InstallRequest(
   val key: String? = null,
   /** The variable a command server reads its key from, if it has a name of its own. */
   val keyEnv: String? = null,
+  /** A plugin's keys by variable, with adding it or as [Action.KEYS]: sent once, signed, never kept here. */
+  val keys: Map<String, String> = emptyMap(),
 ) {
-  override fun toString() = "InstallRequest($kind, $action, $name${if (key != null) ", with a key" else ""})"
+  override fun toString() =
+    "InstallRequest($kind, $action, $name${if (key != null) ", with a key" else ""}${if (keys.isNotEmpty()) ", keys ${keys.keys.sorted()}" else ""})"
+
+  /** With a plugin's [values] (blank ones left out); null when one isn't a variable name or one line. */
+  fun withKeys(values: Map<String, String>): InstallRequest? {
+    val given = values.mapValues { it.value.trim() }.filterValues { it.isNotEmpty() }
+    if (given.size > MAX_KEYS || given.any { (k, v) -> !KEY_NAME.matches(k) || v.length > 4096 || v.any { it == '\n' || it == '\r' } }) return null
+    return copy(keys = given)
+  }
 
   enum class Kind(val wire: String) { MCP("mcp"), PLUGIN("plugin") }
 
-  enum class Action(val wire: String) { ADD("add"), REMOVE("remove"), ENABLE("enable"), DISABLE("disable") }
+  enum class Action(val wire: String) { ADD("add"), REMOVE("remove"), ENABLE("enable"), DISABLE("disable"), KEYS("keys") }
 
   fun toJson(): JsonObject = buildJsonObject {
     put("kind", kind.wire)
@@ -39,10 +49,17 @@ data class InstallRequest(
     ref?.let { put("ref", it) }
     key?.let { put("key", it) }
     keyEnv?.let { put("key_env", it) }
+    if (keys.isNotEmpty()) put("keys", buildJsonObject { keys.toSortedMap().forEach { (k, v) -> put(k, v) } })
   }
 
   companion object {
     private val NAME = Regex("^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+    private val KEY_NAME = Regex("^[A-Z][A-Z0-9_]{1,63}$")
+    private const val MAX_KEYS = 16
+
+    /** Setting installed plugin [name]'s keys; null when there's nothing to set, or a value isn't one line. */
+    fun pluginKeys(name: String, values: Map<String, String>): InstallRequest? =
+      InstallRequest(Kind.PLUGIN, Action.KEYS, name).withKeys(values)?.takeIf { it.keys.isNotEmpty() }
 
     fun validName(name: String) = NAME.matches(name)
 
@@ -113,6 +130,7 @@ data class AuditEntry(
         "remove" -> "Removed $what"
         "enable" -> "Turned on $what"
         "disable" -> "Turned off $what"
+        "keys" -> "Set a plugin's keys"
         else -> action
       }
     }

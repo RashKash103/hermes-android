@@ -116,6 +116,7 @@ var allowed = map[string]check{
 	learningMethod:       noParams(learningMethod),
 	soulMethod:           noParams(soulMethod),
 	catalogMethod:        catalogRule,
+	pluginKeysMethod:     pluginKeysRule,
 	"learning.detail":    learningDetailRule,
 	"mcp.servers.list":   noParams("mcp.servers.list"),
 	"mcp.servers.status": noParams("mcp.servers.status"),

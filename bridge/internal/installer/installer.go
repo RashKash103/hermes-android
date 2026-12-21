@@ -10,12 +10,14 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 
 	"filippo.io/age"
 	"github.com/coder/websocket"
 
 	"github.com/RashKash103/hermes-android/bridge/internal/gateway"
+	"github.com/RashKash103/hermes-android/bridge/internal/hermesplugin"
 	"github.com/RashKash103/hermes-android/bridge/internal/keys"
 )
 
@@ -28,7 +30,12 @@ const (
 	ActionRemove  = "remove"
 	ActionEnable  = "enable"
 	ActionDisable = "disable"
+	// ActionKeys sets an installed plugin's keys.
+	ActionKeys = "keys"
 )
+
+// MaxPluginKeys is how many keys one request may set.
+const MaxPluginKeys = 16
 
 // Statuses of a Result.
 const (
@@ -56,6 +63,18 @@ type Request struct {
 	// (MCP_<NAME>_API_KEY) and the key encrypted with age to the configured public key.
 	KeyName string `json:"key_name,omitempty"`
 	KeyAge  string `json:"key_age,omitempty"`
+	// Keys are a plugin's keys by variable, from the app only, with adding the plugin or as
+	// ActionKeys: names its manifest declares, never one Hermes reads itself
+	// (hermesplugin.PluginKeyName). An installer plugin never receives them, only SealedKeys.
+	Keys map[string]string `json:"keys,omitempty"`
+	// Set by the bridge for an installer plugin: each of Keys, encrypted with age.
+	SealedKeys []SealedKey `json:"sealed_keys,omitempty"`
+}
+
+// SealedKey is one of a plugin's keys, encrypted with age to the configured public key.
+type SealedKey struct {
+	Name string `json:"name"`
+	Age  string `json:"age"`
 }
 
 // Result is how a change went.
@@ -81,16 +100,35 @@ func (r Request) Validate() error {
 		return errors.New("kind must be mcp or plugin")
 	}
 	switch r.Action {
-	case ActionAdd, ActionRemove, ActionEnable, ActionDisable:
+	case ActionAdd, ActionRemove, ActionEnable, ActionDisable, ActionKeys:
 	default:
-		return errors.New("action must be add, remove, enable or disable")
+		return errors.New("action must be add, remove, enable, disable or keys")
 	}
 	toggle := r.Kind == KindPlugin && (r.Action == ActionEnable || r.Action == ActionDisable)
 	if !namePattern.MatchString(r.Name) && (!toggle || !pluginKeyPattern.MatchString(r.Name)) {
 		return errors.New("name must be 1-64 letters, digits, '.', '_' or '-'")
 	}
-	if r.KeyName != "" || r.KeyAge != "" {
-		return errors.New("key_name and key_age are set by the bridge")
+	if r.KeyName != "" || r.KeyAge != "" || len(r.SealedKeys) > 0 {
+		return errors.New("key_name, key_age and sealed_keys are set by the bridge")
+	}
+	if r.Action == ActionKeys && (r.Kind != KindPlugin || len(r.Keys) == 0) {
+		return errors.New("keys sets a plugin's keys, and needs at least one")
+	}
+	if len(r.Keys) > 0 {
+		if r.Kind != KindPlugin || (r.Action != ActionAdd && r.Action != ActionKeys) {
+			return errors.New("a plugin's keys go only with adding it, or as its keys")
+		}
+		if len(r.Keys) > MaxPluginKeys {
+			return fmt.Errorf("at most %d keys at once", MaxPluginKeys)
+		}
+		for name, value := range r.Keys {
+			if err := hermesplugin.PluginKeyName(name); err != nil {
+				return err
+			}
+			if value == "" || len(value) > keys.MaxValue || strings.ContainsAny(value, "\r\n") {
+				return fmt.Errorf("%s is empty, too long, or spans lines", name)
+			}
+		}
 	}
 	if r.Key != "" || r.KeyEnv != "" {
 		if r.Kind != KindMCP || r.Action != ActionAdd || r.Key == "" {
@@ -193,6 +231,24 @@ func (p *Plugin) Install(ctx context.Context, r Request) (Result, error) {
 			return Result{}, err
 		}
 		r.KeyName, r.KeyAge, r.Key = keys.EnvName(r.Name), sealed, ""
+	}
+	if len(r.Keys) > 0 {
+		if p.Recipient == nil {
+			return Result{Status: StatusFailed, Message: "The bridge has no public key to encrypt keys with, so it can't send them."}, nil
+		}
+		names := make([]string, 0, len(r.Keys))
+		for name := range r.Keys {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			sealed, err := keys.Encrypt(p.Recipient, r.Keys[name])
+			if err != nil {
+				return Result{}, err
+			}
+			r.SealedKeys = append(r.SealedKeys, SealedKey{Name: name, Age: sealed})
+		}
+		r.Keys = nil
 	}
 	raw, err := caller{p.Dialer}.call(ctx, "plugin."+p.ID+".install", r)
 	if err != nil {

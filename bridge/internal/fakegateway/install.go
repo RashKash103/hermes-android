@@ -2,7 +2,10 @@ package fakegateway
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
+
+	"github.com/RashKash103/hermes-android/bridge/internal/hermesplugin"
 )
 
 // The fake's MCP servers and plugins, which the installer's calls change, as Hermes v1.0.8's
@@ -19,6 +22,8 @@ type fakePlugin struct {
 	// collide across categories, keys don't. Empty means the name.
 	Key     string
 	Enabled bool
+	// Env are the keys its manifest declares (requires_env).
+	Env []string
 }
 
 func (p fakePlugin) key() string {
@@ -40,7 +45,18 @@ func (a *adminState) initInstalls() {
 		// Two plugins with one name, as Hermes has (a model provider and an image backend).
 		{Name: "deepinfra", Key: "model-providers/deepinfra", Description: "DeepInfra models.", Source: "bundled", Enabled: true},
 		{Name: "deepinfra", Key: "image-gen/deepinfra", Description: "DeepInfra image generation.", Source: "bundled"},
+		// A user plugin that asks for a key of its own, and for one Hermes reads itself.
+		{Name: "notes-sync", Description: "Syncs notes with your notes app.", Source: "user", Enabled: true,
+			Env: []string{"NOTES_SYNC_TOKEN", "OPENAI_API_KEY"}},
 	}
+	a.pluginEnv = map[string]string{}
+}
+
+// PluginEnv is what Hermes saved for a plugin's key, for tests.
+func (s *Server) PluginEnv(name string) string {
+	s.admin.mu.Lock()
+	defer s.admin.mu.Unlock()
+	return s.admin.pluginEnv[name]
 }
 
 // MCPReloads is how many times reload.mcp ran (with consent), for tests.
@@ -201,12 +217,24 @@ func (s *Server) installCall(method string, params json.RawMessage) (any, *rpcEr
 			}
 			return map[string]any{"ok": true, "plugins": rows, "user_count": len(rows) - bundled, "bundled_count": bundled}, nil, true
 		case "install":
-			name := p.Identifier[strings.LastIndex(p.Identifier, "/")+1:]
-			name = strings.TrimSuffix(name, ".git")
+			// The folder's name for repo#folder, else the repository's, as Hermes names one without a manifest.
+			repo, folder, _ := strings.Cut(p.Identifier, "#")
+			name := strings.TrimSuffix(repo[strings.LastIndex(repo, "/")+1:], ".git")
+			if folder != "" {
+				name = folder[strings.LastIndex(folder, "/")+1:]
+			}
 			if find(name) >= 0 {
 				return map[string]any{"ok": false, "error": "Plugin '" + name + "' already exists"}, nil, true
 			}
-			a.plugins = append(a.plugins, fakePlugin{Name: name, Description: "Installed from " + p.Identifier, Source: "user", Enabled: p.Enable})
+			var env []string
+			for _, e := range catalogEntries {
+				if e["repo"] == repo && e["requires_env"] != nil {
+					for _, v := range e["requires_env"].([]any) {
+						env = append(env, v.(string))
+					}
+				}
+			}
+			a.plugins = append(a.plugins, fakePlugin{Name: name, Description: "Installed from " + p.Identifier, Source: "user", Enabled: p.Enable, Env: env})
 			return map[string]any{"ok": true, "plugin_name": name, "enabled": p.Enable, "restart_required": true, "warnings": []any{}}, nil, true
 		case "remove":
 			i := find(p.Name)
@@ -233,6 +261,47 @@ func (s *Server) installCall(method string, params json.RawMessage) (any, *rpcEr
 		}
 		_ = json.Unmarshal(params, &p)
 		return fakePluginCatalog(p.Query, p.Category, p.Offset, p.Limit), nil, true
+	case "plugin.hermes-android.plugin_keys", "plugin.hermes-android.set_plugin_keys":
+		var p struct {
+			Name   string            `json:"name"`
+			Values map[string]string `json:"values"`
+		}
+		_ = json.Unmarshal(params, &p)
+		var pl *fakePlugin
+		for i := range a.plugins {
+			if a.plugins[i].Name == p.Name && a.plugins[i].Source == "user" {
+				pl = &a.plugins[i]
+			}
+		}
+		if pl == nil {
+			return map[string]any{"error": "'" + p.Name + "' isn't one of the plugins installed in Hermes."}, nil, true
+		}
+		if method == "plugin.hermes-android.plugin_keys" {
+			rows := []map[string]any{}
+			for _, name := range pl.Env {
+				row := map[string]any{"name": name, "description": "", "url": "", "secret": true, "required": true, "set": a.pluginEnv[name] != ""}
+				if err := hermesplugin.PluginKeyName(name); err != nil {
+					row["refused"], row["set"] = err.Error()+".", false
+				}
+				rows = append(rows, row)
+			}
+			return map[string]any{"plugin": p.Name, "keys": rows}, nil, true
+		}
+		saved := []string{}
+		for name, value := range p.Values {
+			if !slices.Contains(pl.Env, name) {
+				return map[string]any{"error": p.Name + " doesn't ask for " + name + "."}, nil, true
+			}
+			if err := hermesplugin.PluginKeyName(name); err != nil || value == "" {
+				return map[string]any{"error": name + " is one Hermes reads itself; set it on Hermes' side."}, nil, true
+			}
+			saved = append(saved, name)
+		}
+		for name, value := range p.Values {
+			a.pluginEnv[name] = value
+		}
+		slices.Sort(saved)
+		return map[string]any{"saved": saved}, nil, true
 	case "plugin.config-repo.install":
 		// A stand-in installer plugin that proposes each change for review.
 		a.installs = append(a.installs, string(params))
@@ -253,7 +322,7 @@ var catalogEntries = []map[string]any{
 		"repo": "https://github.com/example/hermes-spotify", "requires_env": []any{"SPOTIFY_CLIENT_ID"}},
 	{"name": "home-assistant", "title": "Home Assistant", "tier": "verified", "category": "automation", "maintainer": "Home folks",
 		"description": "Lights, locks and scenes through your Home Assistant.", "repo": "https://github.com/example/plugins",
-		"subdir": "home-assistant"},
+		"subdir": "home-assistant", "requires_env": []any{"HASS_TOKEN"}, "reserved_env": []any{"HASS_TOKEN"}},
 	{"name": "weather", "title": "Weather", "tier": "community", "category": "web", "maintainer": "someone",
 		"description": "Forecasts for any city, from Open-Meteo. No key needed.", "repo": "https://github.com/example/hermes-weather",
 		"known_issues": []any{"Hourly forecasts can lag by an hour."}},

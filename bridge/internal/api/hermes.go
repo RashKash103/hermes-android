@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -197,7 +198,7 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
-	if kt, ok := s.Installer.(installer.KeyTaker); req.Key != "" && (!ok || !kt.TakesKeys()) {
+	if kt, ok := s.Installer.(installer.KeyTaker); (req.Key != "" || len(req.Keys) > 0) && (!ok || !kt.TakesKeys()) {
 		writeError(w, http.StatusBadRequest, "keys_unsupported", "this bridge can't send keys: it has no public key to encrypt them with")
 		return
 	}
@@ -212,6 +213,14 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request) {
 	detail := strings.TrimSpace(strings.Join([]string{req.URL, req.Command, strings.Join(req.Args, " "), req.Source, req.Ref}, " "))
 	if req.Key != "" {
 		detail += " (with a key)"
+	}
+	if len(req.Keys) > 0 {
+		names := make([]string, 0, len(req.Keys))
+		for name := range req.Keys {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		detail = strings.TrimSpace(detail + " (keys: " + strings.Join(names, ", ") + ")")
 	}
 	if res.URL != "" {
 		detail += "\n" + res.URL

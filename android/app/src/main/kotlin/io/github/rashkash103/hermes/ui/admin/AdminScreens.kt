@@ -56,6 +56,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -92,6 +93,7 @@ import io.github.rashkash103.hermes.data.HermesUsage
 import io.github.rashkash103.hermes.data.AuditEntry
 import io.github.rashkash103.hermes.data.CatalogPage
 import io.github.rashkash103.hermes.data.CatalogPlugin
+import io.github.rashkash103.hermes.data.PluginKey
 import io.github.rashkash103.hermes.data.InstallRequest
 import io.github.rashkash103.hermes.data.InstalledPlugin
 import io.github.rashkash103.hermes.data.InstallerInfo
@@ -244,6 +246,28 @@ class AdminViewModel @Inject constructor(private val repo: AdminRepository, priv
   fun loadActivity() = load(_activity) { edits.activity() }
 
   fun loadExtensions() = load(_extensions) { ExtensionsState(repo.plugins(), repo.mcpServers(), edits.installer()) }
+
+  private val _pluginKeys = MutableStateFlow<Loadable<List<PluginKey>>?>(null)
+
+  /** The keys of the plugin whose Keys sheet is open, or null when none is. */
+  val pluginKeys: StateFlow<Loadable<List<PluginKey>>?> = _pluginKeys.asStateFlow()
+  private var keysJob: kotlinx.coroutines.Job? = null
+
+  /** Reads which keys plugin [name] asks for, or forgets them for null. */
+  fun loadPluginKeys(name: String?) {
+    keysJob?.cancel()
+    _pluginKeys.value = if (name == null) null else Loadable.Loading
+    if (name == null) return
+    keysJob = viewModelScope.launch {
+      _pluginKeys.value = try {
+        Loadable.Ready(repo.pluginKeys(name))
+      } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Loadable.Failed(e.message ?: "Couldn't reach Hermes")
+      }
+    }
+  }
 
   private val _catalog = MutableStateFlow(CatalogState())
   val catalog: StateFlow<CatalogState> = _catalog.asStateFlow()
@@ -782,7 +806,11 @@ fun ExtensionsRoute(onBack: () -> Unit, onBrowse: () -> Unit = {}, viewModel: Ad
   val busy by viewModel.busy.collectAsStateWithLifecycle()
   val snackbar = remember { SnackbarHostState() }
   NoticeEffect(viewModel, snackbar)
-  ExtensionsScreen(state, onBack, viewModel::loadExtensions, snackbar = snackbar, busy = busy, onInstall = viewModel::install, onBrowse = onBrowse)
+  val keys by viewModel.pluginKeys.collectAsStateWithLifecycle()
+  ExtensionsScreen(
+    state, onBack, viewModel::loadExtensions, snackbar = snackbar, busy = busy, onInstall = viewModel::install, onBrowse = onBrowse,
+    pluginKeys = keys, onLoadKeys = viewModel::loadPluginKeys,
+  )
 }
 
 /** Which row's sheet is open: a server or a plugin, by name. */
@@ -790,6 +818,9 @@ private sealed interface Picked {
   data class Server(val name: String) : Picked
 
   data class Plugin(val key: String) : Picked
+
+  /** The Keys sheet of a user plugin, by name. */
+  data class Keys(val name: String) : Picked
 }
 
 /** The app talks to Hermes through this plugin, so it isn't switched off or removed from here. */
@@ -806,11 +837,14 @@ fun ExtensionsScreen(
   startAdding: Boolean = false,
   onInstall: (InstallRequest, () -> Unit) -> Unit = { _, _ -> },
   onBrowse: () -> Unit = {},
+  pluginKeys: Loadable<List<PluginKey>>? = null,
+  onLoadKeys: (String?) -> Unit = {},
+  startPicked: String? = null,
 ) {
   val ready = (state as? Loadable.Ready)?.value
   val subtitle = ready?.let { s -> "${s.plugins.count { it.enabled }} of ${s.plugins.size} plugins on · ${plural(s.servers.size, "MCP server")}" }
   var adding by rememberSaveable { mutableStateOf(startAdding) }
-  var picked by remember { mutableStateOf<Picked?>(null) }
+  var picked by remember { mutableStateOf<Picked?>(startPicked?.let { Picked.Keys(it) }) }
   AdminScaffold(
     "Plugins & MCP", subtitle, "extensions", onBack, false, onRefresh, snackbar,
     actions = {
@@ -903,12 +937,36 @@ fun ExtensionsScreen(
         note = if (own) "The app talks to Hermes through this plugin, so it stays on." else null,
         busy = busy,
         onDismiss = { picked = null },
+        // A user plugin's keys, when the bridge can carry them.
+        onKeys = if (!own && pl.source != "bundled" && s.installer?.keys == true) {
+          {
+            picked = Picked.Keys(pl.name)
+            onLoadKeys(pl.name)
+          }
+        } else {
+          null
+        },
       ) { action ->
         // Switching names the plugin by its key; removing names its folder (only user installs).
         val target = if (action == InstallRequest.Action.REMOVE) pl.name else pl.key
         onInstall(InstallRequest(InstallRequest.Kind.PLUGIN, action, target)) { picked = null }
       }
     } ?: run { picked = null }
+    is Picked.Keys -> KeysSheet(
+      name = p.name,
+      state = pluginKeys,
+      proposes = s.installer?.proposes == true,
+      busy = busy,
+      onDismiss = {
+        picked = null
+        onLoadKeys(null)
+      },
+    ) { r ->
+      onInstall(r) {
+        picked = null
+        onLoadKeys(null)
+      }
+    }
     null -> Unit
   }
 }
@@ -1031,6 +1089,7 @@ fun CatalogScreen(
       proposes = extensions?.installer?.proposes == true,
       busy = busy,
       onDismiss = { picked = null },
+      keys = extensions?.installer?.keys == true,
     ) { r -> onInstall(r) { picked = null } }
   }
 }
@@ -1053,10 +1112,14 @@ private fun CatalogSheet(
   proposes: Boolean,
   busy: Boolean,
   onDismiss: () -> Unit,
+  keys: Boolean = false,
   onInstall: (InstallRequest) -> Unit,
 ) {
   val uri = LocalUriHandler.current
-  val request = e.installRequest()
+  // Not saved across recreation: a key shouldn't sit in saved state.
+  val values = remember(e.name) { mutableStateMapOf<String, String>() }
+  val settable = if (keys) e.settableEnv else emptyList()
+  val request = e.installRequest()?.withKeys(values.toMap())
   ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), modifier = Modifier.testTag("catalog-sheet")) {
     Column(
       Modifier.padding(start = 24.dp, end = 24.dp, bottom = 32.dp).verticalScroll(rememberScrollState()),
@@ -1072,10 +1135,12 @@ private fun CatalogSheet(
         style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
       Text(e.description, style = MaterialTheme.typography.bodyMedium)
-      if (e.requiresEnv.isNotEmpty()) {
+      val elsewhere = e.requiresEnv - settable.toSet()
+      if (elsewhere.isNotEmpty()) {
         Text(
-          "It reads ${e.requiresEnv.joinToString(", ")} from Hermes' environment. Set ${if (e.requiresEnv.size == 1) "it" else "them"} on Hermes' side.",
+          "It reads ${elsewhere.joinToString(", ")} from Hermes' environment. Set ${if (elsewhere.size == 1) "it" else "them"} on Hermes' side.",
           style = MaterialTheme.typography.bodyMedium,
+          modifier = Modifier.testTag("catalog-env-elsewhere"),
         )
       }
       e.knownIssues.forEach { issue ->
@@ -1096,6 +1161,7 @@ private fun CatalogSheet(
         !canInstall -> Text("Update the bridge to install from here.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         request == null -> Text("This entry can't be installed from here.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         else -> {
+          settable.forEach { name -> KeyField(name, values[name].orEmpty(), { values[name] = it }, busy, optional = false, set = false) }
           Button(onClick = { onInstall(request) }, enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("catalog-install")) {
             Text(if (proposes) "Propose" else "Install")
           }
@@ -1129,6 +1195,7 @@ private fun ItemSheet(
   busy: Boolean,
   note: String? = null,
   onDismiss: () -> Unit,
+  onKeys: (() -> Unit)? = null,
   onAction: (InstallRequest.Action) -> Unit,
 ) {
   ModalBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.testTag("extension-sheet")) {
@@ -1137,6 +1204,13 @@ private fun ItemSheet(
       if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
       note?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (onKeys != null) {
+          OutlinedButton(onClick = onKeys, enabled = !busy, modifier = Modifier.testTag("extension-keys")) {
+            Icon(painterResource(R.drawable.ic_key), null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Keys")
+          }
+        }
         if (canToggle) {
           OutlinedButton(
             onClick = { onAction(if (on) InstallRequest.Action.DISABLE else InstallRequest.Action.ENABLE) },
@@ -1160,6 +1234,85 @@ private fun ItemSheet(
       if (busy) LoadingIndicator(Modifier.align(Alignment.CenterHorizontally))
     }
   }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun KeysSheet(
+  name: String,
+  state: Loadable<List<PluginKey>>?,
+  proposes: Boolean,
+  busy: Boolean,
+  onDismiss: () -> Unit,
+  onSave: (InstallRequest) -> Unit,
+) {
+  ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), modifier = Modifier.testTag("keys-sheet")) {
+    KeysForm(name, state, proposes, busy, onSave)
+  }
+}
+
+/** Plugin [name]'s keys: one field each, blank to leave it as it is. Values never come back from Hermes. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun KeysForm(name: String, state: Loadable<List<PluginKey>>?, proposes: Boolean, busy: Boolean, onSave: (InstallRequest) -> Unit) {
+  val uri = LocalUriHandler.current
+  // Not saved across recreation: a key shouldn't sit in saved state.
+  val values = remember(name) { mutableStateMapOf<String, String>() }
+  Column(
+    Modifier.padding(start = 24.dp, end = 24.dp, bottom = 32.dp).verticalScroll(rememberScrollState()),
+    verticalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    Text("$name's keys", style = MaterialTheme.typography.headlineSmall)
+    when (state) {
+      null, Loadable.Loading -> LoadingIndicator(Modifier.align(Alignment.CenterHorizontally))
+      is Loadable.Failed -> Text(state.message, color = MaterialTheme.colorScheme.error)
+      is Loadable.Ready -> {
+        val keys = state.value
+        if (keys.isEmpty()) Text("It doesn't ask for any keys.", style = MaterialTheme.typography.bodyMedium)
+        keys.forEach { k ->
+          if (k.refused != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("keys-refused-${k.name}")) {
+              Icon(painterResource(R.drawable.ic_info), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+              Text("${k.name}: Hermes reads it itself, so set it on Hermes' side.", style = MaterialTheme.typography.bodyMedium)
+            }
+          } else {
+            KeyField(k.name, values[k.name].orEmpty(), { values[k.name] = it }, busy, optional = !k.required, set = k.set, description = k.description)
+            if (k.url.isNotBlank()) {
+              TextButton(onClick = { runCatching { uri.openUri(k.url) } }) { Text("Get ${k.name}") }
+            }
+          }
+        }
+        val request = InstallRequest.pluginKeys(name, values.toMap())
+        if (keys.any { it.refused == null }) {
+          Button(onClick = { request?.let(onSave) }, enabled = !busy && request != null, modifier = Modifier.fillMaxWidth().testTag("keys-save")) {
+            Text(if (proposes) "Propose" else "Save")
+          }
+          Text(
+            (if (proposes) "The bridge encrypts each key before proposing it, so only Hermes' deployment can read it." else "Hermes keeps them in its own settings.") +
+              (if (proposes) " Proposing" else " Saving") + " asks for biometrics.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+    }
+    if (busy) LoadingIndicator(Modifier.align(Alignment.CenterHorizontally))
+  }
+}
+
+/** One key's field, hidden as it's typed. [set] says Hermes has a value already. */
+@Composable
+private fun KeyField(name: String, value: String, onChange: (String) -> Unit, busy: Boolean, optional: Boolean, set: Boolean, description: String = "") {
+  OutlinedTextField(
+    value = value, onValueChange = onChange, singleLine = true, enabled = !busy,
+    label = { Text(if (optional) "$name (optional)" else name) },
+    placeholder = if (set) ({ Text("Set; leave blank to keep it") }) else null,
+    supportingText = {
+      Text(listOfNotNull(description.takeIf { it.isNotBlank() }, if (set) "Set" else "Not set").joinToString(" · "))
+    },
+    visualTransformation = PasswordVisualTransformation(),
+    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+    modifier = Modifier.fillMaxWidth().testTag("key-$name"),
+  )
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)

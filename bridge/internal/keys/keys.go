@@ -98,7 +98,11 @@ func Decrypt(ids []age.Identity, armored []byte) (string, error) {
 // for a shell to source before starting Hermes. Only names that start with one of prefixes are
 // taken, so a stored key can never replace an unrelated variable (PATH, a model key). A file that
 // can't be decrypted is reported and skipped: one bad key mustn't keep Hermes from starting.
-func DecryptDir(identityFile, dir string, prefixes []string, out io.Writer, errs io.Writer) (int, error) {
+//
+// With pluginKey, a plugin's keys are taken too: secrets/plugins/<plugin>/<NAME>.age (in the
+// ConfigMap, secrets..plugins..<plugin>..<NAME>.age), whatever its prefix, when pluginKey(NAME)
+// allows it (hermesplugin.PluginKeyName: never a variable Hermes reads itself).
+func DecryptDir(identityFile, dir string, prefixes []string, pluginKey func(string) error, out io.Writer, errs io.Writer) (int, error) {
 	f, err := os.Open(identityFile) //nolint:gosec // the operator names this file on the command line
 	if err != nil {
 		return 0, err
@@ -126,11 +130,13 @@ func DecryptDir(identityFile, dir string, prefixes []string, out io.Writer, errs
 		if !strings.HasSuffix(file, ".age") {
 			continue
 		}
-		name := strings.TrimSuffix(file, ".age")
-		if i := strings.LastIndex(name, ".."); i >= 0 {
-			name = name[i+2:]
+		segs := strings.Split(strings.TrimSuffix(file, ".age"), "..")
+		name := segs[len(segs)-1]
+		allowed := hasPrefix(name, prefixes)
+		if len(segs) == 4 && segs[0] == "secrets" && segs[1] == "plugins" {
+			allowed = pluginKey != nil && pluginKey(name) == nil
 		}
-		if !ValidName(name) || !hasPrefix(name, prefixes) || seen[name] {
+		if !ValidName(name) || !allowed || seen[name] {
 			fmt.Fprintf(errs, "skipping %s: not an allowed key name\n", file)
 			continue
 		}

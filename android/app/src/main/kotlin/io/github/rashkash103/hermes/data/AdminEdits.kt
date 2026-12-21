@@ -112,11 +112,13 @@ class AdminEdits(
         "Give Hermes the MCP server ${r.name}?" to "${r.url ?: (listOfNotNull(r.command) + r.args).joinToString(" ")}" +
           (if (r.key != null) ", with its key" else "") + ". Hermes can use its tools in every thread."
       } else {
-        "Install the plugin ${r.name}?" to "From ${r.source}${r.ref?.let { " at $it" } ?: ""}. A plugin runs its code inside Hermes."
+        "Install the plugin ${r.name}?" to "From ${r.source}${r.ref?.let { " at $it" } ?: ""}" +
+          (if (r.keys.isNotEmpty()) ", with ${r.keys.keys.sorted().joinToString(", ")}" else "") + ". A plugin runs its code inside Hermes."
       }
       InstallRequest.Action.REMOVE -> "Remove ${r.name}?" to if (mcp) "Hermes stops using its tools." else "Hermes uninstalls the plugin."
       InstallRequest.Action.ENABLE -> "Turn on ${r.name}?" to "Hermes loads it again."
       InstallRequest.Action.DISABLE -> "Turn off ${r.name}?" to "Hermes stops loading it, until you turn it back on."
+      InstallRequest.Action.KEYS -> "Set ${r.name}'s keys?" to "${r.keys.keys.sorted().joinToString(", ")}, for the plugin to read."
     }
   }
 

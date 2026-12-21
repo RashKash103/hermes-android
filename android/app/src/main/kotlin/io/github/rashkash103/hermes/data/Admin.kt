@@ -257,6 +257,10 @@ class AdminRepository(private val gateway: Gateway) {
       ),
     )
 
+  /** The keys installed plugin [name] asks for, and whether each is set: never a value. */
+  suspend fun pluginKeys(name: String): List<PluginKey> =
+    plugin("plugin_keys", buildJsonObject { put("name", name) }).objects("keys").mapNotNull(PluginKey::parse)
+
   suspend fun soul(): Soul = plugin("soul").let { Soul(it.string("soul").orEmpty(), it.string("sha256").orEmpty(), it.bool("truncated") == true) }
 
   suspend fun detail(id: String): LearnedDetail? {
