@@ -37,6 +37,9 @@ class FakeCtx:
         self.tools = getattr(self, "tools", {})
         self.tools[name] = (toolset, schema, handler, kw)
 
+    def register_system_prompt_section(self, id, content, **kw):
+        self.sections = {**getattr(self, "sections", {}), id: (content, kw)}
+
 
 class PluginTest(unittest.TestCase):
     def setUp(self):
@@ -54,6 +57,22 @@ class PluginTest(unittest.TestCase):
         self.mod = load()
         self.ctx = FakeCtx()
         self.mod.register(self.ctx)
+
+    def test_only_the_apps_threads_are_told_there_is_no_preview_pane(self):
+        section, kw = self.ctx.sections["hermes-android"]
+        text = section({"client": "hermes-android", "platform": "desktop"})
+        for word in ("show_artifact", "desktop_preview", "tool_describe", "refresh"):
+            self.assertIn(word, text)
+        # Hermes drops a section over its limit, with only a warning in its log.
+        self.assertLessEqual(len(text), kw["max_chars"])
+        for info in ({}, {"client": ""}, {"client": "hermes-desktop", "platform": "desktop"}):
+            self.assertEqual(section(info), "")
+
+    def test_the_tool_listing_names_dashboards(self):
+        # Hermes lists a deferred tool by its first sentence, clipped at 60 characters.
+        first = self.mod.SHOW_ARTIFACT_SCHEMA["description"].split(". ")[0] + "."
+        self.assertLessEqual(len(first), 60)
+        self.assertIn("live dashboard", first)
 
     def tearDown(self):
         sys.modules.pop("hermes_cli.plugin_events", None)

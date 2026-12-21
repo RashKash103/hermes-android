@@ -209,11 +209,32 @@ DASHBOARD_SECTIONS = ("stats", "chart", "table", "text", "callout", "list", "pro
 MAX_ARTIFACT_CHARS = 200_000
 MAX_TITLE_CHARS = 120
 
+# The app opens its threads as Hermes' desktop app does (source gui), so Hermes' prompt sends pages to a
+# preview pane the phone doesn't have, and lists show_artifact by its first sentence alone (plugin tools
+# are deferred: tools/deferral.py). This says otherwise, in threads the app opened.
+PROMPT_SECTION = (
+    "The user is in the Hermes Android app, on a phone. This section wins over the desktop app's instructions. "
+    "The phone has no preview pane: a file opened with desktop_preview is never seen (a public web link is fine). "
+    "To show a dashboard, page, app, mockup, chart, diagram, table or document, call show_artifact, reading its "
+    "schema first with tool_describe if it isn't loaded.\n"
+    "A dashboard is show_artifact's kind dashboard: JSON the app draws as native UI, never an HTML page unless "
+    "the user asks for HTML. If its figures change (weather, prices, a status) or the user says live, give it "
+    "refresh: a script that fetches the data and prints that JSON. The app then runs the script whenever the "
+    "dashboard is opened or refreshed, on the home-screen widget too, with no message to you. "
+    "An html artifact has no network access, so a page that fetches its own data stays empty."
+)
+
+
+def prompt_section(info) -> str:
+    """PROMPT_SECTION for a thread the app opened; empty (Hermes skips it) for any other."""
+    return PROMPT_SECTION if info.get("client") == "hermes-android" else ""
+
+
 SHOW_ARTIFACT_SCHEMA = {
     "name": "show_artifact",
     "description": (
-        "Show the user something to look at or keep in their Hermes Android app, where it opens full "
-        "screen: a document (markdown), a self-contained web page (html), a diagram (mermaid), a chart "
+        "Show a live dashboard, page, chart or document in the app. "
+        "It opens full screen in the user's Hermes Android app, to look at or keep: a document (markdown), a self-contained web page (html), a diagram (mermaid), a chart "
         "(vega-lite JSON spec with inline data), an image (svg), a table (csv) or a dashboard. Use it for a finished "
         "piece of work the user will read, view or share, not for short answers. Web pages run with no "
         "network access, so inline every script, style and piece of data. The app styles plain HTML, "
@@ -899,6 +920,7 @@ def register(ctx) -> None:
     ctx.register_rpc("plugin_keys", plugin_keys)
     ctx.register_rpc("set_plugin_keys", set_plugin_keys)
     ctx.register_rpc("install", install)
+    ctx.register_system_prompt_section("hermes-android", prompt_section, max_chars=2000)
     # Only where the app can show it: gateway sessions run with the CLI's toolsets.
     ctx.register_tool(
         name="show_artifact", toolset="hermes-android", schema=SHOW_ARTIFACT_SCHEMA, handler=show_artifact,

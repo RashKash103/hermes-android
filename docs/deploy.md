@@ -168,6 +168,12 @@ a card that opens full screen. A dashboard is JSON sections (stat tiles, charts,
 progress, a timeline, cover-art galleries, a calendar, forms) that the app draws as native Material
 UI, with no WebView.
 
+Hermes takes the app's threads for its desktop app's, whose system prompt sends pages to a preview pane,
+and lists a plugin's tools by one line each. So the plugin adds a short section to the system prompt of
+threads the app opened (by the client name the app gives; other clients' threads don't get it) that
+says to use `show_artifact`. Hermes freezes the prompt when a thread starts, so a thread keeps the
+section it began with.
+
 A form sends what the user fills in to the dashboard's thread as their own message, through the
 bridge's message endpoint, so it is checked like anything they type (no slash commands, no bare
 "yes" to an open approval) and Hermes' approvals apply to whatever it does next. The message holds
