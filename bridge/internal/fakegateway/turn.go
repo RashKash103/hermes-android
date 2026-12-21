@@ -468,6 +468,9 @@ func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen in
 	if strings.Contains(text, "/releases") {
 		s.showReleases(sess)
 	}
+	if strings.Contains(text, "/live") {
+		s.showLive(sess)
+	}
 	if strings.Contains(text, "/dashboard") {
 		s.showDashboard(sess)
 	}

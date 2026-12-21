@@ -85,9 +85,6 @@ val LocalArtifactPins = androidx.compose.runtime.compositionLocalOf<ArtifactPins
 /** Where an open viewer finds a newer version of a show_artifact artifact; null in previews. */
 val LocalLiveArtifacts = androidx.compose.runtime.staticCompositionLocalOf<io.github.rashkash103.hermes.data.LiveArtifacts?> { null }
 
-/** How often an open viewer looks for a newer version. */
-private const val LIVE_POLL_MILLIS = 30_000L
-
 internal fun ArtifactKind.iconRes(): Int = icon()
 
 /** A block of a reply the app can show rendered: its kind and title, Open, and its code on demand. */
@@ -157,20 +154,11 @@ private fun CodeBlock(source: String, modifier: Modifier = Modifier) {
 fun ArtifactViewer(given: Artifact, onDismiss: () -> Unit, onOpenThread: (() -> Unit)? = null) {
   val pins = LocalArtifactPins.current
   // A tool artifact stays live while open: a revision from any thread or scheduled job replaces it.
-  val live = LocalLiveArtifacts.current
-  var artifact by remember(given) { mutableStateOf(given) }
+  // A live dashboard also redraws itself, by its own script, on opening and while it stays open.
   // Bumped when a form's message is done, to fetch the revision it asked for at once.
   var refresh by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-  given.id?.let { id ->
-    if (live != null) {
-      androidx.compose.runtime.LaunchedEffect(id, refresh) {
-        while (true) {
-          live.byId(id)?.let { newer -> if (newer.source != artifact.source) artifact = newer }
-          kotlinx.coroutines.delay(LIVE_POLL_MILLIS)
-        }
-      }
-    }
-  }
+  val feed = rememberLiveFeed(given, refresh)
+  val artifact = feed?.shown ?: given
   var showCode by rememberSaveable { mutableStateOf(false) }
   val context = LocalContext.current
   Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -193,12 +181,14 @@ fun ArtifactViewer(given: Artifact, onDismiss: () -> Unit, onOpenThread: (() -> 
             IconButton(onClick = onDismiss) { Icon(painterResource(R.drawable.ic_close), "Close") }
           },
           actions = {
+            if (feed?.kept?.live != null) RefreshAction(feed)
             onOpenThread?.let {
               IconButton(onClick = it, modifier = Modifier.testTag("viewer-thread")) { Icon(painterResource(R.drawable.ic_forum), "Open its thread") }
             }
             pins?.let { p ->
               val pinned = p.isPinned(artifact)
-              IconButton(onClick = { p.toggle(artifact) }, modifier = Modifier.testTag("viewer-pin")) {
+              // The kept copy, never a filtered view of it.
+              IconButton(onClick = { p.toggle(feed?.kept ?: artifact) }, modifier = Modifier.testTag("viewer-pin")) {
                 Icon(painterResource(if (pinned) R.drawable.ic_keep_off else R.drawable.ic_keep), if (pinned) "Unpin" else "Pin to Threads")
               }
             }
@@ -235,7 +225,7 @@ fun ArtifactViewer(given: Artifact, onDismiss: () -> Unit, onOpenThread: (() -> 
         } else if (artifact.kind == ArtifactKind.Dashboard) {
           val dashboard = remember(artifact.source) { Dashboard.parse(artifact.source) }
           if (dashboard != null) {
-            DashboardView(dashboard, origin = FormOrigin(artifact.id, dashboard.title ?: artifact.title, refresh = { refresh++ }))
+            DashboardView(dashboard, origin = FormOrigin(artifact.id, dashboard.title ?: artifact.title, refresh = { refresh++ }), header = feed?.takeIf { it.kept.live != null }?.let { f -> { LiveHeader(f) } })
           } else {
             Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) { CodeBlock(artifact.source) }
           }

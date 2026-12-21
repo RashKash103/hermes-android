@@ -104,6 +104,11 @@ class PinRepository(
         val newer = live.byRef(p.pin.ref)
         if (newer != null) store(p.pin, newer) else if (p.artifact == null) refresh(p.pin.key)
       }
+      // Then the live ones, by their own scripts; the plugin skips any still fresh.
+      for (p in _pins.value) {
+        val id = p.artifact?.takeIf { it.live != null }?.id ?: continue
+        live.refresh(id).artifact?.let { store(p.pin, it) }
+      }
       true
     } catch (e: CancellationException) {
       throw e

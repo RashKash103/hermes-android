@@ -18,7 +18,7 @@ import (
 // Name is the plugin's directory and manifest name, and what plugins.enabled lists.
 const Name = "hermes-android"
 
-//go:embed hermes-android/plugin.yaml hermes-android/__init__.py hermes-android/admin.py hermes-android/catalog.py hermes-android/images.py hermes-android/install.py hermes-android/keys.py hermes-android/previews.py hermes-android/progress.py hermes-android/reserved_env.txt
+//go:embed hermes-android/plugin.yaml hermes-android/__init__.py hermes-android/admin.py hermes-android/catalog.py hermes-android/images.py hermes-android/install.py hermes-android/keys.py hermes-android/previews.py hermes-android/progress.py hermes-android/refresh.py hermes-android/reserved_env.txt
 var files embed.FS
 
 // Install writes the plugin to dir/hermes-android, replacing what was there. Only this UID can

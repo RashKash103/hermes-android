@@ -48,6 +48,7 @@ class PackageTest(unittest.TestCase):
         self.assertIn("error", self.pkg.catalog({}))
         self.assertIn("error", self.pkg.catalog_readme({"name": "nope"}))
         self.assertIn("error", self.pkg.preview_file({"path": "/etc/passwd"}))
+        self.assertIn("error", self.pkg.refresh_artifact({"id": "../etc/passwd"}))
         # The keys wrappers reach keys.py, which reads the plugins directory through Hermes.
         with mock.patch.dict(sys.modules, {"hermes_cli": types.ModuleType("hermes_cli"),
                                            "hermes_cli.plugins_cmd": types.SimpleNamespace(_plugins_dir=lambda: HERE / "no-such-dir")}):

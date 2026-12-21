@@ -256,6 +256,28 @@ type_text "7734%s/progress%sdone"
 tap "Send"
 wait_for "Merged and deployed" 60
 
+echo "== A live dashboard, redrawn by its own script with no turn"
+hide_keyboard
+tap "Message Hermes"
+type_text "7736%s/live"
+tap "Send"
+wait_for 'text="City air"' 60
+wait_for "You said: 7736" 60
+hide_keyboard
+tap "City air"
+# Opening it runs the script; the card's copy said "Reading 0".
+wait_for "Reading 1 for Oslo" 30
+tap "Refresh"
+wait_for "Reading 2 for Oslo" 30
+tap "City: Oslo"
+wait_for 'text="Apply"' 15
+tap "Lisbon"
+tap "Apply"
+wait_for "Reading 3 for Lisbon" 30
+wait_for 'text="City: Lisbon"' 15
+tap "Close"
+sleep 1
+
 echo "== A routine's runs as one timeline"
 hide_keyboard
 # Back to the thread list, and no further: Back there would leave the app.
@@ -331,8 +353,12 @@ wait_for 'text="Plan the garden"' 15
 
 echo "== Library and Settings tabs"
 tap "Library"
-# The plugin's artifact list, through the bridge: empty here, and not an error.
-wait_for "are kept here" 30
+# The plugin's artifact list, through the bridge. The filter picked above didn't change what's kept.
+wait_for 'text="City air"' 30
+tap "City air"
+wait_for "Reading 2 for Oslo" 30
+tap "Close"
+wait_for 'text="Library"' 15
 tap "Settings"
 wait_for 'text="Memory to review"' 15
 tap "Memory to review"

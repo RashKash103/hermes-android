@@ -181,6 +181,38 @@ artifact shows a revision made in any thread, a scheduled job's included, withou
 `plugin.hermes-android.artifacts` lists what's kept (ids, titles, kinds and times, no content) for
 the app's Library tab.
 
+### Live dashboards
+
+A dashboard can have a script that redraws it, so its figures are current whenever it's open, with
+no model turn. The agent registers one with `show_artifact`'s `refresh`, or a skill's script writes
+it in the artifact's record (below):
+
+```
+"refresh": {"script": "air.py", "every": 300,
+            "inputs": [{"key": "city", "label": "City", "options": ["Oslo", "Lisbon"], "default": "Oslo"},
+                       {"key": "since", "label": "Since", "type": "date"}]}
+```
+
+- `script` is a file in `$HERMES_HOME/scripts`, where Hermes keeps scheduled jobs' scripts: `.sh`
+  runs with bash, anything else with Python. It prints the dashboard's JSON within 20 seconds. Printing
+  nothing means it wrote the artifact's file itself.
+- `every` is how many seconds a copy stays fresh (30 to 86400, 300 unless given).
+- `inputs` are filters (at most 8; `text`, `date`, `number` or `select`), shown as chips. The script
+  reads what the user picked from `HERMES_DASHBOARD_INPUTS`, a JSON object of strings.
+
+The app shows the kept copy at once and calls `plugin.hermes-android.refresh_artifact`, which runs
+the script if that copy is older than `every`; so does the thread list for pinned dashboards, and an
+open one repeats it while on screen. The refresh button runs it sooner. The result becomes the kept
+copy that pins and the home-screen widget show; what a filter draws goes only to the phone that asked.
+The widget itself never runs a script. If one fails, the old copy stays, with the reason above it.
+
+The phone sends an artifact's id and values for the filters it declares, and is never told the
+script's name; the bridge refuses anything else in the call. The plugin checks the values, passes
+them as data, and runs the script under Hermes' own rules for a scheduled job's script: only from
+that folder, nothing that restarts the gateway, secrets kept out of its environment (a key it needs
+goes under `terminal.env_passthrough` in Hermes' `config.yaml`) and out of its output. The agent can
+schedule such a script without asking, so registering one here adds nothing to what it may do.
+
 ### Progress trackers
 
 The plugin's `show_progress` tool (same toolset) lets the agent keep a progress tracker over a
@@ -218,7 +250,8 @@ $HERMES_HOME/hermes-android/artifacts/<id>.json
 
 `id` is 1 to 64 letters, digits, `-` or `_`, and matches the file name; `kind` is one of
 `show_artifact`'s kinds; `version` goes up by one each time (the app shows the newest); `owner`
-says it belongs to the skill. The skill's instructions tell the agent to show it with
+says it belongs to the skill. A dashboard may also carry `refresh` (above), which the skill's script
+must write each time. The skill's instructions tell the agent to show it with
 `show_artifact` and just its `id`, no content: the plugin then answers from the file, and refuses a
 `show_artifact` that would write content over an artifact with an `owner`. A form on it arrives in
 the thread as the user's message (`Form "<title>" on the dashboard "<title>": ...`), for the skill's

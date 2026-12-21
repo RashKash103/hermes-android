@@ -146,7 +146,7 @@ internal fun FormView(form: Dashboard.Form, origin: FormOrigin?, startOpen: Bool
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-private fun FieldInput(f: Dashboard.Field, value: String, onChange: (String) -> Unit) {
+internal fun FieldInput(f: Dashboard.Field, value: String, onChange: (String) -> Unit) {
   val label = f.label + if (f.required) " *" else ""
   when (f.type) {
     "select" -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

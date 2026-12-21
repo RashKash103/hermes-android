@@ -133,6 +133,8 @@ fun DashboardView(
   modifier: Modifier = Modifier,
   today: java.time.LocalDate = java.time.LocalDate.now(),
   origin: FormOrigin? = null,
+  /** Above everything, scrolling with it: a live dashboard's age and filters. */
+  header: (@Composable () -> Unit)? = null,
 ) {
   val tiles = androidx.compose.runtime.remember(dashboard) { dashboard.sections.filterIsInstance<Dashboard.Gallery>().flatMap { it.items } }
   LazyColumn(
@@ -141,6 +143,7 @@ fun DashboardView(
     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
+    header?.let { h -> item(key = "header") { h() } }
     dashboard.subtitle?.let { s ->
       item { Text(s, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp)) }
     }

@@ -128,6 +128,22 @@ class PinsTest {
   }
 
   @Test
+  fun aPinnedLiveDashboardIsRedrawnByItsScript() = runBlocking {
+    val bridge = Bridge()
+    PinRepository({ bridge }, ThreadRepositoryTest.FakeGateway(), MemoryCache()).pin("t1", pulse)
+    val gw = ThreadRepositoryTest.FakeGateway()
+    fun record(content: String) =
+      """{"id": "pulse", "title": "Pulse", "kind": "dashboard", "content": "$content", "version": 7, "refresh": {"every": 60}}"""
+    gw.handlers["plugin.hermes-android.artifact"] = { GatewayJson.parseToJsonElement(record("kept")) }
+    gw.handlers["plugin.hermes-android.refresh_artifact"] = { GatewayJson.parseToJsonElement("""{"artifact": ${record("live")}}""") }
+    val phone = PinRepository({ bridge }, gw, MemoryCache())
+    phone.load()
+    assertEquals("live", phone.pins.value.single().artifact!!.source)
+    // Not forced: the plugin leaves a fresh copy be, however often the list loads.
+    assertFalse("force" in gw.calls.last().second)
+  }
+
+  @Test
   fun thePluginsCopyWinsOverTheThread() = runBlocking {
     val bridge = Bridge()
     PinRepository({ bridge }, ThreadRepositoryTest.FakeGateway(), MemoryCache()).pin("t1", pulse)

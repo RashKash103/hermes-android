@@ -640,6 +640,11 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 			return nil, e
 		}
 		return s.storedArtifact(p.ID, p.Ref), nil
+	case "plugin.hermes-android.refresh_artifact":
+		if s.opts.NoPlugin {
+			return nil, unknownMethod(method)
+		}
+		return s.refreshArtifact(params)
 	case "plugin.hermes-android.transcribe":
 		if s.opts.NoPlugin {
 			return nil, unknownMethod(method)

@@ -94,9 +94,10 @@ var allowed = map[string]check{
 	// A voice note to text, through the hermes-android plugin (voice.go).
 	transcribeMethod: transcribeRule,
 	// An artifact's newest version, from the files show_artifact keeps (artifact.go).
-	artifactMethod:  artifactRule,
-	artifactsMethod: artifactsRule,
-	imageMethod:     imageRule,
+	artifactMethod:        artifactRule,
+	artifactsMethod:       artifactsRule,
+	refreshArtifactMethod: refreshArtifactRule,
+	imageMethod:           imageRule,
 	// A scheduled job's runs, by session ID, for the routine timeline (cronruns.go).
 	cronRunsMethod: cronRunsRule,
 	// Archived threads, which session.list leaves out (archive.go).

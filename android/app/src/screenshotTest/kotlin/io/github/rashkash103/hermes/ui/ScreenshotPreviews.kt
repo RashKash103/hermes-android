@@ -843,6 +843,39 @@ fun DashboardReleases() = HermesTheme(dynamicColor = false) {
   }
 }
 
+/** A live dashboard: its filters (one changed), its age and a failed refresh; then the filters' sheet. */
+@PreviewTest
+@Preview(widthDp = 411, heightDp = 900)
+@Preview(widthDp = 411, heightDp = 900, uiMode = UI_MODE_NIGHT_YES)
+@Composable
+fun DashboardLive() = HermesTheme(dynamicColor = false) {
+  androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
+    fun filter(key: String, label: String, type: String, default: String, options: List<String> = emptyList()) =
+      io.github.rashkash103.hermes.data.LiveFilter(
+        io.github.rashkash103.hermes.ui.artifacts.Dashboard.Field(key, label, type, options, false, null), default,
+      )
+    val spec = io.github.rashkash103.hermes.data.LiveSpec(
+      300, listOf(filter("city", "City", "select", "Oslo", listOf("Oslo", "Lisbon", "Tokyo")), filter("since", "Since", "date", "")), null,
+    )
+    val values = mapOf("city" to "Lisbon")
+    androidx.compose.foundation.layout.Column {
+      io.github.rashkash103.hermes.ui.artifacts.DashboardView(
+        io.github.rashkash103.hermes.ui.artifacts.Dashboard.parse(
+          """{"title": "City air", "subtitle": "From the monitoring station", "sections": [{"type": "stats", "items": [
+            {"label": "City", "value": "Lisbon"}, {"label": "Air quality", "value": "38", "tone": "good", "caption": "index, lower is better"}]}]}""",
+        )!!,
+        modifier = Modifier.weight(1f),
+        header = {
+          io.github.rashkash103.hermes.ui.artifacts.LiveControls(
+            spec, values, 1_000.0, "Its script took over 20 seconds", java.time.Instant.ofEpochSecond(1_400),
+          ) {}
+        },
+      )
+      io.github.rashkash103.hermes.ui.artifacts.FilterFields(spec, values) {}
+    }
+  }
+}
+
 /** A dashboard form, open, and the panel that follows what it sent through each state. */
 @PreviewTest
 @Preview(widthDp = 411, heightDp = 1000)

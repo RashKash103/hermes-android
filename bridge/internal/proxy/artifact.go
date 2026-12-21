@@ -71,3 +71,46 @@ func artifactsRule(_ *connState, params json.RawMessage) *refusal {
 	}
 	return nil
 }
+
+// refreshArtifactMethod is the plugin's rerun of a live dashboard's own script (refresh.py). The
+// script is named in the artifact's record, which only Hermes' side writes, and held to Hermes'
+// rules for a scheduled job's script; it runs no turn and touches no prompt, so the call can't
+// answer or turn off an approval. The phone gives an artifact id and its filters' values, which
+// reach the script as data. The plugin checks them against what the dashboard declares; here, that
+// the call holds nothing else.
+const refreshArtifactMethod = "plugin.hermes-android.refresh_artifact"
+
+var inputKey = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,31}$`)
+
+func refreshArtifactRule(_ *connState, params json.RawMessage) *refusal {
+	var p map[string]json.RawMessage
+	if err := json.Unmarshal(params, &p); err != nil {
+		return &refusal{"invalid_params", refreshArtifactMethod + " takes an id, and optional inputs and force"}
+	}
+	var id string
+	if p["id"] == nil || json.Unmarshal(p["id"], &id) != nil || !artifactID.MatchString(id) {
+		return &refusal{"invalid_params", "id must be letters, digits, - or _"}
+	}
+	for k, raw := range p {
+		switch k {
+		case "id":
+		case "force":
+			if s := string(raw); s != "true" && s != "false" {
+				return &refusal{"invalid_params", "force must be true or false"}
+			}
+		case "inputs":
+			var inputs map[string]*string
+			if json.Unmarshal(raw, &inputs) != nil || inputs == nil || len(inputs) > 8 {
+				return &refusal{"invalid_params", "inputs must be at most 8 strings by key"}
+			}
+			for key, v := range inputs {
+				if !inputKey.MatchString(key) || v == nil || len(*v) > 800 {
+					return &refusal{"invalid_params", "inputs must be at most 8 strings by key"}
+				}
+			}
+		default:
+			return &refusal{"invalid_params", refreshArtifactMethod + " takes an id, and optional inputs and force"}
+		}
+	}
+	return nil
+}

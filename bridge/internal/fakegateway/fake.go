@@ -58,6 +58,7 @@ type Server struct {
 	procCount  int
 	vanished   map[string]bool // session and text of each "/vanish" turn dropped once
 	added      []release       // releases added through the "/releases" dashboard's form
+	liveRuns   int             // how often the "/live" dashboard's script has run
 	restores   []string        // rollback.restore calls that went through: "session hash file"
 	opts       Options
 	InstanceID string

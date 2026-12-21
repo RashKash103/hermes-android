@@ -244,6 +244,14 @@ SHOW_ARTIFACT_SCHEMA = {
         "'Form \"<title>\" on the dashboard \"<title>\":' then '- <label>: <answer>' lines. Act on it, then show the "
         "dashboard again under the same id so it reflects the change. "
         "To keep a dashboard current, show it again under the same id: an open or pinned copy updates. "
+        "A dashboard of figures that change (weather, prices, a status) can be live: pass refresh with a "
+        "script, and the app runs it each time the user opens the dashboard and on its refresh button, "
+        "with no model turn and no message to you. Write the script first, in the scripts folder of the "
+        "Hermes home: Python, or bash for .sh. It prints the dashboard's JSON and nothing else within 20 seconds, and reads "
+        "the filters the user picked from the environment variable HERMES_DASHBOARD_INPUTS, a JSON object "
+        "of strings by key (unset or missing keys: use your own default). Keep API keys out of the JSON "
+        "it prints. Leave content out to have the script draw the first version; its error comes back to you. "
+        "Declare as inputs the few things the user may want to change, such as a city or a date range. "
         "Some artifacts are kept by a script or skill that writes them itself (its instructions say so): "
         "show one with just its id, no content, and never write its content yourself. "
         "A tone is good, bad, warning or neutral. "
@@ -256,6 +264,30 @@ SHOW_ARTIFACT_SCHEMA = {
             "kind": {"type": "string", "enum": list(ARTIFACT_KINDS)},
             "content": {"type": "string", "description": "The artifact itself, complete. Leave it out to show a kept artifact by id."},
             "id": {"type": "string", "description": "The id of an earlier artifact this revises, or of a kept one to show."},
+            "refresh": {
+                "type": "object",
+                "description": "Dashboards only: the script that redraws it. Kept across revisions; an empty script removes it.",
+                "properties": {
+                    "script": {"type": "string", "description": "Its file, relative to the Hermes home's scripts folder."},
+                    "every": {"type": "integer", "description": "Seconds a copy stays fresh: 30 to 86400, default 300. Mind the API's rate limit."},
+                    "inputs": {
+                        "type": "array",
+                        "description": "Filters shown on the dashboard, at most 8.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "key": {"type": "string"},
+                                "label": {"type": "string"},
+                                "type": {"type": "string", "enum": ["text", "date", "number", "select"]},
+                                "options": {"type": "array", "items": {"type": "string"}},
+                                "default": {"type": "string"},
+                            },
+                            "required": ["key", "label"],
+                        },
+                    },
+                },
+                "required": ["script"],
+            },
         },
         "required": [],
     },
@@ -307,7 +339,7 @@ def artifact_ref(artifact_id: str) -> str:
     return hashlib.sha256(("tool:" + artifact_id).encode()).hexdigest()[:16]
 
 
-def _store_artifact(artifact_id: str, title: str, kind: str, content: str) -> int:
+def _store_artifact(artifact_id: str, title: str, kind: str, content: str, refresh=None) -> int:
     """Keeps the newest version of the artifact and returns its version; 0 if it couldn't."""
     try:
         folder = _artifacts_dir()
@@ -319,6 +351,8 @@ def _store_artifact(artifact_id: str, title: str, kind: str, content: str) -> in
                 version = int(json.load(f).get("version", 0)) + 1
         record = {"id": artifact_id, "ref": artifact_ref(artifact_id), "title": title, "kind": kind,
                   "content": content, "version": version, "updated_at": time.time()}
+        if refresh:
+            record["refresh"] = refresh
         fd, tmp = tempfile.mkstemp(dir=folder, suffix=".tmp")
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(record, f)
@@ -379,10 +413,24 @@ def get_artifact(params=None, **_ignored) -> dict:
             record = json.load(f)
     except (OSError, ValueError):
         return {"error": "not_found"}
+    return _artifact_view(record)
+
+
+def _artifact_view(record: dict) -> dict:
+    """What the app is sent of a record."""
     out = {k: record.get(k) for k in ("id", "title", "kind", "content", "version", "updated_at")}
     # A script that publishes an artifact needn't work out its ref.
     out["ref"] = artifact_ref(str(record.get("id") or ""))
+    if live := _submodule("refresh").public(record):
+        out["refresh"] = live
+        out["refreshed_at"] = record.get("refreshed_at")
     return out
+
+
+def refresh_artifact(params=None, **_ignored) -> dict:
+    """``plugin.hermes-android.refresh_artifact``: refresh.refresh_artifact, a live dashboard's own
+    script run again. The phone names the artifact and its filters' values, never the script."""
+    return _submodule("refresh").refresh_artifact(params, _artifacts_dir(), _dashboard_error, _artifact_view)
 
 
 #: The most rows ``artifacts`` returns: everything kept, as MAX_STORED_ARTIFACTS bounds the agent's.
@@ -422,11 +470,49 @@ def _stored(artifact_id: str):
     return None
 
 
+def _refresh_spec(args: dict):
+    """``(spec, error)`` of show_artifact's ``refresh``: None when not given, {} to remove it."""
+    raw = args.get("refresh")
+    if raw is None:
+        return None, None
+    if isinstance(raw, dict) and raw.get("script") == "":
+        return {}, None
+    if args.get("kind") not in (None, "dashboard"):
+        return None, "only a dashboard can have a refresh script"
+    live = _submodule("refresh")
+    spec, error = live.parse_spec(raw)
+    return spec, error or live.check_script(spec["script"])
+
+
 def show_artifact(args=None, **_ignored) -> str:
     """The ``show_artifact`` tool: checks the artifact and answers with its id, or an error."""
     args = args if isinstance(args, dict) else {}
     title, kind, content = args.get("title"), args.get("kind"), args.get("content")
-    if content in (None, "") and isinstance(args.get("id"), str):
+    refresh, error = _refresh_spec(args)
+    if error:
+        return json.dumps({"error": error})
+    if refresh is not None and content in (None, "") and isinstance(args.get("id"), str):
+        kept = _stored(_artifact_id(args["id"], "")) or {}
+        title = title or kept.get("title")
+        if not refresh:  # Only taking its script away: the rest stays as it is.
+            kind, content = kept.get("kind"), kept.get("content")
+    if refresh and content in (None, ""):
+        # The script draws the first version, so the model needn't write it out.
+        live = _submodule("refresh")
+        try:
+            content = live.run_script(refresh["script"], live.defaults(refresh))
+        except live.ScriptError as exc:
+            return json.dumps({"error": str(exc)})
+        except Exception:
+            logger.warning("hermes-android: a dashboard's script couldn't run", exc_info=True)
+            return json.dumps({"error": "Hermes couldn't run that script"})
+        if not content:
+            return json.dumps({"error": "the script printed nothing; it must print the dashboard's JSON"})
+        kind = kind or "dashboard"
+        if not title:
+            with contextlib.suppress(ValueError, AttributeError):
+                title = json.loads(content).get("title")
+    if content in (None, "") and isinstance(args.get("id"), str) and "refresh" not in args:
         # Showing a kept artifact: whatever wrote it last is what the app shows.
         artifact_id = _artifact_id(args["id"], "")
         record = _stored(artifact_id)
@@ -458,11 +544,14 @@ def show_artifact(args=None, **_ignored) -> str:
             return json.dumps({"error": error})
     title = title.strip()[:MAX_TITLE_CHARS]
     artifact_id = _artifact_id(args.get("id"), title)
-    owner = (_stored(artifact_id) or {}).get("owner")
+    before = _stored(artifact_id) or {}
+    owner = before.get("owner")
     if owner:
         return json.dumps({"error": f"{owner} keeps the artifact {artifact_id!r}: change it through {owner}, "
                                     "and show it with just its id"})
-    version = _store_artifact(artifact_id, title, kind, content)
+    if refresh is None and kind == "dashboard":
+        refresh = before.get("refresh")
+    version = _store_artifact(artifact_id, title, kind, content, refresh)
     return json.dumps({
         "artifact_id": artifact_id,
         "title": title,
@@ -771,6 +860,7 @@ def register(ctx) -> None:
     ctx.register_rpc("image", get_image)
     ctx.register_rpc("cron_runs", cron_runs)
     ctx.register_rpc("artifacts", list_artifacts)
+    ctx.register_rpc("refresh_artifact", refresh_artifact)
     ctx.register_rpc("memory_verdict", memory_verdict)
     ctx.register_rpc("archived_sessions", archived_sessions)
     ctx.register_rpc("archive_session", archive_session)
