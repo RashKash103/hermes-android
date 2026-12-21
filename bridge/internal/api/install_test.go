@@ -50,6 +50,8 @@ func TestInstallThroughHermes(t *testing.T) {
 		{"kind": "plugin", "action": "disable", "name": "recipes"},
 		{"kind": "plugin", "action": "enable", "name": "disk-cleanup"},
 		{"kind": "plugin", "action": "remove", "name": "recipes"},
+		// Two bundled plugins are named deepinfra: a switch names one by its key.
+		{"kind": "plugin", "action": "enable", "name": "image-gen/deepinfra"},
 	} {
 		if res, body := d.doApproval("POST", "/v1/hermes/install", step); res.StatusCode != http.StatusOK {
 			t.Fatalf("%v: %d %s", step, res.StatusCode, body)
@@ -73,6 +75,10 @@ func TestInstallThroughHermes(t *testing.T) {
 		{"kind": "plugin", "action": "add", "name": "x", "source": "-c/x"},
 		{"kind": "plugin", "action": "add", "name": "x", "source": "a/b", "ref": "-x"},
 		{"kind": "plugin", "action": "remove", "name": "x", "source": "a/b"},
+		{"kind": "plugin", "action": "remove", "name": "image-gen/deepinfra"},
+		{"kind": "mcp", "action": "remove", "name": "a/b"},
+		{"kind": "plugin", "action": "disable", "name": "a/b/c"},
+		{"kind": "plugin", "action": "disable", "name": "../deepinfra"},
 		{"kind": "skill", "action": "add", "name": "x"},
 		{"kind": "plugin", "action": "upgrade", "name": "x"},
 	} {
@@ -98,7 +104,7 @@ func TestInstallThroughHermes(t *testing.T) {
 	if _, body := other.do("GET", "/v1/audit", nil); !strings.Contains(string(body), `"this_device":false`) {
 		t.Fatalf("another phone of the same user: %s", body)
 	}
-	want := "hermes.install.mcp.disable failed|hermes.install.plugin.remove applied|hermes.install.plugin.enable applied|" +
+	want := "hermes.install.mcp.disable failed|hermes.install.plugin.enable applied|hermes.install.plugin.remove applied|hermes.install.plugin.enable applied|" +
 		"hermes.install.plugin.disable applied|hermes.install.plugin.add applied|hermes.install.mcp.remove applied|" +
 		"hermes.install.mcp.add applied|hermes.install.mcp.add failed|hermes.install.mcp.add applied"
 	if strings.Join(audit, "|") != want {

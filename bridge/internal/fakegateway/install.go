@@ -15,7 +15,17 @@ type fakeMCP struct {
 
 type fakePlugin struct {
 	Name, Description, Source string
-	Enabled                   bool
+	// Key is Hermes' registry key, category/name for bundled plugins in a category folder: names
+	// collide across categories, keys don't. Empty means the name.
+	Key     string
+	Enabled bool
+}
+
+func (p fakePlugin) key() string {
+	if p.Key != "" {
+		return p.Key
+	}
+	return p.Name
 }
 
 func (a *adminState) initInstalls() {
@@ -27,6 +37,9 @@ func (a *adminState) initInstalls() {
 	a.plugins = []fakePlugin{
 		{Name: "hermes-android", Description: "Tells the Hermes Android bridge which prompts are open.", Source: "user", Enabled: true},
 		{Name: "disk-cleanup", Description: "Auto-track and clean up ephemeral files.", Source: "bundled"},
+		// Two plugins with one name, as Hermes has (a model provider and an image backend).
+		{Name: "deepinfra", Key: "model-providers/deepinfra", Description: "DeepInfra models.", Source: "bundled", Enabled: true},
+		{Name: "deepinfra", Key: "image-gen/deepinfra", Description: "DeepInfra image generation.", Source: "bundled"},
 	}
 }
 
@@ -163,7 +176,7 @@ func (s *Server) installCall(method string, params json.RawMessage) (any, *rpcEr
 		_ = json.Unmarshal(params, &p)
 		find := func(name string) int {
 			for i, pl := range a.plugins {
-				if pl.Name == name {
+				if pl.Name == name || pl.key() == name {
 					return i
 				}
 			}
@@ -177,10 +190,16 @@ func (s *Server) installCall(method string, params json.RawMessage) (any, *rpcEr
 				if pl.Enabled {
 					status = "enabled"
 				}
-				rows = append(rows, map[string]any{"name": pl.Name, "key": pl.Name, "version": "0.1.0", "description": pl.Description,
+				rows = append(rows, map[string]any{"name": pl.Name, "key": pl.key(), "version": "0.1.0", "description": pl.Description,
 					"source": pl.Source, "status": status})
 			}
-			return map[string]any{"ok": true, "plugins": rows, "user_count": len(rows) - 1, "bundled_count": 1}, nil, true
+			bundled := 0
+			for _, pl := range a.plugins {
+				if pl.Source == "bundled" {
+					bundled++
+				}
+			}
+			return map[string]any{"ok": true, "plugins": rows, "user_count": len(rows) - bundled, "bundled_count": bundled}, nil, true
 		case "install":
 			name := p.Identifier[strings.LastIndex(p.Identifier, "/")+1:]
 			name = strings.TrimSuffix(name, ".git")

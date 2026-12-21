@@ -69,6 +69,22 @@ class AdminTest {
   }
 
   @Test
+  fun pluginsWithOneNameKeepTheirKeys() = runTest {
+    val g = ThreadRepositoryTest.FakeGateway().apply {
+      handlers["plugins.manage"] = {
+        GatewayJson.parseToJsonElement(
+          """{"plugins":[{"name":"deepinfra","key":"model-providers/deepinfra","status":"enabled"},""" +
+            """{"name":"deepinfra","key":"image-gen/deepinfra","status":"disabled"},{"name":"x","status":"enabled"},""" +
+            """{"name":"x","status":"enabled"}]}""",
+        )
+      }
+    }
+    val list = AdminRepository(g).plugins()
+    // Each key once (the screen's list needs unique keys), and a plugin without one goes by its name.
+    assertEquals(listOf("model-providers/deepinfra", "x", "image-gen/deepinfra"), list.map { it.key })
+  }
+
+  @Test
   fun aPluginErrorIsAnError() = runTest {
     val g = ThreadRepositoryTest.FakeGateway().apply {
       handlers["plugin.hermes-android.usage"] = { GatewayJson.parseToJsonElement("""{"error":"Hermes' session store can't be read right now"}""") }

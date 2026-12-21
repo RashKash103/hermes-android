@@ -733,7 +733,7 @@ fun ExtensionsRoute(onBack: () -> Unit, viewModel: AdminViewModel = hiltViewMode
 private sealed interface Picked {
   data class Server(val name: String) : Picked
 
-  data class Plugin(val name: String) : Picked
+  data class Plugin(val key: String) : Picked
 }
 
 /** The app talks to Hermes through this plugin, so it isn't switched off or removed from here. */
@@ -793,9 +793,9 @@ fun ExtensionsScreen(
           ) { Text(m.name) }
         }
         item { Header("Plugins") }
-        items(s.plugins, key = { "plugin-" + it.name }) { p ->
+        items(s.plugins, key = { "plugin-" + it.key }) { p ->
           SegmentedListItem(
-            onClick = { picked = Picked.Plugin(p.name) },
+            onClick = { picked = Picked.Plugin(p.key) },
             enabled = s.canChange,
             shapes = ListItemDefaults.segmentedShapes(index = s.plugins.indexOf(p), count = s.plugins.size),
             supportingContent = {
@@ -805,7 +805,7 @@ fun ExtensionsScreen(
               }
             },
             trailingContent = { StatusText(if (p.enabled) "On" else p.status.replace('_', ' ').replaceFirstChar { it.uppercase() }.ifBlank { "Off" }, p.enabled) },
-            modifier = Modifier.testTag("plugin-${p.name}"),
+            modifier = Modifier.testTag("plugin-${p.key}"),
           ) { Text(p.name) }
         }
       }
@@ -825,7 +825,7 @@ fun ExtensionsScreen(
         onDismiss = { picked = null },
       ) { action -> onInstall(InstallRequest(InstallRequest.Kind.MCP, action, m.name)) { picked = null } }
     } ?: run { picked = null }
-    is Picked.Plugin -> s.plugins.firstOrNull { it.name == p.name }?.let { pl ->
+    is Picked.Plugin -> s.plugins.firstOrNull { it.key == p.key }?.let { pl ->
       val own = pl.name == OWN_PLUGIN
       ItemSheet(
         title = pl.name,
@@ -836,7 +836,11 @@ fun ExtensionsScreen(
         note = if (own) "The app talks to Hermes through this plugin, so it stays on." else null,
         busy = busy,
         onDismiss = { picked = null },
-      ) { action -> onInstall(InstallRequest(InstallRequest.Kind.PLUGIN, action, pl.name)) { picked = null } }
+      ) { action ->
+        // Switching names the plugin by its key; removing names its folder (only user installs).
+        val target = if (action == InstallRequest.Action.REMOVE) pl.name else pl.key
+        onInstall(InstallRequest(InstallRequest.Kind.PLUGIN, action, target)) { picked = null }
+      }
     } ?: run { picked = null }
     null -> Unit
   }

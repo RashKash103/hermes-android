@@ -67,7 +67,10 @@ type Result struct {
 
 var (
 	namePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
-	refPattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_./-]{0,127}$`)
+	// Hermes' registry key for a plugin in a category folder (model-providers/deepinfra): what a
+	// switch on or off names, since plugin names collide across categories.
+	pluginKeyPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}/[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
+	refPattern       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_./-]{0,127}$`)
 	// A git URL, or GitHub's owner/repo shorthand, as Hermes' plugin install takes.
 	sourcePattern = regexp.MustCompile(`^(https://[^\s]+|[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*)$`)
 )
@@ -82,7 +85,8 @@ func (r Request) Validate() error {
 	default:
 		return errors.New("action must be add, remove, enable or disable")
 	}
-	if !namePattern.MatchString(r.Name) {
+	toggle := r.Kind == KindPlugin && (r.Action == ActionEnable || r.Action == ActionDisable)
+	if !namePattern.MatchString(r.Name) && (!toggle || !pluginKeyPattern.MatchString(r.Name)) {
 		return errors.New("name must be 1-64 letters, digits, '.', '_' or '-'")
 	}
 	if r.KeyName != "" || r.KeyAge != "" {

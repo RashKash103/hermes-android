@@ -215,7 +215,16 @@ data class Soul(val text: String, val sha256: String, val truncated: Boolean) {
 data class LearnedDetail(val id: String, val memory: Boolean, val content: String)
 
 /** A plugin Hermes has, from plugins.manage's list. */
-data class InstalledPlugin(val name: String, val version: String?, val description: String, val source: String, val enabled: Boolean, val status: String)
+data class InstalledPlugin(
+  val name: String,
+  val version: String?,
+  val description: String,
+  val source: String,
+  val enabled: Boolean,
+  val status: String,
+  /** Hermes' registry key (category/name in a category folder). Names collide across categories; keys don't. */
+  val key: String = name,
+)
 
 /** An MCP server from mcp.servers.list, with its cached status from mcp.servers.status. */
 data class McpServer(val name: String, val transport: String, val target: String?, val enabled: Boolean, val status: String?, val tools: Int?, val needsAuth: Boolean)
@@ -245,8 +254,8 @@ class AdminRepository(private val gateway: Gateway) {
   suspend fun plugins(): List<InstalledPlugin> = gateway.call("plugins.manage").jsonObject.objects("plugins").mapNotNull { p ->
     val name = p.string("name") ?: return@mapNotNull null
     val status = p.string("status").orEmpty()
-    InstalledPlugin(name, p.string("version"), p.string("description").orEmpty(), p.string("source").orEmpty(), status == "enabled", status)
-  }.sortedWith(compareBy<InstalledPlugin>({ !it.enabled }, { it.name.lowercase() }))
+    InstalledPlugin(name, p.string("version"), p.string("description").orEmpty(), p.string("source").orEmpty(), status == "enabled", status, p.string("key") ?: name)
+  }.distinctBy { it.key }.sortedWith(compareBy<InstalledPlugin>({ !it.enabled }, { it.name.lowercase() }))
 
   suspend fun mcpServers(): List<McpServer> {
     val listed = gateway.call("mcp.servers.list").jsonObject.objects("servers")
