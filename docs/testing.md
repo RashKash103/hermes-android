@@ -55,13 +55,20 @@ golangci-lint run ./...
 
 ## All of CI, locally
 
-`scripts/ci-local.sh` runs what the `bridge`, `android` and `e2e` workflows run, in the same
-order and with the same coverage floors, fuzzing and lint, then the end-to-end loop on the
-`hermes_ci` AVD: the same device as CI's emulator (Pixel 7, API 36, `google_apis`, x86_64),
-wiped, cold-booted with swiftshader and with animations off, for the debug and the minified app.
-It runs on its own port (5580), so an emulator you have open stays as it is, and it stops only
-the one it started. Run it before pushing; `scripts/ci-local.sh e2e` (or `bridge`, `android`)
-runs one part.
+`scripts/ci-local.sh` runs what the `bridge`, `android` and `e2e` workflows run, with the same
+coverage floors, fuzzing and lint. What doesn't wait on the rest runs at once: the bridge's checks,
+one Gradle run for the app's tests, screenshots, lint and builds, and booting two emulators. Then
+the end-to-end loop runs the debug app and the minified one side by side, on the `hermes_ci` AVD
+and its twin `hermes_ci_2` (made from it the first time): the same device as CI's emulator
+(Pixel 7, API 36, `google_apis`, x86_64), wiped, cold-booted with swiftshader and with animations
+off. They run on their own ports (5580 and 5582), so an emulator you have open stays as it is, and
+it stops only the ones it started. Each part's output goes to its own log; the script names them,
+prints how long each part took, and shows the end of any that failed. Run it before pushing;
+`scripts/ci-local.sh e2e` (or `bridge`, `android`) runs some parts, and `HERMES_CI_EMULATORS=1`
+runs the two end-to-end passes on one emulator, one after the other.
+
+GitHub splits the same way: `android` runs its tests, screenshots and lint, debug builds and
+release build as four jobs at once, and `e2e` the debug and minified apps as two.
 
 Create the AVD once (the system image is `system-images;android-36;google_apis;x86_64`):
 

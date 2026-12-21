@@ -1,5 +1,5 @@
-# End to end: the debug app, then the minified build (the release as R8 shrinks it), on an
-# Android 16 emulator against the real bridge and the fake Hermes gateway (scripts/e2e.sh):
+# End to end: the debug app and the minified build (the release as R8 shrinks it), in two jobs
+# that run at once, each on its own Android 16 emulator against the real bridge and the fake Hermes gateway (scripts/e2e.sh):
 # pairing, a streamed reply, and an approval answered with biometrics through the signed
 # endpoint. No model and no credentials are involved.
 name: e2e
@@ -21,8 +21,21 @@ permissions:
 
 jobs:
   emulator:
+    name: ${{ matrix.app }} app
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: debug
+            task: assembleFossDebug
+            package: io.github.rashkash103.hermes.foss.debug
+            apk: android/app/build/outputs/apk/foss/debug/app-foss-debug.apk
+          - app: minified
+            task: assembleFossMinified
+            package: io.github.rashkash103.hermes.foss.minified
+            apk: android/app/build/outputs/apk/foss/minified/app-foss-minified.apk
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -44,7 +57,9 @@ jobs:
 
       - name: Build the app
         working-directory: android
-        run: ./gradlew --console=plain assembleFossDebug assembleFossMinified
+        env:
+          TASK: ${{ matrix.task }}
+        run: ./gradlew --console=plain "$TASK"
 
       # Hardware acceleration for the emulator.
       - name: Enable KVM
@@ -57,6 +72,8 @@ jobs:
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d  # v2.38.0
         env:
           E2E_OUT: ${{ runner.temp }}/e2e
+          E2E_PACKAGE: ${{ matrix.package }}
+          E2E_APK: ${{ matrix.apk }}
         with:
           api-level: 36
           target: google_apis
@@ -64,14 +81,12 @@ jobs:
           profile: pixel_7
           disable-animations: true
           emulator-options: -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect
-          script: |
-            bash scripts/enroll-fingerprint.sh && bash scripts/e2e.sh
-            E2E_PACKAGE=io.github.rashkash103.hermes.foss.minified bash scripts/e2e.sh android/app/build/outputs/apk/foss/minified/app-foss-minified.apk
+          script: bash scripts/enroll-fingerprint.sh && bash scripts/e2e.sh "$E2E_APK"
 
       - name: Upload what the emulator showed
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: e2e
+          name: e2e-${{ matrix.app }}
           path: ${{ runner.temp }}/e2e
           retention-days: 14

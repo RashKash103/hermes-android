@@ -1,7 +1,8 @@
-# Tests and builds the Android app.
+# Tests and builds the Android app, in four jobs that run at once:
 #
-#   unit and Robolectric UI tests, Compose screenshot tests, lint, and debug builds
-#   of both flavors (fcm for Google Play services, foss for UnifiedPush only).
+#   unit and Robolectric UI tests with coverage floors; Compose screenshot tests and lint; debug
+#   builds of both flavors (fcm for Google Play services, foss for UnifiedPush only); and the
+#   foss release build, which R8 makes the slowest.
 #
 # Firebase values come from repository secrets (HERMES_FIREBASE_*). Without them
 # the fcm flavor still builds; push through FCM is simply unavailable.
@@ -29,8 +30,23 @@ defaults:
 
 jobs:
   check:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: tests
+            tasks: testFossDebugUnitTest testFcmDebugUnitTest createFossDebugUnitTestCoverageReport
+            coverage: true
+          - name: screenshots and lint
+            tasks: testFossDebugScreenshotTestDefaultTestSuite lintFossDebug lintFcmDebug
+          - name: debug builds
+            tasks: assembleFossDebug assembleFcmDebug
+            apks: true
+          - name: release build
+            tasks: assembleFossRelease
     env:
       HERMES_FIREBASE_PROJECT_ID: ${{ secrets.HERMES_FIREBASE_PROJECT_ID }}
       HERMES_FIREBASE_APP_ID: ${{ secrets.HERMES_FIREBASE_APP_ID }}
@@ -62,34 +78,29 @@ jobs:
           done
           exit 1
 
-      - name: Unit and UI tests
-        run: ./gradlew --console=plain testFossDebugUnitTest testFcmDebugUnitTest
+      - name: ${{ matrix.name }}
+        env:
+          TASKS: ${{ matrix.tasks }}
+        run: |
+          read -ra tasks <<<"$TASKS"
+          ./gradlew --console=plain "${tasks[@]}"
 
       - name: Coverage floors
-        run: |
-          ./gradlew --console=plain createFossDebugUnitTestCoverageReport
-          python3 -I ../scripts/app-coverage-floor.py
-
-      - name: Screenshot tests
-        run: ./gradlew --console=plain testFossDebugScreenshotTestDefaultTestSuite
-
-      - name: Lint
-        run: ./gradlew --console=plain lintFossDebug lintFcmDebug
-
-      - name: Build
-        run: ./gradlew --console=plain assembleFossDebug assembleFcmDebug assembleFossRelease
+        if: matrix.coverage
+        run: python3 -I ../scripts/app-coverage-floor.py
 
       - name: Upload reports
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: reports
+          name: reports-${{ strategy.job-index }}
           path: |
             android/app/build/reports/
             android/app/build/test-results/
           retention-days: 14
 
       - name: Upload debug APKs
+        if: matrix.apks
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: debug-apks
