@@ -1247,6 +1247,57 @@ fun AdminPluginCatalog() = HermesTheme(dynamicColor = false) {
   )
 }
 
+private val previewCatalogPlugin = io.github.rashkash103.hermes.data.CatalogPlugin(
+  "weather-cards", "Weather Cards", "https://github.com/example/weather-cards", "c".repeat(40),
+  "Real Open-Meteo forecasts as responsive inline cards: current conditions, hourly forecasts with sunrise and sunset, " +
+    "selectable days, common-scale daily temperature bars, local F/C and wind conversion, and 5-to-10/14-day expansion. " +
+    "Standard-library Python, explicit fetches only. Forecasts are not guarantees or severe-weather alerts.",
+  "kenhendricks00", "community", "tools", "1.0.0", "", emptyList(), emptyList(), readme = true,
+)
+
+/** A catalog plugin's page: what it is, proposing it, and its README. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun AdminCatalogPluginPage() = HermesTheme(dynamicColor = false) {
+  io.github.rashkash103.hermes.ui.admin.CatalogPluginPage(
+    previewCatalogPlugin, installed = false, canInstall = true, proposes = true, keys = true, working = false, failure = null,
+    readme = io.github.rashkash103.hermes.ui.admin.Loadable.Ready(
+      io.github.rashkash103.hermes.data.CatalogReadme(
+        "# Weather Cards\n\nAsk Hermes for **the forecast** anywhere, and it answers with a card.\n\n## Setup\n\n" +
+          "Nothing to set: it uses [Open-Meteo](https://open-meteo.com), which needs no key.\n\n- Current conditions\n- Hourly and daily forecasts\n",
+        "https://github.com/example/weather-cards/blob/cccc/README.md", false,
+      ),
+    ),
+    onBack = {}, onInstall = {},
+  )
+}
+
+/** Proposing it, after biometrics: the button says it's working. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun AdminCatalogPluginProposing() = HermesTheme(dynamicColor = false) {
+  io.github.rashkash103.hermes.ui.admin.CatalogPluginPage(
+    previewCatalogPlugin, installed = false, canInstall = true, proposes = true, keys = true, working = true, failure = null,
+    readme = io.github.rashkash103.hermes.ui.admin.Loadable.Loading, onBack = {}, onInstall = {},
+  )
+}
+
+/** How it went: proposed, with the proposal to review. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun AdminCatalogProposed() = HermesTheme(dynamicColor = false) {
+  io.github.rashkash103.hermes.ui.admin.CatalogDonePage(
+    previewCatalogPlugin,
+    io.github.rashkash103.hermes.ui.admin.CatalogInstall.Done(
+      "weather-cards", "Opened PR #22: Install the plugin weather-cards. It applies once you merge it.", "https://git.example/config/pull/22", true,
+    ),
+    onBack = {},
+  )
+}
+
 @PreviewTest
 @PhonePreviews
 @Composable
@@ -1281,4 +1332,34 @@ fun AdminPluginKeys() = HermesTheme(dynamicColor = false) {
 @Composable
 fun AdminFailed() = HermesTheme(dynamicColor = false) {
   io.github.rashkash103.hermes.ui.admin.SoulScreen(io.github.rashkash103.hermes.ui.admin.Loadable.Failed("Hermes' soul can't be read right now"), {})
+}
+
+/** Hermes' directives in a reply: follow-up chips, a chart, a workflow run and a file on the host. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ReplyDirectives() = HermesTheme(dynamicColor = false) {
+  androidx.compose.material3.Surface {
+    androidx.compose.foundation.layout.Column(
+      androidx.compose.ui.Modifier.padding(16.dp),
+    ) {
+      io.github.rashkash103.hermes.ui.components.AssistantMessage(
+        io.github.rashkash103.hermes.data.TranscriptItem.Assistant(
+          key = "a",
+          text = """
+            Rain moves in by Thursday, so I'd do the long ride tomorrow.
+
+            ::echarts{title="Chance of rain" labels="Mon,Tue,Wed,Thu,Fri" series="Rain %:bar:5,10,20,80,60;High °C:line:24,25,23,19,20" height="320"}
+
+            ::cloud-file{path="/opt/data/workspace/rides/route.gpx"}
+            ::workflow{id="ride-plan-42"}
+
+            ::followups{title="What next?" q1="Plan the ride for tomorrow" d1="Route, water stops and timing" q2="Show the hourly forecast" q3="Cancel Thursday's booking" label="1:best:Best; 3:risk" other="true"}
+          """.trimIndent(),
+          streaming = false,
+        ),
+        directives = io.github.rashkash103.hermes.ui.components.DirectiveContext(onSend = {}),
+      )
+    }
+  }
 }

@@ -503,6 +503,17 @@ def catalog(params=None, **kw) -> dict:
     return mod.catalog(params, **kw)
 
 
+def preview_file(params=None, **kw) -> dict:
+    """``plugin.hermes-android.preview_file``: previews.preview_file, the page or picture a
+    reply's ``::preview{file}`` names, from Hermes' working or scratch folder only."""
+    return _submodule("previews").preview_file(params, **kw)
+
+
+def catalog_readme(params=None, **kw) -> dict:
+    """``plugin.hermes-android.catalog_readme``: catalog.catalog_readme, a catalog plugin's README."""
+    return _submodule("catalog").catalog_readme(params, **kw)
+
+
 def plugin_keys(params=None, **kw) -> dict:
     """``plugin.hermes-android.plugin_keys``: keys.plugin_keys, which keys a plugin asks for."""
     mod = _submodule("keys")
@@ -774,6 +785,8 @@ def register(ctx) -> None:
     ctx.register_rpc("memory_change", memory_change)
     ctx.register_rpc("curator_pause", curator_pause)
     ctx.register_rpc("catalog", catalog)
+    ctx.register_rpc("catalog_readme", catalog_readme)
+    ctx.register_rpc("preview_file", preview_file)
     ctx.register_rpc("plugin_keys", plugin_keys)
     ctx.register_rpc("set_plugin_keys", set_plugin_keys)
     ctx.register_rpc("install", install)

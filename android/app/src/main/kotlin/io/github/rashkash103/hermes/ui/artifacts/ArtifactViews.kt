@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -65,7 +66,7 @@ private fun ArtifactKind.icon(): Int = when (this) {
   ArtifactKind.Mermaid -> R.drawable.ic_account_tree
   ArtifactKind.VegaLite, ArtifactKind.Vega -> R.drawable.ic_bar_chart
   ArtifactKind.Svg -> R.drawable.ic_image
-  ArtifactKind.Html -> R.drawable.ic_web
+  ArtifactKind.Html, ArtifactKind.Widget -> R.drawable.ic_web
   ArtifactKind.Markdown -> R.drawable.ic_description
   ArtifactKind.Csv -> R.drawable.ic_table
   ArtifactKind.Dashboard -> R.drawable.ic_dashboard
@@ -249,6 +250,25 @@ fun ArtifactViewer(given: Artifact, onDismiss: () -> Unit, onOpenThread: (() -> 
 private const val ASSETS = "https://appassets.androidplatform.net/assets/artifacts/"
 
 /**
+ * A `::preview` page inside a reply, as Hermes Desktop draws it: the app's theme under Desktop's
+ * variable names, as tall as its content (120 to 1200 dp), and its clicks that ask to send a
+ * prompt ([onSend]) sent as the user's own visible message. Null [onSend] drops them.
+ */
+@Composable
+internal fun InlinePage(html: String, title: String, onSend: ((String) -> Unit)?, modifier: Modifier = Modifier, initialHeight: Int = 280) {
+  var height by remember(html) { mutableStateOf(initialHeight.coerceIn(120, 1200)) }
+  val send by androidx.compose.runtime.rememberUpdatedState(onSend)
+  ArtifactWebView(
+    Artifact(ArtifactKind.Widget, html, title),
+    modifier.fillMaxWidth().height(height.dp),
+    onWidget = { h, sends ->
+      if (h > 0 && kotlin.math.abs(h - height) >= 4) height = h.coerceIn(48, 1200)
+      sends.forEach { p -> send?.invoke(p) }
+    },
+  )
+}
+
+/**
  * A WebView that can show the artifact and nothing else: pages only from the app's own assets,
  * every other request refused, no file or content access, no JavaScript bridge, and navigation
  * only to a web link the user tapped, which opens in their browser.
@@ -256,7 +276,12 @@ private const val ASSETS = "https://appassets.androidplatform.net/assets/artifac
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun ArtifactWebView(artifact: Artifact, modifier: Modifier = Modifier) {
+private fun ArtifactWebView(
+  artifact: Artifact,
+  modifier: Modifier = Modifier,
+  /** For a widget: the content's height in CSS pixels (dp), and prompts it asked to send. */
+  onWidget: ((height: Int, sends: List<String>) -> Unit)? = null,
+) {
   var crashed by remember { mutableStateOf(false) }
   var ready by remember { mutableStateOf(false) }
   if (crashed) {
@@ -349,6 +374,24 @@ private fun ArtifactWebView(artifact: Artifact, modifier: Modifier = Modifier) {
               }
             }
             poll(100)
+            // A widget's height and sends, read by the app; the page has no way in.
+            if (onWidget != null) {
+              fun watch() {
+                if (!view.isAttachedToWindow && view.parent == null) return
+                view.evaluateJavascript("window.takeWidgetState ? takeWidgetState() : ''") { raw ->
+                  runCatching {
+                    val o = io.github.rashkash103.hermes.core.rpc.GatewayJson.parseToJsonElement(
+                      io.github.rashkash103.hermes.core.rpc.GatewayJson.parseToJsonElement(raw).let { (it as JsonPrimitive).content },
+                    ) as kotlinx.serialization.json.JsonObject
+                    val h = (o["height"] as? JsonPrimitive)?.content?.toDoubleOrNull()?.toInt() ?: 0
+                    val sends = (o["sends"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty()
+                    onWidget(h, sends)
+                  }
+                }
+                view.postDelayed({ watch() }, 300)
+              }
+              watch()
+            }
           }
         }
         loadUrl(ASSETS + "view.html")

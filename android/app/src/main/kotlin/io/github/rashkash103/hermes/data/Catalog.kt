@@ -26,6 +26,12 @@ data class CatalogPlugin(
   val knownIssues: List<String>,
   /** Those of [requiresEnv] Hermes reads itself, which only Hermes' side can set. */
   val reservedEnv: List<String> = emptyList(),
+  /** A 2:1 banner on a GitHub host, or "". */
+  val image: String = "",
+  /** Up to six pictures on GitHub hosts. */
+  val screenshots: List<String> = emptyList(),
+  /** Whether Hermes can fetch its README at the pinned commit (plugin.hermes-android.catalog_readme). */
+  val readme: Boolean = false,
 ) {
   val displayName: String get() = title.ifBlank { name }
   val reviewed: Boolean get() = tier == "official" || tier == "verified"
@@ -53,8 +59,22 @@ data class CatalogPlugin(
         requiresEnv = o.strings("requires_env"),
         reservedEnv = o.strings("reserved_env"),
         knownIssues = o.strings("known_issues"),
+        image = o.string("image").orEmpty().takeIf { it.startsWith("https://") }.orEmpty(),
+        screenshots = o.strings("screenshots").filter { it.startsWith("https://") }.take(6),
+        readme = (o["readme"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "true",
       )
     }
+  }
+}
+
+/** A catalog plugin's README at its pinned commit, cleaned by the plugin: [url] is its page. */
+data class CatalogReadme(val markdown: String, val url: String, val truncated: Boolean) {
+  companion object {
+    fun parse(o: JsonObject) = CatalogReadme(
+      markdown = o.string("markdown").orEmpty(),
+      url = o.string("url").orEmpty().takeIf { it.startsWith("https://") }.orEmpty(),
+      truncated = (o["truncated"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "true",
+    )
   }
 }
 

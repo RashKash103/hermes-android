@@ -102,6 +102,8 @@ data class TranscriptActions(
   val onReviewMemory: (() -> Unit)? = null,
   /** A refused outbox message: send it again, or drop it. */
   val onQueued: (key: String, retry: Boolean) -> Unit = { _, _ -> },
+  /** Send a message as the user, from a directive (a follow-up chip, a page's button); null where that can't be done. */
+  val onSend: ((String) -> Unit)? = null,
 )
 
 /** A small label row: icon and text, used as the header of every card here. */

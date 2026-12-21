@@ -560,6 +560,7 @@ fun ThreadScreen(
           onStopSubagent = events.onStopSubagent,
           onReviewMemory = events.onReviewMemory,
           onQueued = events.onQueued,
+          onSend = onSend.takeIf { state.canSend },
           onEdit = events.onEdit.takeIf { !transcript.running && state.canSend },
           onRegenerate = events.onRegenerate.takeIf { !transcript.running && state.canSend },
           onBranch = events.onBranch.takeIf { !transcript.running && state.canSend },

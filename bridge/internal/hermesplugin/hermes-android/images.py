@@ -94,13 +94,14 @@ class _PinnedConnection(http.client.HTTPSConnection):
         self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
 
 
-def fetch(url: str, resolve=socket.getaddrinfo, connect=_PinnedConnection) -> tuple[str, bytes]:
-    """(mime type, bytes) of the image at ``url``, or ValueError saying why not."""
+def get(url: str, accept: str, max_bytes: int, resolve=socket.getaddrinfo, connect=_PinnedConnection) -> bytes:
+    """Up to ``max_bytes`` + 1 bytes of ``url``, checked as above at every hop, or ValueError saying why
+    not. The caller tells a whole answer from one cut short by its length."""
     for _ in range(MAX_REDIRECTS + 1):
         host, path = check_url(url)
         conn = connect(host, public_address(host, resolve))
         try:
-            conn.request("GET", path, headers={"Accept": "image/*", "User-Agent": "hermes-android-images"})
+            conn.request("GET", path, headers={"Accept": accept, "User-Agent": "hermes-android-images"})
             resp = conn.getresponse()
             if resp.status in (301, 302, 303, 307, 308):
                 location = resp.getheader("Location")
@@ -110,16 +111,21 @@ def fetch(url: str, resolve=socket.getaddrinfo, connect=_PinnedConnection) -> tu
                 continue
             if resp.status != 200:
                 raise ValueError(f"the server answered {resp.status}")
-            data = resp.read(MAX_BYTES + 1)
+            return resp.read(max_bytes + 1)
         finally:
             conn.close()
-        if len(data) > MAX_BYTES:
-            raise ValueError("the image is over 1.5 MB")
-        mime = sniff(data)
-        if mime is None:
-            raise ValueError("that isn't a PNG, JPEG, GIF or WebP image")
-        return mime, data
     raise ValueError("too many redirects")
+
+
+def fetch(url: str, resolve=socket.getaddrinfo, connect=_PinnedConnection) -> tuple[str, bytes]:
+    """(mime type, bytes) of the image at ``url``, or ValueError saying why not."""
+    data = get(url, "image/*", MAX_BYTES, resolve, connect)
+    if len(data) > MAX_BYTES:
+        raise ValueError("the image is over 1.5 MB")
+    mime = sniff(data)
+    if mime is None:
+        raise ValueError("that isn't a PNG, JPEG, GIF or WebP image")
+    return mime, data
 
 
 def get_image(params, folder: str, fetcher=fetch) -> dict:

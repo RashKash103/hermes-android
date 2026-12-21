@@ -112,6 +112,7 @@ fun TranscriptRow(
     is TranscriptItem.Assistant -> AssistantMessage(
       item,
       modifier,
+      directives = DirectiveContext(actions.onSend, item.streaming, actions.turnEnds.size),
       replyActions = if (item.key in actions.turnEnds) {
         ReplyActions(
           onRegenerate = actions.onRegenerate?.let { r -> { r(item.key) } },
@@ -136,7 +137,7 @@ fun TranscriptRow(
     is TranscriptItem.TurnFailure -> TurnFailureCard(item, actions, modifier)
     is TranscriptItem.Subagents -> SubagentsCard(item, modifier, actions.onOpenSubagent, actions.onStopSubagent)
     is TranscriptItem.MixtureOfAgents -> MixtureCard(item, modifier)
-    is TranscriptItem.PluginCard -> PluginCardView(item, actions.pluginState, modifier)
+    is TranscriptItem.PluginCard -> PluginCardView(item, actions.pluginState, modifier, DirectiveContext(actions.onSend, false, actions.turnEnds.size))
     is TranscriptItem.SideResult -> SideResultCard(item, modifier)
     is TranscriptItem.Preview -> PreviewCard(item, modifier)
     is TranscriptItem.Connection -> ConnectionCard(item, actions, modifier)
@@ -274,7 +275,12 @@ private fun QueuedNote(item: TranscriptItem.User, onQueued: (key: String, retry:
 }
 
 @Composable
-fun AssistantMessage(item: TranscriptItem.Assistant, modifier: Modifier = Modifier, replyActions: ReplyActions? = null) {
+fun AssistantMessage(
+  item: TranscriptItem.Assistant,
+  modifier: Modifier = Modifier,
+  replyActions: ReplyActions? = null,
+  directives: DirectiveContext = DirectiveContext(streaming = item.streaming),
+) {
   Column(modifier.fillMaxWidth().testTag("assistant-message")) {
     val parts = remember(item.text) { ArtifactBlocks.split(item.text) }
     if (parts.size == 1 && parts[0] is ReplyPart.Text) {
@@ -290,6 +296,7 @@ fun AssistantMessage(item: TranscriptItem.Assistant, modifier: Modifier = Modifi
             AskableSelection { Markdown(state, modifier = Modifier.fillMaxWidth()) }
           }
           is ReplyPart.Block -> ArtifactCard(part.artifact)
+          is ReplyPart.Directive -> ReplyDirective(part.directive, directives, Modifier.padding(vertical = 4.dp))
         }
       }
     }

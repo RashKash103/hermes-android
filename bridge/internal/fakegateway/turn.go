@@ -511,6 +511,10 @@ func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen in
 		}
 		body += fmt.Sprintf(" (with %d attached: %s)", len(files), strings.Join(names, ", "))
 	}
+	if strings.Contains(text, "/preview") {
+		// Hermes Desktop's inline page (::preview), as a skill writes it: the file is the plugin's to read.
+		body += "\n\nLisbon is sunny today.\n\n::preview{file=\"forecast.html\"}"
+	}
 	if strings.Contains(text, "/slow") {
 		// Long enough to stop part-way through.
 		body += strings.Repeat(" Still writing, one careful word at a time.", 6)

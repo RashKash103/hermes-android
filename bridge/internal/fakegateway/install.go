@@ -2,6 +2,7 @@ package fakegateway
 
 import (
 	"encoding/json"
+	"path"
 	"slices"
 	"strings"
 
@@ -261,6 +262,29 @@ func (s *Server) installCall(method string, params json.RawMessage) (any, *rpcEr
 		}
 		_ = json.Unmarshal(params, &p)
 		return fakePluginCatalog(p.Query, p.Category, p.Offset, p.Limit), nil, true
+	case "plugin.hermes-android.preview_file":
+		var p struct {
+			Path string `json:"path"`
+		}
+		_ = json.Unmarshal(params, &p)
+		if strings.TrimSuffix(path.Base(p.Path), "`") != "forecast.html" {
+			return map[string]any{"error": "That file isn't in Hermes' working folder, so the app doesn't open it."}, nil, true
+		}
+		return map[string]any{"name": "forecast.html", "kind": "html", "text": fakeForecastPage}, nil, true
+	case "plugin.hermes-android.catalog_readme":
+		var p struct {
+			Name string `json:"name"`
+		}
+		_ = json.Unmarshal(params, &p)
+		for _, e := range catalogEntries {
+			if e["name"] == p.Name {
+				if md, ok := catalogReadmes[p.Name]; ok {
+					return map[string]any{"name": p.Name, "markdown": md, "url": e["repo"].(string) + "/blob/" + strings.Repeat("c", 40) + "/README.md", "truncated": false}, nil, true
+				}
+				return map[string]any{"error": "This plugin has no README to show here."}, nil, true
+			}
+		}
+		return map[string]any{"error": "'" + p.Name + "' isn't in Hermes' plugin catalog."}, nil, true
 	case "plugin.hermes-android.plugin_keys", "plugin.hermes-android.set_plugin_keys":
 		var p struct {
 			Name   string            `json:"name"`
@@ -325,7 +349,27 @@ var catalogEntries = []map[string]any{
 		"subdir": "home-assistant", "requires_env": []any{"HASS_TOKEN"}, "reserved_env": []any{"HASS_TOKEN"}},
 	{"name": "weather", "title": "Weather", "tier": "community", "category": "web", "maintainer": "someone",
 		"description": "Forecasts for any city, from Open-Meteo. No key needed.", "repo": "https://github.com/example/hermes-weather",
-		"known_issues": []any{"Hourly forecasts can lag by an hour."}},
+		"known_issues": []any{"Hourly forecasts can lag by an hour."}, "readme": true,
+		"image": "https://raw.githubusercontent.com/example/hermes-weather/cccc/docs/banner.png",
+		"screenshots": []any{
+			"https://raw.githubusercontent.com/example/hermes-weather/cccc/docs/phone.png",
+			"https://raw.githubusercontent.com/example/hermes-weather/cccc/docs/desktop.png",
+		}},
+}
+
+// fakeForecastPage stands in for a skill's ::preview page: themed by the frame's variables, sized by
+// its content, with a button that sends a prompt back (data-hermes-send).
+const fakeForecastPage = `<!DOCTYPE html><html><head><style>
+.card{border:1px solid var(--border);border-radius:16px;padding:16px;background:var(--card)}
+.t{font-size:40px;color:var(--foreground)}.s{color:var(--muted-foreground)}
+</style></head><body><div class="card"><div class="t" id="t">21°C</div><div class="s">Lisbon · sunny</div>
+<button data-hermes-send="And tomorrow?">Tomorrow</button></div></body></html>`
+
+// catalogReadmes are the READMEs catalog_readme returns, as the plugin cleans them.
+var catalogReadmes = map[string]string{
+	"weather": "# Weather\n\nAsk Hermes for **the forecast** anywhere.\n\n## Setup\n\nNothing to set: it uses " +
+		"[Open-Meteo](https://open-meteo.com), which needs no key.\n\n- Current conditions\n- Hourly and daily forecasts\n\n" +
+		"```\nweather Lisbon\n```\n",
 }
 
 func fakePluginCatalog(query, category string, offset, limit int) map[string]any {
@@ -347,7 +391,8 @@ func fakePluginCatalog(query, category string, offset, limit int) map[string]any
 		if category != "" && e["category"] != category {
 			continue
 		}
-		v := map[string]any{"sha": strings.Repeat("c", 40), "docs_url": "", "version": "", "requires_env": []any{}, "known_issues": []any{}, "subdir": ""}
+		v := map[string]any{"sha": strings.Repeat("c", 40), "docs_url": "", "version": "", "requires_env": []any{}, "known_issues": []any{}, "subdir": "",
+			"image": "", "screenshots": []any{}, "readme": false}
 		for k, x := range e {
 			v[k] = x
 		}

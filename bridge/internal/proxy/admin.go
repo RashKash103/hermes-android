@@ -19,6 +19,11 @@ const (
 	soulMethod         = "plugin.hermes-android.soul"
 	// One page of Hermes' curated plugin catalog (catalog.py). Installing goes through the bridge.
 	catalogMethod = "plugin.hermes-android.catalog"
+	// One catalog plugin's README at its pinned commit, fetched by Hermes for the app's plugin page.
+	catalogReadmeMethod = "plugin.hermes-android.catalog_readme"
+	// The page or picture a reply's ::preview{file} names, from Hermes' working or scratch folder
+	// only, and nothing but HTML and pictures (previews.py).
+	previewFileMethod = "plugin.hermes-android.preview_file"
 	// Which keys an installed plugin asks for, and whether each is set: never a value (keys.py).
 	// Saving them (set_plugin_keys) is the bridge's alone, for a signed install request.
 	pluginKeysMethod = "plugin.hermes-android.plugin_keys"
@@ -108,12 +113,34 @@ func catalogRule(_ *connState, params json.RawMessage) *refusal {
 
 // pluginKeysRule allows the keys of one plugin, named as Hermes lists its user plugins.
 func pluginKeysRule(_ *connState, params json.RawMessage) *refusal {
+	return oneName(pluginKeysMethod, params)
+}
+
+// catalogReadmeRule allows one catalog plugin's README, by the catalog's name for it.
+func catalogReadmeRule(_ *connState, params json.RawMessage) *refusal {
+	return oneName(catalogReadmeMethod, params)
+}
+
+// previewFileRule allows {path}: one path, up to 4096 bytes. The plugin decides what it may read.
+func previewFileRule(_ *connState, params json.RawMessage) *refusal {
+	var p struct {
+		Path string `json:"path"`
+	}
+	var keys map[string]json.RawMessage
+	if json.Unmarshal(params, &keys) != nil || len(keys) != 1 || json.Unmarshal(params, &p) != nil || p.Path == "" || len(p.Path) > 4096 {
+		return &refusal{"invalid_params", previewFileMethod + " takes one path"}
+	}
+	return nil
+}
+
+// oneName refuses anything but {name} with a plugin's name.
+func oneName(method string, params json.RawMessage) *refusal {
 	var p struct {
 		Name string `json:"name"`
 	}
 	var keys map[string]json.RawMessage
 	if json.Unmarshal(params, &keys) != nil || len(keys) != 1 || json.Unmarshal(params, &p) != nil || !pluginName.MatchString(p.Name) {
-		return &refusal{"invalid_params", pluginKeysMethod + " takes one plugin's name"}
+		return &refusal{"invalid_params", method + " takes one plugin's name"}
 	}
 	return nil
 }

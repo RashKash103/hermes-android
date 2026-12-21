@@ -87,4 +87,26 @@ class CatalogTest {
     assertEquals("Hermes reads it itself.", keys[1]!!.refused)
     assertNull(keys[2])
   }
+
+  @Test
+  fun picturesAndTheReadmeParse() {
+    val p = CatalogPlugin.parse(
+      GatewayJson.parseToJsonElement(
+        """{"name":"cards","sha":"$sha","image":"https://raw.githubusercontent.com/o/r/b.png","readme":true,
+           "screenshots":["https://raw.githubusercontent.com/o/r/1.png","http://github.com/2.png","https://raw.githubusercontent.com/o/r/3.png"]}""",
+      ).jsonObject,
+    )!!
+    assertEquals("https://raw.githubusercontent.com/o/r/b.png", p.image)
+    assertEquals(listOf("https://raw.githubusercontent.com/o/r/1.png", "https://raw.githubusercontent.com/o/r/3.png"), p.screenshots)
+    assertTrue(p.readme)
+    val bare = CatalogPlugin.parse(GatewayJson.parseToJsonElement("""{"name":"x","image":"javascript:1"}""").jsonObject)!!
+    assertEquals("", bare.image)
+    assertEquals(false, bare.readme)
+    val readme = CatalogReadme.parse(
+      GatewayJson.parseToJsonElement("""{"markdown":"# Hi","url":"file:///etc","truncated":true}""").jsonObject,
+    )
+    assertEquals("# Hi", readme.markdown)
+    assertEquals("", readme.url)
+    assertTrue(readme.truncated)
+  }
 }

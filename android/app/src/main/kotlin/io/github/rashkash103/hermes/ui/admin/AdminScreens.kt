@@ -67,6 +67,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
@@ -93,6 +95,7 @@ import io.github.rashkash103.hermes.data.HermesUsage
 import io.github.rashkash103.hermes.data.AuditEntry
 import io.github.rashkash103.hermes.data.CatalogPage
 import io.github.rashkash103.hermes.data.CatalogPlugin
+import io.github.rashkash103.hermes.data.CatalogReadme
 import io.github.rashkash103.hermes.data.PluginKey
 import io.github.rashkash103.hermes.data.InstallRequest
 import io.github.rashkash103.hermes.data.InstalledPlugin
@@ -144,6 +147,19 @@ data class CatalogState(
   val error: String? = null,
 ) {
   val more: Boolean get() = entries.size < total
+}
+
+/** Where installing a catalog plugin stands: the plugin page shows it, then the page for how it went. */
+sealed interface CatalogInstall {
+  data object Idle : CatalogInstall
+
+  /** Sent (or waiting for biometrics): the button shows it's working. */
+  data class Working(val name: String) : CatalogInstall
+
+  /** Installed or proposed: [url] is the proposal to review, when there is one. */
+  data class Done(val name: String, val message: String, val url: String?, val proposed: Boolean) : CatalogInstall
+
+  data class Failed(val name: String, val message: String) : CatalogInstall
 }
 
 /** One line for the snackbar, with a link to open when a change was proposed somewhere. */
@@ -321,11 +337,62 @@ class AdminViewModel @Inject constructor(private val repo: AdminRepository, priv
   fun closeDetail() {
     _detail.value = null
   }
+
+  private val _catalogReadme = MutableStateFlow<Pair<String, Loadable<CatalogReadme>>?>(null)
+
+  /** The README of the catalog plugin whose page is open, by its name. */
+  val catalogReadme: StateFlow<Pair<String, Loadable<CatalogReadme>>?> = _catalogReadme.asStateFlow()
+
+  fun loadCatalogReadme(name: String) {
+    if (_catalogReadme.value?.let { it.first == name && it.second !is Loadable.Failed } == true) return
+    _catalogReadme.value = name to Loadable.Loading
+    viewModelScope.launch {
+      val r = try {
+        Loadable.Ready(repo.catalogReadme(name))
+      } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Loadable.Failed(e.message ?: "Couldn't reach Hermes")
+      }
+      if (_catalogReadme.value?.first == name) _catalogReadme.value = name to r
+    }
+  }
+
+  private val _catalogInstall = MutableStateFlow<CatalogInstall>(CatalogInstall.Idle)
+  val catalogInstall: StateFlow<CatalogInstall> = _catalogInstall.asStateFlow()
+
+  /** Installs (or proposes) a catalog plugin; [catalogInstall] says how it goes. */
+  fun installFromCatalog(name: String, request: InstallRequest) {
+    if (_catalogInstall.value is CatalogInstall.Working) return
+    val proposes = (_extensions.value as? Loadable.Ready)?.value?.installer?.proposes == true
+    _catalogInstall.value = CatalogInstall.Working(name)
+    viewModelScope.launch {
+      val outcome = try {
+        edits.install(request, proposes)
+      } catch (e: kotlinx.coroutines.CancellationException) {
+        _catalogInstall.value = CatalogInstall.Idle
+        throw e
+      }
+      _catalogInstall.value = when (outcome) {
+        is EditOutcome.Installed -> CatalogInstall.Done(name, outcome.message, outcome.url, outcome.proposed)
+        EditOutcome.Done -> CatalogInstall.Done(name, "", null, false)
+        EditOutcome.Cancelled -> CatalogInstall.Idle
+        is EditOutcome.Stale -> CatalogInstall.Failed(name, outcome.message)
+        is EditOutcome.Failed -> CatalogInstall.Failed(name, outcome.message)
+      }
+      if (_catalogInstall.value is CatalogInstall.Done) loadExtensions()
+    }
+  }
+
+  /** Back to the catalog from a plugin's page or the page for how installing it went. */
+  fun clearCatalogInstall() {
+    if (_catalogInstall.value !is CatalogInstall.Working) _catalogInstall.value = CatalogInstall.Idle
+  }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AdminScaffold(
+internal fun AdminScaffold(
   title: String,
   subtitle: String?,
   tag: String,
@@ -845,6 +912,7 @@ fun ExtensionsScreen(
   val subtitle = ready?.let { s -> "${s.plugins.count { it.enabled }} of ${s.plugins.size} plugins on · ${plural(s.servers.size, "MCP server")}" }
   var adding by rememberSaveable { mutableStateOf(startAdding) }
   var picked by remember { mutableStateOf<Picked?>(startPicked?.let { Picked.Keys(it) }) }
+  var query by rememberSaveable { mutableStateOf("") }
   AdminScaffold(
     "Plugins & MCP", subtitle, "extensions", onBack, false, onRefresh, snackbar,
     actions = {
@@ -876,15 +944,42 @@ fun ExtensionsScreen(
             modifier = Modifier.padding(bottom = 8.dp).testTag("extensions-browse"),
           ) { Text("Browse Hermes' plugin catalog") }
         }
-        item { Header("MCP servers") }
+        if (s.servers.size + s.plugins.size > 5) {
+          item(key = "search") {
+            OutlinedTextField(
+              value = query,
+              onValueChange = { query = it },
+              singleLine = true,
+              placeholder = { Text("Search what's installed") },
+              leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) },
+              trailingIcon = if (query.isNotEmpty()) {
+                { IconButton(onClick = { query = "" }) { Icon(painterResource(R.drawable.ic_close), "Clear") } }
+              } else {
+                null
+              },
+              shape = MaterialTheme.shapes.extraLarge,
+              modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).testTag("extensions-search"),
+            )
+          }
+        }
+        val words = query.lowercase().split(' ').filter { it.isNotBlank() }
+        fun hit(vararg text: String?) = words.all { w -> text.any { it?.lowercase()?.contains(w) == true } }
+        val servers = s.servers.filter { hit(it.name, it.transport, it.target) }
+        val plugins = s.plugins.filter { hit(it.name, it.key, it.description, it.source) }
+        if (words.isNotEmpty() && servers.isEmpty() && plugins.isEmpty()) {
+          item(key = "none") {
+            Text("Nothing installed matches.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(4.dp).testTag("extensions-no-match"))
+          }
+        }
+        if (words.isEmpty() || servers.isNotEmpty()) item(key = "mcp-header") { Header("MCP servers") }
         if (s.servers.isEmpty()) {
           item { Text("No MCP servers.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(4.dp)) }
         }
-        items(s.servers, key = { "mcp-" + it.name }) { m ->
+        itemsIndexed(servers, key = { _, m -> "mcp-" + m.name }) { i, m ->
           SegmentedListItem(
             onClick = { picked = Picked.Server(m.name) },
             enabled = s.canChange,
-            shapes = ListItemDefaults.segmentedShapes(index = s.servers.indexOf(m), count = s.servers.size),
+            shapes = ListItemDefaults.segmentedShapes(index = i, count = servers.size),
             leadingContent = { Icon(painterResource(R.drawable.ic_cable), null) },
             supportingContent = {
               Text(listOfNotNull(m.transport.uppercase(), m.tools?.let { plural(it, "tool") }, m.target).joinToString(" · "), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -893,12 +988,12 @@ fun ExtensionsScreen(
             modifier = Modifier.testTag("mcp-${m.name}"),
           ) { Text(m.name) }
         }
-        item { Header("Plugins") }
-        items(s.plugins, key = { "plugin-" + it.key }) { p ->
+        if (words.isEmpty() || plugins.isNotEmpty()) item(key = "plugins-header") { Header("Plugins") }
+        itemsIndexed(plugins, key = { _, p -> "plugin-" + p.key }) { i, p ->
           SegmentedListItem(
             onClick = { picked = Picked.Plugin(p.key) },
             enabled = s.canChange,
-            shapes = ListItemDefaults.segmentedShapes(index = s.plugins.indexOf(p), count = s.plugins.size),
+            shapes = ListItemDefaults.segmentedShapes(index = i, count = plugins.size),
             supportingContent = {
               Column {
                 Text(p.description, maxLines = 3, overflow = TextOverflow.Ellipsis)
@@ -981,15 +1076,20 @@ fun CatalogRoute(onBack: () -> Unit, viewModel: AdminViewModel = hiltViewModel()
   }
   val state by viewModel.catalog.collectAsStateWithLifecycle()
   val extensions by viewModel.extensions.collectAsStateWithLifecycle()
-  val busy by viewModel.busy.collectAsStateWithLifecycle()
+  val install by viewModel.catalogInstall.collectAsStateWithLifecycle()
+  val readme by viewModel.catalogReadme.collectAsStateWithLifecycle()
   val snackbar = remember { SnackbarHostState() }
   NoticeEffect(viewModel, snackbar)
   CatalogScreen(
     state, (extensions as? Loadable.Ready)?.value, onBack,
     onSearch = { q, c -> viewModel.searchCatalog(q, c, if (c == state.category) 300 else 0) },
     onMore = viewModel::moreCatalog,
-    snackbar = snackbar, busy = busy,
-    onInstall = { r, done -> viewModel.install(r) { done(); viewModel.loadExtensions() } },
+    snackbar = snackbar,
+    install = install,
+    readme = readme,
+    onLoadReadme = viewModel::loadCatalogReadme,
+    onInstall = viewModel::installFromCatalog,
+    onClosePlugin = viewModel::clearCatalogInstall,
   )
 }
 
@@ -1003,12 +1103,76 @@ fun CatalogScreen(
   onSearch: (String, String) -> Unit = { _, _ -> },
   onMore: () -> Unit = {},
   snackbar: SnackbarHostState? = null,
-  busy: Boolean = false,
-  onInstall: (InstallRequest, () -> Unit) -> Unit = { _, _ -> },
+  install: CatalogInstall = CatalogInstall.Idle,
+  readme: Pair<String, Loadable<CatalogReadme>>? = null,
+  onLoadReadme: (String) -> Unit = {},
+  onInstall: (String, InstallRequest) -> Unit = { _, _ -> },
+  onClosePlugin: () -> Unit = {},
+  opened: CatalogPlugin? = null,
 ) {
-  var picked by remember { mutableStateOf<CatalogPlugin?>(null) }
+  var picked by remember { mutableStateOf(opened) }
   val installed = extensions?.plugins.orEmpty().map { it.name }.toSet()
   val list = rememberLazyListState()
+  val focus = LocalFocusManager.current
+  val close = {
+    picked = null
+    onClosePlugin()
+  }
+  val motion = MaterialTheme.motionScheme
+  androidx.compose.animation.AnimatedContent(
+    targetState = picked?.let { it to ((install as? CatalogInstall.Done)?.takeIf { d -> d.name == it.name }) },
+    transitionSpec = {
+      val forward = initialState == null || (initialState?.second == null && targetState?.second != null)
+      (androidx.compose.animation.fadeIn(motion.defaultEffectsSpec()) +
+        androidx.compose.animation.slideInHorizontally(motion.defaultSpatialSpec()) { if (forward) it / 4 else -it / 4 }) togetherWith
+        (androidx.compose.animation.fadeOut(motion.fastEffectsSpec()) +
+          androidx.compose.animation.slideOutHorizontally(motion.defaultSpatialSpec()) { if (forward) -it / 4 else it / 4 })
+    },
+    contentKey = { it?.let { (p, d) -> p.name + (if (d != null) "/done" else "") } },
+    label = "catalog",
+  ) { shown ->
+    if (shown == null) {
+      CatalogList(state, installed, list, onBack, onSearch, onMore, snackbar) { e ->
+        focus.clearFocus()
+        picked = e
+      }
+    } else {
+      val (e, done) = shown
+      androidx.activity.compose.BackHandler(onBack = close)
+      if (done != null) {
+        CatalogDonePage(e, done, onBack = close)
+      } else {
+        CatalogPluginPage(
+          e,
+          installed = e.name in installed,
+          canInstall = extensions?.canChange == true,
+          proposes = extensions?.installer?.proposes == true,
+          keys = extensions?.installer?.keys == true,
+          working = (install as? CatalogInstall.Working)?.name == e.name,
+          failure = (install as? CatalogInstall.Failed)?.takeIf { it.name == e.name }?.message,
+          readme = readme?.takeIf { it.first == e.name }?.second,
+          onBack = close,
+          onLoadReadme = { onLoadReadme(e.name) },
+          onInstall = { r -> onInstall(e.name, r) },
+        )
+      }
+    }
+  }
+}
+
+/** The catalog's search, categories and results; [onPick] opens one's page. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun CatalogList(
+  state: CatalogState,
+  installed: Set<String>,
+  list: androidx.compose.foundation.lazy.LazyListState,
+  onBack: () -> Unit,
+  onSearch: (String, String) -> Unit,
+  onMore: () -> Unit,
+  snackbar: SnackbarHostState?,
+  onPick: (CatalogPlugin) -> Unit,
+) {
   // Near the end of what's loaded: ask for the next page.
   LaunchedEffect(list, state.entries.size, state.more) {
     snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
@@ -1054,7 +1218,7 @@ fun CatalogScreen(
           }
           itemsIndexed(state.entries, key = { _, e -> e.name }) { i, e ->
             SegmentedListItem(
-              onClick = { picked = e },
+              onClick = { onPick(e) },
               shapes = ListItemDefaults.segmentedShapes(index = i, count = state.entries.size),
               leadingContent = { TierIcon(e) },
               supportingContent = {
@@ -1081,99 +1245,14 @@ fun CatalogScreen(
       }
     }
   }
-  picked?.let { e ->
-    CatalogSheet(
-      e,
-      installed = e.name in installed,
-      canInstall = extensions?.canChange == true,
-      proposes = extensions?.installer?.proposes == true,
-      busy = busy,
-      onDismiss = { picked = null },
-      keys = extensions?.installer?.keys == true,
-    ) { r -> onInstall(r) { picked = null } }
-  }
 }
 
 @Composable
-private fun TierIcon(e: CatalogPlugin) {
+internal fun TierIcon(e: CatalogPlugin) {
   if (e.reviewed) {
     Icon(painterResource(R.drawable.ic_verified), e.tier.replaceFirstChar { it.uppercase() }, tint = MaterialTheme.colorScheme.primary)
   } else {
     Icon(painterResource(R.drawable.ic_extension), null)
-  }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun CatalogSheet(
-  e: CatalogPlugin,
-  installed: Boolean,
-  canInstall: Boolean,
-  proposes: Boolean,
-  busy: Boolean,
-  onDismiss: () -> Unit,
-  keys: Boolean = false,
-  onInstall: (InstallRequest) -> Unit,
-) {
-  val uri = LocalUriHandler.current
-  // Not saved across recreation: a key shouldn't sit in saved state.
-  val values = remember(e.name) { mutableStateMapOf<String, String>() }
-  val settable = if (keys) e.settableEnv else emptyList()
-  val request = e.installRequest()?.withKeys(values.toMap())
-  ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), modifier = Modifier.testTag("catalog-sheet")) {
-    Column(
-      Modifier.padding(start = 24.dp, end = 24.dp, bottom = 32.dp).verticalScroll(rememberScrollState()),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        TierIcon(e)
-        Text(e.displayName, style = MaterialTheme.typography.headlineSmall)
-      }
-      Text(
-        listOf(e.tier.replaceFirstChar { it.uppercase() }, e.maintainer, e.version.ifBlank { e.sha.take(7) }, e.category)
-          .filter { it.isNotBlank() }.joinToString(" · "),
-        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-      Text(e.description, style = MaterialTheme.typography.bodyMedium)
-      val elsewhere = e.requiresEnv - settable.toSet()
-      if (elsewhere.isNotEmpty()) {
-        Text(
-          "It reads ${elsewhere.joinToString(", ")} from Hermes' environment. Set ${if (elsewhere.size == 1) "it" else "them"} on Hermes' side.",
-          style = MaterialTheme.typography.bodyMedium,
-          modifier = Modifier.testTag("catalog-env-elsewhere"),
-        )
-      }
-      e.knownIssues.forEach { issue ->
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          Icon(painterResource(R.drawable.ic_warning), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
-          Text(issue, style = MaterialTheme.typography.bodySmall)
-        }
-      }
-      if (e.docsUrl.isNotBlank()) {
-        TextButton(onClick = { runCatching { uri.openUri(e.docsUrl) } }, modifier = Modifier.testTag("catalog-docs")) {
-          Icon(painterResource(R.drawable.ic_open_in_new), null, Modifier.size(18.dp))
-          Spacer(Modifier.width(6.dp))
-          Text("Read its docs")
-        }
-      }
-      when {
-        installed -> Text("Hermes has it already.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        !canInstall -> Text("Update the bridge to install from here.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        request == null -> Text("This entry can't be installed from here.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        else -> {
-          settable.forEach { name -> KeyField(name, values[name].orEmpty(), { values[name] = it }, busy, optional = false, set = false) }
-          Button(onClick = { onInstall(request) }, enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("catalog-install")) {
-            Text(if (proposes) "Propose" else "Install")
-          }
-          Text(
-            (if (e.reviewed) "" else "Community plugins come from their authors: install only ones you trust. ") +
-              "It's pinned to the commit the catalog lists, and ${if (proposes) "proposing" else "installing"} asks for biometrics.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-      }
-      if (busy) LoadingIndicator(Modifier.align(Alignment.CenterHorizontally))
-    }
   }
 }
 
@@ -1301,7 +1380,7 @@ internal fun KeysForm(name: String, state: Loadable<List<PluginKey>>?, proposes:
 
 /** One key's field, hidden as it's typed. [set] says Hermes has a value already. */
 @Composable
-private fun KeyField(name: String, value: String, onChange: (String) -> Unit, busy: Boolean, optional: Boolean, set: Boolean, description: String = "") {
+internal fun KeyField(name: String, value: String, onChange: (String) -> Unit, busy: Boolean, optional: Boolean, set: Boolean, description: String = "") {
   OutlinedTextField(
     value = value, onValueChange = onChange, singleLine = true, enabled = !busy,
     label = { Text(if (optional) "$name (optional)" else name) },
@@ -1428,7 +1507,7 @@ private fun Header(text: String) {
 }
 
 @Composable
-private fun StatusText(text: String, good: Boolean) {
+internal fun StatusText(text: String, good: Boolean) {
   Text(text, style = MaterialTheme.typography.labelLarge, color = if (good) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
 }
 

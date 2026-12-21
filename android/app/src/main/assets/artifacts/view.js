@@ -158,6 +158,49 @@ function withBase(source, base) {
   return "<!DOCTYPE html><html><head><meta charset=\"utf-8\">" + viewport + base + "</head><body>" + source + "</body></html>";
 }
 
+// Hermes Desktop's inline-widget frame (inline-preview-directive.tsx), first in the page so its own
+// styles win: the app's theme under Desktop's names, the app font, no margins, a clear background.
+function widgetPrelude(c, dark) {
+  return `<style data-hermes-prelude>
+:root{color-scheme:${dark ? "dark" : "light"};--foreground:${c["on-surface"]};--muted-foreground:${c["on-surface-variant"]};
+--accent:${c.primary};--accent-foreground:${c["on-primary"]};--border:${c["outline-variant"]};--card:${c["surface-container"]};
+--background:transparent;--md-sys-color-primary:${c.primary};font-family:Roboto,system-ui,sans-serif}
+html,body{margin:0;padding:0;background:transparent;color:${c["on-surface"]};font:400 15px/22px Roboto,system-ui,sans-serif}
+</style>`;
+}
+
+// Inside the frame: report the content's height, and give the page Desktop's one voice back,
+// hermes.send(prompt) or data-hermes-send, as a message the app sends where the user sees it.
+const WIDGET_SCRIPT = `<script>(function(){
+var last=0;function size(){var h=Math.ceil(Math.max(document.documentElement.scrollHeight,document.body?document.body.scrollHeight:0));
+if(Math.abs(h-last)>=4){last=h;parent.postMessage({type:"hermes-size",height:h},"*")}}
+new ResizeObserver(size).observe(document.documentElement);addEventListener("load",size);setTimeout(size,50);
+function send(p){if(typeof p!=="string"||!p.trim())return Promise.resolve({ok:false,error:"invalid"});
+if(p.length>500)return Promise.resolve({ok:false,error:"too_long",maxLength:500});
+parent.postMessage({type:"hermes-send",prompt:p},"*");return Promise.resolve({ok:true})}
+window.hermes={send:send};
+document.addEventListener("click",function(e){var el=e.target&&e.target.closest?e.target.closest("[data-hermes-send]"):null;
+if(el){e.preventDefault();send(el.getAttribute("data-hermes-send"))}},true);
+})();</script>`;
+
+function withWidget(source, c, dark) {
+  const head = widgetPrelude(c, dark) + WIDGET_SCRIPT;
+  const viewport = /<meta[^>]+name=["']?viewport/i.test(source) ? "" :
+    '<meta name="viewport" content="width=device-width, initial-scale=1">';
+  if (/<head[^>]*>/i.test(source)) return source.replace(/<head[^>]*>/i, (m) => m + viewport + head);
+  if (/<html[^>]*>/i.test(source)) return source.replace(/<html[^>]*>/i, (m) => m + "<head>" + viewport + head + "</head>");
+  return "<!DOCTYPE html><html><head><meta charset=\"utf-8\">" + viewport + head + "</head><body>" + source + "</body></html>";
+}
+
+// What an inline page asked for since the app last looked: its height, and prompts to send (at
+// most one a second, as Desktop allows). The app polls this; the page can't reach the app.
+const widget = { height: 0, sends: [], lastSend: 0 };
+window.takeWidgetState = function () {
+  const out = JSON.stringify({ height: widget.height, sends: widget.sends });
+  widget.sends = [];
+  return out;
+};
+
 function panel(out) {
   const p = document.createElement("div");
   p.className = "panel";
@@ -252,6 +295,29 @@ window.renderArtifact = async function (kind, source, theme) {
         const fit = () => { frame.style.height = window.innerHeight + "px"; };
         fit();
         window.addEventListener("resize", fit);
+        await new Promise((done) => { frame.onload = done; setTimeout(done, 1500); });
+        break;
+      }
+      case "Widget": {
+        out.className = "page widget";
+        const frame = document.createElement("iframe");
+        frame.setAttribute("sandbox", "allow-scripts");
+        frame.style.height = "120px";
+        frame.style.background = "transparent";
+        addEventListener("message", (e) => {
+          const d = e.data;
+          if (e.source !== frame.contentWindow || !d || typeof d !== "object") return;
+          if (d.type === "hermes-size" && typeof d.height === "number" && isFinite(d.height) && d.height > 0) {
+            const h = Math.min(1200, Math.max(48, Math.round(d.height)));
+            frame.style.height = h + "px";
+            widget.height = h;
+          } else if (d.type === "hermes-send" && typeof d.prompt === "string" && d.prompt.trim() && d.prompt.length <= 500) {
+            const now = Date.now();
+            if (now - widget.lastSend >= 1000) { widget.lastSend = now; widget.sends.push(d.prompt.trim()); }
+          }
+        });
+        frame.srcdoc = withWidget(source, c, theme.dark);
+        out.appendChild(frame);
         await new Promise((done) => { frame.onload = done; setTimeout(done, 1500); });
         break;
       }

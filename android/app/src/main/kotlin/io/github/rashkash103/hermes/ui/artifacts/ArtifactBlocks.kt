@@ -18,6 +18,8 @@ enum class ArtifactKind(val label: String, val tags: Set<String>) {
   Csv("Table", emptySet()),
   /** Native Material sections from JSON (Dashboard); from the tool, or a fenced dashboard block. */
   Dashboard("Dashboard", setOf("dashboard")),
+  /** A `::preview` page drawn inside the reply, as Hermes Desktop's inline frame: never from a fence. */
+  Widget("Page", emptySet()),
   ;
 
   companion object {
@@ -67,7 +69,7 @@ data class Artifact(
     private val mermaidTitle = Regex("^\\s*title\\s*:?\\s*(.{1,120})$", RegexOption.MULTILINE)
 
     fun titleOf(kind: ArtifactKind, source: String): String? = when (kind) {
-      ArtifactKind.Html, ArtifactKind.Svg -> htmlTitle.find(source)?.groupValues?.get(1)
+      ArtifactKind.Html, ArtifactKind.Svg, ArtifactKind.Widget -> htmlTitle.find(source)?.groupValues?.get(1)
       ArtifactKind.VegaLite, ArtifactKind.Vega -> jsonTitle.find(source)?.groupValues?.get(1)
       ArtifactKind.Mermaid -> mermaidTitle.find(source)?.groupValues?.get(1)
       ArtifactKind.Markdown -> source.lineSequence().firstOrNull { it.startsWith("# ") }?.removePrefix("# ")
@@ -77,10 +79,55 @@ data class Artifact(
   }
 }
 
-/** A stretch of a reply: Markdown as written, or a block shown as an artifact. */
+/** A stretch of a reply: Markdown as written, a block shown as an artifact, or a directive. */
 sealed interface ReplyPart {
   data class Text(val markdown: String) : ReplyPart
   data class Block(val artifact: Artifact) : ReplyPart
+  data class Directive(val directive: TranscriptDirective) : ReplyPart
+}
+
+/** A `::name{key="value"}` transcript directive, as Hermes Desktop parses it. */
+data class TranscriptDirective(val name: String, val attrs: Map<String, String>, val source: String)
+
+/**
+ * Hermes' transcript directives (apps/desktop/src/lib/transcript-directives.ts): `::name` or
+ * `::name{key="value" ...}` wherever a word starts. Only a name the app draws becomes one; any
+ * other stays the text it is, as on the desktop. Attributes are untrusted model output.
+ */
+object TranscriptDirectives {
+  /** Core's ::preview, and the catalog plugins' directives the app draws natively. */
+  val NAMES = setOf("preview", "followups", "echarts", "workflow", "cloud-file", "avatar")
+  private const val BODY_MAX = 2048
+  private val SEGMENT = Regex("(?<=^|\\s)::([a-z][a-z0-9-]{0,63})(?:\\{([^{}]{0,$BODY_MAX})\\})?")
+  private val ATTR = Regex("([a-zA-Z][\\w-]{0,63})=(?:\"([^\"]*)\"|'([^']*)')")
+  private val AUTOLINK = Regex("^<(https?://[^<>\\s]+)>$", RegexOption.IGNORE_CASE)
+
+  fun attrs(body: String?): Map<String, String> = buildMap {
+    ATTR.findAll(body.orEmpty()).forEach { m ->
+      val value = m.groups[2]?.value ?: m.groups[3]?.value.orEmpty()
+      put(m.groupValues[1].lowercase(), AUTOLINK.matchEntire(value)?.groupValues?.get(1) ?: value)
+    }
+  }
+
+  /** [line] as prose and directives in order, or null when it holds none the app draws. */
+  fun segment(line: String): List<Any>? {
+    if ("::" !in line || line.length > 4800) return null
+    val out = ArrayList<Any>()
+    var cursor = 0
+    for (m in SEGMENT.findAll(line)) {
+      val name = m.groupValues[1]
+      val end = m.range.last + 1
+      // A brace the pattern refused (unclosed, too long) is half a directive: leave it as text.
+      if (m.groups[2] == null && end < line.length && line[end] == '{') continue
+      if (name !in NAMES) continue
+      if (m.range.first > cursor) out += line.substring(cursor, m.range.first)
+      out += TranscriptDirective(name, attrs(m.groups[2]?.value), m.value)
+      cursor = end
+    }
+    if (out.none { it is TranscriptDirective }) return null
+    if (cursor < line.length) out += line.substring(cursor)
+    return out
+  }
 }
 
 object ArtifactBlocks {
@@ -92,7 +139,7 @@ object ArtifactBlocks {
    * written stays Markdown until it closes, so a streaming reply doesn't flicker into a card.
    */
   fun split(text: String): List<ReplyPart> {
-    if ("```" !in text) return listOf(ReplyPart.Text(text))
+    if ("```" !in text && "::" !in text) return listOf(ReplyPart.Text(text))
     val lines = text.lines()
     val parts = ArrayList<ReplyPart>()
     val prose = StringBuilder()
@@ -118,6 +165,21 @@ object ArtifactBlocks {
         if (close.matches(line)) inOtherFence = false
       } else if (line.trimStart().startsWith("```")) {
         inOtherFence = true
+      } else {
+        val segments = TranscriptDirectives.segment(line)
+        if (segments != null) {
+          for (seg in segments) {
+            if (seg is TranscriptDirective) {
+              flush(prose, parts)
+              parts += ReplyPart.Directive(seg)
+            } else if ((seg as String).isNotBlank()) {
+              prose.append(seg.trim())
+            }
+          }
+          prose.append('\n')
+          i++
+          continue
+        }
       }
       prose.append(line).append('\n')
       i++

@@ -27,20 +27,22 @@ class ArtifactImages(private val gateway: Gateway, private val dir: File) {
   }
   private val locks = HashMap<String, Mutex>()
 
-  /** The picture at [url], or null when it can't be had (no plugin, refused, offline). */
-  suspend fun load(url: String): Bitmap? {
-    memory.get(url)?.let { return it }
+  /** The picture at [url], at most [maxSide] pixels on its long side, or null when it can't be had
+   *  (no plugin, refused, offline). */
+  suspend fun load(url: String, maxSide: Int = MAX_SIDE): Bitmap? {
+    val key = if (maxSide == MAX_SIDE) url else "$url\u0000$maxSide"
+    memory.get(key)?.let { return it }
     val lock = synchronized(locks) { locks.getOrPut(url) { Mutex() } }
     return lock.withLock {
-      memory.get(url) ?: (fromDisk(url) ?: fetch(url))?.also { memory.put(url, it) }
+      memory.get(key) ?: (fromDisk(url, maxSide) ?: fetch(url, maxSide))?.also { memory.put(key, it) }
     }
   }
 
-  private suspend fun fromDisk(url: String): Bitmap? = withContext(Dispatchers.IO) {
-    file(url).takeIf { it.exists() }?.readBytes()?.let(::decode)
+  private suspend fun fromDisk(url: String, maxSide: Int): Bitmap? = withContext(Dispatchers.IO) {
+    file(url).takeIf { it.exists() }?.readBytes()?.let { decode(it, maxSide) }
   }
 
-  private suspend fun fetch(url: String): Bitmap? {
+  private suspend fun fetch(url: String, maxSide: Int): Bitmap? {
     val r = try {
       gateway.call(METHOD, buildJsonObject { put("url", url) }) as? JsonObject
     } catch (e: CancellationException) {
@@ -49,7 +51,7 @@ class ArtifactImages(private val gateway: Gateway, private val dir: File) {
       null
     } ?: return null
     val bytes = r.string("data_base64")?.let { runCatching { Base64.decode(it, Base64.DEFAULT) }.getOrNull() } ?: return null
-    val bitmap = decode(bytes) ?: return null
+    val bitmap = decode(bytes, maxSide) ?: return null
     withContext(Dispatchers.IO) {
       runCatching {
         dir.mkdirs()

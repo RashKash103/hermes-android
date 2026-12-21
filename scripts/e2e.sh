@@ -26,6 +26,22 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# adb, through a device that drops off for a moment: under load (two emulators starting their
+# first WebView at once) adb can call the emulator offline for a second or two. A command that
+# failed while the device was away runs again once it's back; any other failure stands.
+adb() {
+  local rc
+  for _ in 1 2 3; do
+    command adb "$@" && return 0
+    rc=$?
+    [ "$(command adb get-state 2>/dev/null)" = device ] && return "$rc"
+    echo "adb: the device dropped off; waiting for it" >&2
+    timeout 60 "$(type -P adb)" wait-for-device || return "$rc"
+    sleep 1
+  done
+  return "$rc"
+}
+
 # The screen's UI tree. Straight to stdout where that works, else through a file (some
 # emulators give nothing on /dev/tty, or nothing while the UI isn't idle yet).
 dump() {
@@ -121,6 +137,16 @@ scroll_to() {
   fail "\"$1\" never scrolled into view"
 }
 
+# Scrolls down until some node's text holds $1 (scroll_to wants the whole text).
+scroll_until() {
+  for _ in 1 2 3 4 5; do
+    grep -qF -- "$1" <<<"$(dump)" && return
+    adb shell input swipe 540 1600 540 800 300
+    sleep 1
+  done
+  fail "\"$1\" never scrolled into view"
+}
+
 # Closes the on-screen keyboard if it's open; it stays up after Send and can cover what's
 # below the transcript (Back with no keyboard would leave the screen instead).
 hide_keyboard() {
@@ -167,6 +193,17 @@ tap "Message Hermes"
 type_text "7731"
 tap "Send"
 wait_for "You said: 7731" 60
+
+echo "== A ::preview page inside the reply, and a prompt it sends"
+tap "Message Hermes"
+type_text "7735%s/preview"
+tap "Send"
+wait_for "Lisbon is sunny today" 60
+hide_keyboard
+# The page is read through the plugin and drawn in place; its button sends a visible message.
+wait_for "21°C" 30
+tap "Tomorrow"
+wait_for "You said: And tomorrow?" 60
 
 echo "== An approval, answered with biometrics"
 tap "Message Hermes"
@@ -358,7 +395,11 @@ type_text "forecast"
 wait_for "Forecasts for any city" 15
 hide_keyboard
 tap "Weather"
+# Its own page, with the README Hermes fetched at the pinned commit (below its pictures).
 wait_for 'text="Install"' 15
+scroll_until "Nothing to set"
+for _ in 1 2 3 4; do adb shell input swipe 540 800 540 1700 200; done
+sleep 1
 tap "Install"
 deadline=$((SECONDS + 60))
 until grep -qF "Installed weather." <<<"$(dump)"; do
@@ -366,7 +407,18 @@ until grep -qF "Installed weather." <<<"$(dump)"; do
   adb emu finger touch 1 >/dev/null 2>&1 || true
   sleep 2
 done
+tap "Back to the catalog"
+wait_for 'text="Plugin catalog"' 15
 adb shell input keyevent KEYCODE_BACK
+
+echo "== Searching what's installed"
+tap "Search what's installed"
+sleep 1
+type_text "notes"
+wait_for "notes-sync" 15
+grep -qF 'text="Plugins"' <<<"$(dump)" || fail "the Plugins header went with the search"
+tap "Clear"
+hide_keyboard
 
 echo "== A plugin's key, set with biometrics"
 scroll_to "notes-sync"

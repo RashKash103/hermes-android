@@ -31,23 +31,23 @@ import kotlinx.serialization.json.JsonObject
 typealias DirectiveRenderer = @Composable (card: TranscriptItem.PluginCard, state: Map<String, JsonObject>, modifier: Modifier) -> Unit
 
 object Directives {
-  val renderers: Map<String, DirectiveRenderer> = mapOf(
-    // Core's ::preview{url="…"} or {file="…"}: a preview card (controller.tsx:393-405).
-    "preview" to { card, _, modifier ->
-      val target = card.attrs["url"] ?: card.attrs["file"] ?: card.attrs["path"]
-      if (target != null) {
-        PreviewCard(TranscriptItem.Preview(card.key, target, card.attrs["label"] ?: card.text.ifBlank { target }), modifier)
-      } else {
-        TextPluginCard(card, modifier)
-      }
-    },
-  )
+  /** Card-only renderers that read the plugin's live state. Reply directives (preview and the rest) are ReplyDirective's. */
+  val renderers: Map<String, DirectiveRenderer> = emptyMap()
 }
 
 @Composable
-fun PluginCardView(item: TranscriptItem.PluginCard, state: Map<String, JsonObject>, modifier: Modifier = Modifier) {
+fun PluginCardView(item: TranscriptItem.PluginCard, state: Map<String, JsonObject>, modifier: Modifier = Modifier, ctx: DirectiveContext = DirectiveContext()) {
   val renderer = item.directive?.let { Directives.renderers[it] }
-  if (renderer != null) renderer(item, state, modifier) else TextPluginCard(item, modifier)
+  val name = item.directive
+  when {
+    renderer != null -> renderer(item, state, modifier)
+    // The directives a reply can hold draw the same way on a card, under its text.
+    name != null && name in io.github.rashkash103.hermes.ui.artifacts.TranscriptDirectives.NAMES -> Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      if (item.text.isNotBlank()) TextPluginCard(item, Modifier)
+      ReplyDirective(io.github.rashkash103.hermes.ui.artifacts.TranscriptDirective(name, item.attrs, "::$name"), ctx)
+    }
+    else -> TextPluginCard(item, modifier)
+  }
 }
 
 @Composable
