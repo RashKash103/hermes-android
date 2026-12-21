@@ -15,6 +15,7 @@
 //	/sudo     send a sudo server request
 //	/think    stream reasoning first
 //	/slow     slow down streaming (for interrupt tests)
+//	/hold     keep working until a file named "release" is in the gateway's folder
 //	/vanish   start the turn, then drop it without a reply (a restart mid-turn); sent
 //	          again, it's answered
 //	/fail     end the turn with an error

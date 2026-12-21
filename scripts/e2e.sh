@@ -321,7 +321,8 @@ sleep 1
 echo "== A thread opened again: its dashboard is still a card, and a working one shows the turtle"
 hide_keyboard
 tap "Message Hermes"
-type_text "7738%s/slow"
+# /hold works until the "release" file is there: however slow the emulator, the turtle can be seen.
+type_text "7738%s/hold"
 tap "Send"
 sleep 2
 hide_keyboard
@@ -330,8 +331,9 @@ for _ in 1 2 3; do
   adb shell input keyevent KEYCODE_BACK
   sleep 1
 done
-wait_for 'content-desc="Working"' 20
-deadline=$((SECONDS + 90))
+wait_for 'content-desc="Working"' 60
+touch "$work/home/release"
+deadline=$((SECONDS + 60))
 while grep -qF 'content-desc="Working"' <<<"$(dump)"; do
   ((SECONDS < deadline)) || fail "the thread still shows as working"
   sleep 2
@@ -339,7 +341,7 @@ done
 # Hermes stores the call behind its tool_call bridge, so this reads it from the stored thread.
 adb shell am force-stop "$package"
 adb shell monkey -p "$package" 1 >/dev/null 2>&1
-wait_for 'text="Search threads"' 60
+wait_for 'text="Plan the garden"' 60
 tap "Plan the garden"
 wait_for "You said: 7738" 60
 # The phone's own copy shows first; give Hermes' history time to replace it.
@@ -442,6 +444,7 @@ wait_for "1 archived" 15
 tap "More for City air"
 wait_for 'text="Restore"' 15
 tap "Restore"
+sleep 2 # back from the archived view, which has the same card
 wait_for 'content-desc="More for City air"' 15
 tap "More for City air"
 wait_for 'text="Delete"' 15

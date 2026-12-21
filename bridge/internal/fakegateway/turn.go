@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -254,6 +256,22 @@ func (s *Server) answerServerRequest(rawID json.RawMessage, result json.RawMessa
 			return
 		}
 	}
+}
+
+// held keeps a turn working until a file named "release" is in the gateway's folder, two minutes at
+// most, so a test decides when it ends. It reports whether the turn may go on: not once stopped.
+func (s *Server) held(ctx context.Context) bool {
+	for deadline := time.Now().Add(2 * time.Minute); time.Now().Before(deadline); {
+		if _, err := os.Stat(filepath.Join(s.opts.Dir, "release")); err == nil {
+			return true
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	return true
 }
 
 func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen int64) {
@@ -529,6 +547,10 @@ func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen in
 		body = " " + body
 	}
 	if !stream(body) {
+		cancelled()
+		return
+	}
+	if strings.Contains(text, "/hold") && !s.held(ctx) {
 		cancelled()
 		return
 	}

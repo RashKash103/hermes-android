@@ -126,6 +126,7 @@ refuses messages that begin with `/`, because a messaging session would run them
 | `/sudo` | Sends a `sudo` server request |
 | `/secret` | Sends a `secret` server request for `OPENWEATHER_API_KEY` |
 | `/slow` | Streams a long reply slowly, so Stop can be tried |
+| `/hold` | Keeps working until a file named `release` is in the `-dir` folder (two minutes at most) |
 | `/fail` | Ends the turn with an error |
 | `/vanish` | Starts the turn, then drops it without a reply, as a restart mid-turn would; restart the bridge to make the app read the thread again, and it shows "No reply". Sent again, it's answered |
 | `/remember <text>` | Stages a memory write under `<dir>/pending/memory`, as Hermes does with `memory.write_approval` on; the thread list then shows it under "Needs you" |
