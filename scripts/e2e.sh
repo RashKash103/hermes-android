@@ -156,6 +156,29 @@ hide_keyboard() {
   fi
 }
 
+# Leaves the screen that shows $1 (a fixed string only it has) with Back, once the keyboard is down:
+# an open keyboard takes the first Back. A press that changed nothing is reported with what had the
+# focus, then made once more.
+leave() {
+  local attempt
+  for _ in $(seq 10); do
+    grep -q 'mInputShown=true' <<<"$(adb shell dumpsys input_method)" || break
+    sleep 1
+  done
+  for attempt in 1 2; do
+    adb shell input keyevent KEYCODE_BACK
+    for _ in 1 2 3 4 5; do
+      sleep 1
+      # An empty dump says nothing about the screen.
+      grep -qF 'text="' <<<"$(dump)" && ! grep -qF -- "$1" <<<"$(dump)" && return 0
+    done
+    echo "Back didn't leave \"$1\" (attempt $attempt):" \
+      "$(adb shell dumpsys input_method | grep -o "mInputShown=[a-z]*" | tr "\n" " ")" \
+      "$(adb shell dumpsys window | grep mCurrentFocus | tr -s "\n " " ")" >&2
+  done
+  fail "Back doesn't leave \"$1\""
+}
+
 echo "== Building the bridge and the fake gateway"
 (cd "$root/bridge" && go build -o "$work/bridge" ./cmd/hermes-android-bridge && go build -o "$work/fake-hermes" ./cmd/fake-hermes)
 mkdir -p "$work/home"
@@ -515,8 +538,10 @@ until grep -qF "New threads use it" <<<"$(dump)"; do
   adb emu finger touch 1 >/dev/null 2>&1 || true
   sleep 2
 done
+# Out of the editor, showing the saved text. Settings' own row ends in a full stop.
+wait_for 'text="Edit"' 15
 wait_for "Be kind." 15
-adb shell input keyevent KEYCODE_BACK
+leave "personality and standing instructions\""
 
 echo "== Activity: what this phone did"
 sleep 2
