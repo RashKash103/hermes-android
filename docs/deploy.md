@@ -44,6 +44,15 @@ Add a container next to `hermes` in the Deployment (pin the image by digest):
     #   value: /secrets/fcm/service-account.json
     # - name: UNIFIEDPUSH_ALLOWED_HOSTS
     #   value: ntfy.example.com   # your distributor's host; https only. "*" (any host) is for development
+    # Installs from the app's Plugins & MCP screen (contract/installer.md). By default Hermes makes
+    # each change in place. To have changes proposed elsewhere instead (a config repository, say),
+    # point this at the plugin and set HERMES_ANDROID_INSTALLER_COMMAND in Hermes' own environment:
+    # - name: HERMES_BRIDGE_INSTALLER
+    #   value: plugin:hermes-android
+    # The post-quantum age public key (age-keygen -pq) API keys are encrypted to for an installer
+    # plugin. Keep the private key for decrypt-keys, where Hermes starts; never here.
+    # - name: HERMES_BRIDGE_KEY_RECIPIENT
+    #   value: age1pq1...
   securityContext:
     allowPrivilegeEscalation: false
     readOnlyRootFilesystem: true
@@ -329,7 +338,8 @@ Both ask for biometrics, as an approval does: a new phone can approve too. Only 
 an invite can pair with it, signed in to the bridge as themselves. Phones paired as one user share
 their settings through the bridge (`/v1/state`), so a new phone starts where the old one was;
 threads and folders already live in Hermes. Each phone keeps its own keys: they never leave the
-Keystore, so nothing that can approve is copied. Invites and removals are in the audit log.
+Keystore, so nothing that can approve is copied. Invites and removals are in the audit log, which
+every paired phone can read in Settings → Activity.
 
 ## Upgrading Hermes
 

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/RashKash103/hermes-android/bridge/internal/auth"
+	"github.com/RashKash103/hermes-android/bridge/internal/installer"
 	"github.com/RashKash103/hermes-android/bridge/internal/mainthread"
 	"github.com/RashKash103/hermes-android/bridge/internal/push"
 	"github.com/RashKash103/hermes-android/bridge/internal/store"
@@ -33,6 +34,7 @@ type Store interface {
 	UserState(ctx context.Context, subject string) (int64, string, error)
 	PutUserState(ctx context.Context, subject string, expected int64, body string) (int64, error)
 	Audit(ctx context.Context, deviceID, requestID, action, detail string) error
+	AuditLog(ctx context.Context, limit int) ([]store.AuditEntry, error)
 }
 
 // EndpointChecker validates UnifiedPush endpoints before they are stored.
@@ -82,6 +84,8 @@ type Server struct {
 	Invite func(code string) string
 	// Hermes makes the approval-key edits to Hermes' soul, memory and curator. Nil: 503.
 	Hermes HermesAdmin
+	// Installer adds and removes Hermes' MCP servers and plugins (contract/installer.md). Nil: 503.
+	Installer installer.Installer
 	// Approvals answers approvals for POST /v1/requests/{id}/respond. Nil: 503.
 	Approvals ApprovalResponder
 	// Inbox lists the prompts open across every thread, for GET /v1/inbox. Nil: always empty.
@@ -124,6 +128,7 @@ func (s *Server) Handler() http.Handler {
 	}
 	mux.Handle("GET /v1/main", authed(http.HandlerFunc(s.main)))
 	mux.Handle("GET /v1/devices", authed(http.HandlerFunc(s.devices)))
+	mux.Handle("GET /v1/audit", authed(http.HandlerFunc(s.audit)))
 	mux.Handle("DELETE /v1/devices/{id}", authed(http.HandlerFunc(s.revoke)))
 	mux.Handle("POST /v1/pairing-codes", authed(http.HandlerFunc(s.newPairingCode)))
 	mux.Handle("GET /v1/state", authed(http.HandlerFunc(s.state)))
@@ -140,6 +145,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /v1/hermes/memory/edit", authed(http.HandlerFunc(s.editMemory)))
 	mux.Handle("POST /v1/hermes/memory/forget", authed(http.HandlerFunc(s.forgetMemory)))
 	mux.Handle("POST /v1/hermes/curator", authed(http.HandlerFunc(s.pauseCurator)))
+	mux.Handle("POST /v1/hermes/install", authed(http.HandlerFunc(s.install)))
+	mux.Handle("GET /v1/hermes/installer", authed(http.HandlerFunc(s.installerInfo)))
 	mux.Handle("GET /v1/sessions/recent", authed(http.HandlerFunc(s.threadsRecent)))
 	mux.Handle("GET /v1/artifacts/{id}", authed(http.HandlerFunc(s.artifact)))
 	mux.Handle("GET /v1/progress/{ref}", authed(http.HandlerFunc(s.progress)))

@@ -168,3 +168,45 @@ func (s *Server) putState(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"revision": rev})
 }
+
+type auditView struct {
+	At         time.Time `json:"at"`
+	Device     string    `json:"device"`
+	ThisDevice bool      `json:"this_device"`
+	Action     string    `json:"action"`
+	Detail     string    `json:"detail"`
+}
+
+// audit is what the caller's user's phones did with the approval key, newest first: approvals,
+// edits and installs, as the bridge recorded them. Read-only; other users' entries aren't shown.
+func (s *Server) audit(w http.ResponseWriter, r *http.Request) {
+	id, _ := auth.FromContext(r.Context())
+	list, err := s.Store.UserDevices(r.Context(), id.Device.AuthSubject)
+	if err != nil {
+		s.log().Error("audit devices", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal", "")
+		return
+	}
+	names := map[string]string{}
+	for _, d := range list {
+		names[d.ID] = d.Name
+	}
+	entries, err := s.Store.AuditLog(r.Context(), 500)
+	if err != nil {
+		s.log().Error("audit", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal", "")
+		return
+	}
+	out := []auditView{}
+	for _, e := range entries {
+		name, ok := names[e.DeviceID]
+		if !ok {
+			continue
+		}
+		out = append(out, auditView{e.At.UTC(), name, e.DeviceID == id.Device.ID, e.Action, e.Detail})
+		if len(out) == 200 {
+			break
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"entries": out})
+}

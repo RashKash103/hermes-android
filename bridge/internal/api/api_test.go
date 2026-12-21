@@ -28,6 +28,7 @@ import (
 	"github.com/RashKash103/hermes-android/bridge/internal/gateway"
 	"github.com/RashKash103/hermes-android/bridge/internal/hermesadmin"
 	"github.com/RashKash103/hermes-android/bridge/internal/inbox"
+	"github.com/RashKash103/hermes-android/bridge/internal/installer"
 	"github.com/RashKash103/hermes-android/bridge/internal/mainthread"
 	"github.com/RashKash103/hermes-android/bridge/internal/memwrites"
 	"github.com/RashKash103/hermes-android/bridge/internal/proxy"
@@ -80,6 +81,7 @@ func newEnv(t *testing.T) *env {
 		Threads:     &threads.Client{Dialer: dialer},
 		Memory:      &memwrites.Store{Home: dir, Dialer: dialer},
 		Hermes:      &hermesadmin.Client{Dialer: dialer},
+		Installer:   &installer.Hermes{Dialer: dialer},
 		Store:       st,
 		Verifier:    &auth.Verifier{Store: st},
 		WebSocket:   sockets,

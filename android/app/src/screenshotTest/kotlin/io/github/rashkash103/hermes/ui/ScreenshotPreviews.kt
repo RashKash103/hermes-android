@@ -1182,6 +1182,47 @@ fun AdminExtensions() = HermesTheme(dynamicColor = false) {
 @PreviewTest
 @PhonePreviews
 @Composable
+fun AdminExtensionsProposed() = HermesTheme(dynamicColor = false) {
+  io.github.rashkash103.hermes.ui.admin.ExtensionsScreen(
+    io.github.rashkash103.hermes.ui.admin.Loadable.Ready(
+      io.github.rashkash103.hermes.ui.admin.ExtensionsState(
+        plugins = listOf(io.github.rashkash103.hermes.data.InstalledPlugin("hermes-android", "0.1.0", "Tells the Hermes Android bridge which prompts are open and which turns ended.", "user", true, "enabled")),
+        servers = emptyList(),
+        installer = io.github.rashkash103.hermes.data.InstallerInfo("plugin:config-repo", mcpToggle = true),
+      ),
+    ),
+    {},
+  )
+}
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun AdminActivity() = HermesTheme(dynamicColor = false) {
+  io.github.rashkash103.hermes.ui.admin.ActivityScreen(
+    io.github.rashkash103.hermes.ui.admin.Loadable.Ready(
+      listOf(
+        io.github.rashkash103.hermes.data.AuditEntry("2026-12-20T12:42:00", "Pixel Fold", true, "hermes.install.mcp.add", "proposed: Opened PR #18: Add the MCP server weather. It applies once you merge it.\nplugin:hermes-android https://weather.example/mcp (with a key)"),
+        io.github.rashkash103.hermes.data.AuditEntry("2026-12-20T11:05:00", "Pixel Fold", true, "hermes.soul", "done"),
+        io.github.rashkash103.hermes.data.AuditEntry("2026-12-20T04:12:00", "Pixel 9", false, "approval.once", "terminal: git push origin main"),
+      ),
+    ),
+    {},
+  )
+}
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun AdminAddExtension() = HermesTheme(dynamicColor = false) {
+  androidx.compose.material3.Surface {
+    io.github.rashkash103.hermes.ui.admin.AddForm(proposes = true, busy = false, keys = true) {}
+  }
+}
+
+@PreviewTest
+@PhonePreviews
+@Composable
 fun AdminFailed() = HermesTheme(dynamicColor = false) {
   io.github.rashkash103.hermes.ui.admin.SoulScreen(io.github.rashkash103.hermes.ui.admin.Loadable.Failed("Hermes' soul can't be read right now"), {})
 }

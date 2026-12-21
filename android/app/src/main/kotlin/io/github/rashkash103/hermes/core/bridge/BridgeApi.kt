@@ -448,6 +448,18 @@ class BridgeApi(
     approvalPost(creds, "/v1/hermes/curator", buildJsonObject { put("paused", paused) }, sign)
   }
 
+  /** Has the bridge's installer make [request] (POST /v1/hermes/install, approval key). */
+  suspend fun install(creds: BridgeCredentials, request: io.github.rashkash103.hermes.data.InstallRequest, sign: (ByteArray) -> ByteArray) =
+    GatewayJson.decodeFromString<io.github.rashkash103.hermes.data.InstallResult>(approvalPost(creds, "/v1/hermes/install", request.toJson(), sign))
+
+  /** What this user's phones did with their approval keys, newest first. */
+  suspend fun audit(creds: BridgeCredentials) =
+    GatewayJson.decodeFromString<io.github.rashkash103.hermes.data.AuditBody>(signed(creds, "GET", "/v1/audit", null)).entries
+
+  /** Which installer the bridge uses. */
+  suspend fun installer(creds: BridgeCredentials) =
+    GatewayJson.decodeFromString<io.github.rashkash103.hermes.data.InstallerInfo>(signed(creds, "GET", "/v1/hermes/installer", null))
+
   /**
    * Answers a sudo or secret request with its value, signed with the approval key the user just
    * unlocked (POST /v1/requests/{id}/value). The value goes only into this request's body.

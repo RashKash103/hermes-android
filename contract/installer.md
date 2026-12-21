@@ -1,0 +1,111 @@
+# The installer contract
+
+How the app adds, removes and turns on or off Hermes' MCP servers and plugins. The phone signs
+each change with its approval key (biometrics), and the bridge audits it, like the other admin
+edits. What carries the change out is the **installer**, which the bridge's config names:
+
+- `hermes` (the default): the bridge asks Hermes itself, through the gateway methods the official
+  clients use. The change is made in place and takes effect as each method says.
+- `plugin:<name>`: the bridge calls `plugin.<name>.install` on a Hermes plugin you provide. Use it
+  when Hermes' config is deployed from elsewhere (a config repository, say), where a change made in
+  place would be overwritten: the plugin can propose the change there instead, for review.
+
+The installer is chosen in config only, never discovered: a plugin can't make itself the installer.
+
+## Request
+
+`POST /v1/hermes/install`, signed with the approval key. The same object is the `params` of
+`plugin.<name>.install`.
+
+| field | for | |
+| --- | --- | --- |
+| `kind` | all | `mcp` or `plugin` |
+| `action` | all | `add`, `remove`, `enable` or `disable` |
+| `name` | all | the server's or plugin's name, as Hermes lists it |
+| `url` | `mcp` `add` | an HTTP MCP server's URL |
+| `command`, `args` | `mcp` `add` | a stdio MCP server's command and arguments (instead of `url`) |
+| `source` | `plugin` `add` | a git URL, or `owner/repo`, to install from |
+| `ref` | `plugin` `add` | optional: a tag, branch or commit |
+
+| `key` | `mcp` `add` | optional: the server's API key (one line, up to 4 KiB) |
+| `key_env` | `mcp` `add` with `command` and `key` | optional: the variable the server reads its key from |
+
+A key goes no further than the bridge in the clear, and never into the audit log:
+- The `hermes` installer hands it to Hermes, which keeps it in its own `.env`: as the server's
+  bearer token (HTTP), or through `mcp.servers.set_api_key` (stdio, under `key_env` if given).
+- An installer plugin never sees it. The bridge encrypts it with [age](https://age-encryption.org)
+  to the post-quantum public key in `HERMES_BRIDGE_KEY_RECIPIENT`, and sends instead:
+  - `key_name`: the variable it's stored under, `MCP_<NAME>_API_KEY` (the name in capitals, with
+    `-` and `.` as `_`);
+  - `key_age`: the armored ciphertext.
+
+  The plugin can store that anywhere, a config repository included. Without a public key, the
+  bridge refuses requests that carry a key.
+
+Keep the matching private key only where Hermes starts. There, `hermes-android-bridge decrypt-keys
+--identity FILE [--prefix MCP_] --out FILE DIR` decrypts each `NAME.age` file in DIR. A file name
+may carry a path before NAME, up to its last `..`, as a mounted ConfigMap's keys do. It writes
+`export NAME='value'` lines for a shell to source before running Hermes. Only names with an
+allowed prefix are taken, so a stored key can't replace an unrelated variable. A file that doesn't
+decrypt is reported and skipped.
+
+## Result
+
+```json
+{"status": "applied" | "proposed" | "failed", "message": "...", "url": "https://..."}
+```
+
+- `applied`: Hermes has the change now. `message` says anything left to do (a restart, a key to set).
+- `proposed`: the change awaits review elsewhere; `url` is where (a pull request, say).
+- `failed`: nothing changed; `message` says why.
+
+The bridge answers 200 with the result for `applied` and `proposed`, and 409 `not_applied` with the
+message for `failed`.
+
+`GET /v1/hermes/installer` (device key) says which installer is configured, so the app can say
+whether a change applies now or goes for review:
+
+```json
+{"installer": "hermes" | "plugin:<name>", "mcp_toggle": false, "keys": true}
+```
+
+`keys` is whether a new server may carry a key.
+
+`mcp_toggle` is whether `enable` and `disable` work for MCP servers: Hermes has no call for that,
+so the `hermes` installer refuses them; an installer plugin may support them.
+
+## The `hermes` installer
+
+What the bridge calls, in Hermes v1.0.8 (all served in serve mode):
+
+| request | Hermes |
+| --- | --- |
+| `mcp` `add` | `mcp.servers.add` with `config` `{url}` or `{command, args}`, then `reload.mcp` `{confirm: true}` |
+| `mcp` `remove` | `mcp.servers.remove`, then the same reload |
+| `plugin` `add` | `plugins.manage` `{action: install, identifier: source, ref, enable: true}` |
+| `plugin` `remove` | `plugins.manage` `{action: remove, name}` |
+| `plugin` `enable`/`disable` | `plugins.manage` `{action: toggle, key: name, enable}` |
+
+The reload is one-time consent, from the signed request, to reconnecting MCP. The bridge never
+sends `always`, which would turn that confirmation off for good. A plugin is installed without
+capability consent, so any capabilities it declares stay pending until granted on Hermes' side.
+
+None of these methods passes the WebSocket proxy: only this signed endpoint reaches them.
+
+## The hermes-android plugin as installer
+
+With `HERMES_BRIDGE_INSTALLER=plugin:hermes-android`, the plugin that ships with the bridge does no
+installing itself. It runs the command in `HERMES_ANDROID_INSTALLER_COMMAND`, which is set in
+Hermes' environment where it's deployed, so Hermes can't change it. The command gets the request
+(with `key_name` and `key_age`, never `key`) as JSON on stdin, and prints the result as its last
+line of output. That keeps a setup's own way of storing config out of this repository. Without the
+variable, every request fails.
+
+## Writing an installer plugin
+
+Register an RPC named `install` in a Hermes plugin (`ctx.register_rpc("install", handler)`), and
+set `HERMES_BRIDGE_INSTALLER=plugin:<plugin id>` on the bridge. The handler gets the request
+above as its params and returns the result. Return `failed` with a message for anything it won't
+do; an exception reaches the app as `failed` with the exception's message. A `url` must be https,
+or the bridge drops it. Keep the plugin's own credentials (a token for the config repository, say)
+in Hermes' environment, never in the request or the result.

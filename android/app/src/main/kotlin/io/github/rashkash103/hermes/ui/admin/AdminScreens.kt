@@ -19,12 +19,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,12 +41,14 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,6 +62,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
@@ -77,7 +85,10 @@ import io.github.rashkash103.hermes.data.AdminEdits
 import io.github.rashkash103.hermes.data.AdminRepository
 import io.github.rashkash103.hermes.data.EditOutcome
 import io.github.rashkash103.hermes.data.HermesUsage
+import io.github.rashkash103.hermes.data.AuditEntry
+import io.github.rashkash103.hermes.data.InstallRequest
 import io.github.rashkash103.hermes.data.InstalledPlugin
+import io.github.rashkash103.hermes.data.InstallerInfo
 import io.github.rashkash103.hermes.data.LearnedDetail
 import io.github.rashkash103.hermes.data.Learning
 import io.github.rashkash103.hermes.data.McpServer
@@ -108,14 +119,19 @@ sealed interface Loadable<out T> {
 /** What the Memory & learning screen shows. */
 data class LearningState(val learning: Learning, val status: MemoryStatus?)
 
-/** What the Plugins & MCP screen shows. */
-data class ExtensionsState(val plugins: List<InstalledPlugin>, val servers: List<McpServer>)
+/** What the Plugins & MCP screen shows. [installer] is null until known, and blank for a bridge too old to install. */
+data class ExtensionsState(val plugins: List<InstalledPlugin>, val servers: List<McpServer>, val installer: InstallerInfo? = InstallerInfo()) {
+  val canChange: Boolean get() = installer != null && installer.installer.isNotBlank()
+}
+
+/** One line for the snackbar, with a link to open when a change was proposed somewhere. */
+data class Notice(val text: String, val url: String? = null)
 
 @HiltViewModel
 class AdminViewModel @Inject constructor(private val repo: AdminRepository, private val edits: AdminEdits) : ViewModel() {
   /** One line for the snackbar after an edit: what happened, or why nothing did. */
-  private val _notice = MutableSharedFlow<String>(extraBufferCapacity = 4)
-  val notice: SharedFlow<String> = _notice.asSharedFlow()
+  private val _notice = MutableSharedFlow<Notice>(extraBufferCapacity = 4)
+  val notice: SharedFlow<Notice> = _notice.asSharedFlow()
   private val _busy = MutableStateFlow(false)
   val busy: StateFlow<Boolean> = _busy.asStateFlow()
 
@@ -128,13 +144,23 @@ class AdminViewModel @Inject constructor(private val repo: AdminRepository, priv
       _busy.value = false
     }
     when (outcome) {
-      EditOutcome.Done -> _notice.tryEmit(done)
+      EditOutcome.Done -> _notice.tryEmit(Notice(done))
+      is EditOutcome.Installed -> _notice.tryEmit(Notice(outcome.message.ifBlank { done }, outcome.url))
       EditOutcome.Cancelled -> Unit
-      is EditOutcome.Stale -> _notice.tryEmit("It changed elsewhere, so nothing was saved. Here's the latest.")
-      is EditOutcome.Failed -> _notice.tryEmit(outcome.message)
+      is EditOutcome.Stale -> _notice.tryEmit(Notice("It changed elsewhere, so nothing was saved. Here's the latest."))
+      is EditOutcome.Failed -> _notice.tryEmit(Notice(outcome.message))
     }
-    if (outcome == EditOutcome.Done || outcome is EditOutcome.Stale) reload()
-    return outcome == EditOutcome.Done
+    val made = outcome == EditOutcome.Done || outcome is EditOutcome.Installed
+    if (made || outcome is EditOutcome.Stale) reload()
+    return made
+  }
+
+  /** Adds, removes or switches an MCP server or plugin; [onDone] runs once it's made or proposed. */
+  fun install(request: InstallRequest, onDone: () -> Unit = {}) {
+    val proposes = (_extensions.value as? Loadable.Ready)?.value?.installer?.proposes == true
+    viewModelScope.launch {
+      if (edit("Done.", ::loadExtensions) { edits.install(request, proposes) }) onDone()
+    }
   }
 
   /** Saves [text] as the soul; [onSaved] runs once it's saved. */
@@ -192,7 +218,12 @@ class AdminViewModel @Inject constructor(private val repo: AdminRepository, priv
 
   fun loadSoul() = load(_soul) { repo.soul() }
 
-  fun loadExtensions() = load(_extensions) { ExtensionsState(repo.plugins(), repo.mcpServers()) }
+  private val _activity = MutableStateFlow<Loadable<List<AuditEntry>>>(Loadable.Loading)
+  val activity: StateFlow<Loadable<List<AuditEntry>>> = _activity.asStateFlow()
+
+  fun loadActivity() = load(_activity) { edits.activity() }
+
+  fun loadExtensions() = load(_extensions) { ExtensionsState(repo.plugins(), repo.mcpServers(), edits.installer()) }
 
   fun open(node: Learning.Node) {
     _detail.value = Loadable.Loading
@@ -312,7 +343,7 @@ fun LearningRoute(onBack: () -> Unit, onReview: () -> Unit, viewModel: AdminView
   val detail by viewModel.detail.collectAsStateWithLifecycle()
   val busy by viewModel.busy.collectAsStateWithLifecycle()
   val snackbar = remember { SnackbarHostState() }
-  LaunchedEffect(Unit) { viewModel.notice.collect { snackbar.showSnackbar(it) } }
+  NoticeEffect(viewModel, snackbar)
   LearningScreen(state, onBack, viewModel::loadLearning, viewModel::open, onReview, snackbar = snackbar, busy = busy, onPauseCurator = viewModel::pauseCurator)
   detail?.let { d -> DetailSheet(d, busy, viewModel::closeDetail, viewModel::editMemory, viewModel::forgetMemory) }
 }
@@ -598,7 +629,7 @@ fun SoulRoute(onBack: () -> Unit, viewModel: AdminViewModel = hiltViewModel()) {
   val state by viewModel.soul.collectAsStateWithLifecycle()
   val busy by viewModel.busy.collectAsStateWithLifecycle()
   val snackbar = remember { SnackbarHostState() }
-  LaunchedEffect(Unit) { viewModel.notice.collect { snackbar.showSnackbar(it) } }
+  NoticeEffect(viewModel, snackbar)
   SoulScreen(state, onBack, viewModel::loadSoul, snackbar, busy, viewModel::saveSoul)
 }
 
@@ -676,25 +707,82 @@ fun SoulScreen(
 
 // ---------- Plugins & MCP ----------
 
+/** Shows each notice in [snackbar], with "Open" for a proposal's link. */
+@Composable
+private fun NoticeEffect(viewModel: AdminViewModel, snackbar: SnackbarHostState) {
+  val uri = LocalUriHandler.current
+  LaunchedEffect(Unit) {
+    viewModel.notice.collect { n ->
+      val result = snackbar.showSnackbar(n.text, actionLabel = n.url?.let { "Open" }, withDismissAction = n.url != null)
+      if (result == SnackbarResult.ActionPerformed) n.url?.let { runCatching { uri.openUri(it) } }
+    }
+  }
+}
+
 @Composable
 fun ExtensionsRoute(onBack: () -> Unit, viewModel: AdminViewModel = hiltViewModel()) {
   LaunchedEffect(Unit) { viewModel.loadExtensions() }
   val state by viewModel.extensions.collectAsStateWithLifecycle()
-  ExtensionsScreen(state, onBack, viewModel::loadExtensions)
+  val busy by viewModel.busy.collectAsStateWithLifecycle()
+  val snackbar = remember { SnackbarHostState() }
+  NoticeEffect(viewModel, snackbar)
+  ExtensionsScreen(state, onBack, viewModel::loadExtensions, snackbar = snackbar, busy = busy, onInstall = viewModel::install)
 }
 
+/** Which row's sheet is open: a server or a plugin, by name. */
+private sealed interface Picked {
+  data class Server(val name: String) : Picked
+
+  data class Plugin(val name: String) : Picked
+}
+
+/** The app talks to Hermes through this plugin, so it isn't switched off or removed from here. */
+private const val OWN_PLUGIN = "hermes-android"
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun ExtensionsScreen(state: Loadable<ExtensionsState>, onBack: () -> Unit, onRefresh: () -> Unit = {}) {
-  val subtitle = (state as? Loadable.Ready)?.value?.let { s -> "${s.plugins.count { it.enabled }} of ${s.plugins.size} plugins on · ${plural(s.servers.size, "MCP server")}" }
-  AdminScaffold("Plugins & MCP", subtitle, "extensions", onBack, false, onRefresh) {
+fun ExtensionsScreen(
+  state: Loadable<ExtensionsState>,
+  onBack: () -> Unit,
+  onRefresh: () -> Unit = {},
+  snackbar: SnackbarHostState? = null,
+  busy: Boolean = false,
+  startAdding: Boolean = false,
+  onInstall: (InstallRequest, () -> Unit) -> Unit = { _, _ -> },
+) {
+  val ready = (state as? Loadable.Ready)?.value
+  val subtitle = ready?.let { s -> "${s.plugins.count { it.enabled }} of ${s.plugins.size} plugins on · ${plural(s.servers.size, "MCP server")}" }
+  var adding by rememberSaveable { mutableStateOf(startAdding) }
+  var picked by remember { mutableStateOf<Picked?>(null) }
+  AdminScaffold(
+    "Plugins & MCP", subtitle, "extensions", onBack, false, onRefresh, snackbar,
+    actions = {
+      if (ready?.canChange == true) {
+        FilledTonalButton(onClick = { adding = true }, enabled = !busy, modifier = Modifier.padding(end = 8.dp).testTag("extensions-add")) {
+          Icon(painterResource(R.drawable.ic_add), null, Modifier.size(18.dp))
+          Spacer(Modifier.width(6.dp))
+          Text("Add")
+        }
+      }
+    },
+  ) {
     Loaded(state, onRefresh) { s ->
       LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        installerNote(s)?.let { note ->
+          item {
+            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+              Text(note, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp).testTag("installer-note"))
+            }
+          }
+        }
         item { Header("MCP servers") }
         if (s.servers.isEmpty()) {
           item { Text("No MCP servers.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(4.dp)) }
         }
         items(s.servers, key = { "mcp-" + it.name }) { m ->
           SegmentedListItem(
+            onClick = { picked = Picked.Server(m.name) },
+            enabled = s.canChange,
             shapes = ListItemDefaults.segmentedShapes(index = s.servers.indexOf(m), count = s.servers.size),
             leadingContent = { Icon(painterResource(R.drawable.ic_cable), null) },
             supportingContent = {
@@ -707,6 +795,8 @@ fun ExtensionsScreen(state: Loadable<ExtensionsState>, onBack: () -> Unit, onRef
         item { Header("Plugins") }
         items(s.plugins, key = { "plugin-" + it.name }) { p ->
           SegmentedListItem(
+            onClick = { picked = Picked.Plugin(p.name) },
+            enabled = s.canChange,
             shapes = ListItemDefaults.segmentedShapes(index = s.plugins.indexOf(p), count = s.plugins.size),
             supportingContent = {
               Column {
@@ -720,6 +810,186 @@ fun ExtensionsScreen(state: Loadable<ExtensionsState>, onBack: () -> Unit, onRef
         }
       }
     }
+  }
+  val s = ready ?: return
+  if (adding) AddSheet(s.installer?.proposes == true, s.installer?.keys == true, busy, onDismiss = { adding = false }) { r -> onInstall(r) { adding = false } }
+  when (val p = picked) {
+    is Picked.Server -> s.servers.firstOrNull { it.name == p.name }?.let { m ->
+      ItemSheet(
+        title = m.name,
+        detail = listOfNotNull(m.transport.uppercase(), m.target).joinToString(" · "),
+        on = m.enabled,
+        canToggle = s.installer?.mcpToggle == true,
+        canRemove = true,
+        busy = busy,
+        onDismiss = { picked = null },
+      ) { action -> onInstall(InstallRequest(InstallRequest.Kind.MCP, action, m.name)) { picked = null } }
+    } ?: run { picked = null }
+    is Picked.Plugin -> s.plugins.firstOrNull { it.name == p.name }?.let { pl ->
+      val own = pl.name == OWN_PLUGIN
+      ItemSheet(
+        title = pl.name,
+        detail = pl.description,
+        on = pl.enabled,
+        canToggle = !own,
+        canRemove = !own && pl.source != "bundled",
+        note = if (own) "The app talks to Hermes through this plugin, so it stays on." else null,
+        busy = busy,
+        onDismiss = { picked = null },
+      ) { action -> onInstall(InstallRequest(InstallRequest.Kind.PLUGIN, action, pl.name)) { picked = null } }
+    } ?: run { picked = null }
+    null -> Unit
+  }
+}
+
+private fun installerNote(s: ExtensionsState): String? = when {
+  s.installer == null -> null
+  !s.canChange -> "Update the bridge to add or remove these from the phone."
+  s.installer.proposes -> "Changes here are proposed for review, and reach Hermes once they're accepted."
+  else -> null
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ItemSheet(
+  title: String,
+  detail: String,
+  on: Boolean,
+  canToggle: Boolean,
+  canRemove: Boolean,
+  busy: Boolean,
+  note: String? = null,
+  onDismiss: () -> Unit,
+  onAction: (InstallRequest.Action) -> Unit,
+) {
+  ModalBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.testTag("extension-sheet")) {
+    Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+      Text(title, style = MaterialTheme.typography.headlineSmall)
+      if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+      note?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (canToggle) {
+          OutlinedButton(
+            onClick = { onAction(if (on) InstallRequest.Action.DISABLE else InstallRequest.Action.ENABLE) },
+            enabled = !busy,
+            modifier = Modifier.testTag("extension-toggle"),
+          ) { Text(if (on) "Turn off" else "Turn on") }
+        }
+        if (canRemove) {
+          Button(
+            onClick = { onAction(InstallRequest.Action.REMOVE) },
+            enabled = !busy,
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
+            modifier = Modifier.testTag("extension-remove"),
+          ) {
+            Icon(painterResource(R.drawable.ic_delete), null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Remove")
+          }
+        }
+      }
+      if (busy) LoadingIndicator(Modifier.align(Alignment.CenterHorizontally))
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun AddSheet(proposes: Boolean, keys: Boolean, busy: Boolean, onDismiss: () -> Unit, onAdd: (InstallRequest) -> Unit) {
+  ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), modifier = Modifier.testTag("extension-add-sheet")) {
+    AddForm(proposes, busy, keys = keys, onAdd = onAdd)
+  }
+}
+
+/** What to add: an MCP server by URL or command, or a plugin from git. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun AddForm(proposes: Boolean, busy: Boolean, keys: Boolean = false, onAdd: (InstallRequest) -> Unit) {
+  var plugin by rememberSaveable { mutableStateOf(false) }
+  var name by rememberSaveable { mutableStateOf("") }
+  var target by rememberSaveable { mutableStateOf("") }
+  var ref by rememberSaveable { mutableStateOf("") }
+  // Not saved across recreation: a key shouldn't sit in saved state.
+  var key by remember { mutableStateOf("") }
+  var keyEnv by rememberSaveable { mutableStateOf("") }
+  val command = target.isNotBlank() && !target.trim().startsWith("http")
+  val request = if (plugin) InstallRequest.addPlugin(target, ref, name) else InstallRequest.addMcp(name, target, key, if (command) keyEnv else "")
+  Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 32.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Text("Add to Hermes", style = MaterialTheme.typography.headlineSmall)
+    Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween), modifier = Modifier.fillMaxWidth()) {
+      ToggleButton(
+        checked = !plugin,
+        onCheckedChange = { plugin = false },
+        shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
+        modifier = Modifier.weight(1f).testTag("add-mcp"),
+      ) { Text("MCP server") }
+      ToggleButton(
+        checked = plugin,
+        onCheckedChange = { plugin = true },
+        shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+        modifier = Modifier.weight(1f).testTag("add-plugin"),
+      ) { Text("Plugin") }
+    }
+    if (plugin) {
+      OutlinedTextField(
+        value = target, onValueChange = { target = it }, singleLine = true, enabled = !busy,
+        label = { Text("Repository") }, placeholder = { Text("owner/repo or https://…") },
+        modifier = Modifier.fillMaxWidth().testTag("add-source"),
+      )
+      OutlinedTextField(
+        value = ref, onValueChange = { ref = it }, singleLine = true, enabled = !busy,
+        label = { Text("Version (optional)") }, placeholder = { Text("A tag, branch or commit") },
+        modifier = Modifier.fillMaxWidth().testTag("add-ref"),
+      )
+      Text(
+        "A plugin runs its code inside Hermes, so install only ones you trust. If it asks for extra permissions, grant them on Hermes' side.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    } else {
+      OutlinedTextField(
+        value = name, onValueChange = { name = it }, singleLine = true, enabled = !busy,
+        label = { Text("Name") }, placeholder = { Text("weather") },
+        modifier = Modifier.fillMaxWidth().testTag("add-name"),
+      )
+      OutlinedTextField(
+        value = target, onValueChange = { target = it }, singleLine = true, enabled = !busy,
+        label = { Text("URL or command") }, placeholder = { Text("https://… or npx -y some-server") },
+        modifier = Modifier.fillMaxWidth().testTag("add-target"),
+      )
+      if (keys) {
+        OutlinedTextField(
+          value = key, onValueChange = { key = it }, singleLine = true, enabled = !busy,
+          label = { Text("API key (optional)") },
+          visualTransformation = PasswordVisualTransformation(),
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+          modifier = Modifier.fillMaxWidth().testTag("add-key"),
+        )
+        if (command && key.isNotBlank()) {
+          OutlinedTextField(
+            value = keyEnv, onValueChange = { keyEnv = it.uppercase() }, singleLine = true, enabled = !busy,
+            label = { Text("Variable it reads the key from (optional)") }, placeholder = { Text("GITHUB_TOKEN") },
+            modifier = Modifier.fillMaxWidth().testTag("add-key-env"),
+          )
+        }
+        Text(
+          if (proposes) "The bridge encrypts the key before proposing it, so only Hermes' deployment can read it." else "Hermes keeps the key in its own settings.",
+          style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      } else {
+        Text(
+          "This bridge can't take keys. If the server needs one, set it on Hermes' side.",
+          style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+    }
+    Button(onClick = { request?.let(onAdd) }, enabled = !busy && request != null, modifier = Modifier.fillMaxWidth().testTag("add-confirm")) {
+      Text(if (proposes) "Propose" else if (plugin) "Install plugin" else "Add server")
+    }
+    Text(
+      if (proposes) "Proposing asks for biometrics, and opens it for review." else "Adding asks for biometrics.",
+      style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    if (busy) LoadingIndicator(Modifier.align(Alignment.CenterHorizontally))
   }
 }
 
@@ -738,6 +1008,45 @@ private fun Header(text: String) {
 @Composable
 private fun StatusText(text: String, good: Boolean) {
   Text(text, style = MaterialTheme.typography.labelLarge, color = if (good) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+// ---------- Activity ----------
+
+@Composable
+fun ActivityRoute(onBack: () -> Unit, viewModel: AdminViewModel = hiltViewModel()) {
+  LaunchedEffect(Unit) { viewModel.loadActivity() }
+  val state by viewModel.activity.collectAsStateWithLifecycle()
+  ActivityScreen(state, onBack, viewModel::loadActivity)
+}
+
+/** What was approved, changed and installed from these phones, newest first: the bridge's audit log. */
+@Composable
+fun ActivityScreen(state: Loadable<List<AuditEntry>>, onBack: () -> Unit, onRefresh: () -> Unit = {}) {
+  AdminScaffold("Activity", "What your phones approved and changed", "activity", onBack, false, onRefresh) {
+    Loaded(state, onRefresh) { entries ->
+      LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        if (entries.isEmpty()) {
+          item { Text("Nothing yet. Approvals, edits and installs show up here.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(4.dp)) }
+        }
+        itemsIndexed(entries) { i, e ->
+          SegmentedListItem(
+            shapes = ListItemDefaults.segmentedShapes(index = i, count = entries.size),
+            supportingContent = {
+              Column {
+                val lines = e.detail.lines().map { it.trim() }.filter { it.isNotEmpty() }.take(3)
+                if (lines.isNotEmpty()) Text(lines.joinToString("\n"), maxLines = 4, overflow = TextOverflow.Ellipsis)
+                Text(
+                  (if (e.thisDevice) "This phone" else e.device) + " · " + lastRun(e.at),
+                  style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            },
+            modifier = Modifier.testTag("activity-$i"),
+          ) { Text(e.title) }
+        }
+      }
+    }
+  }
 }
 
 // ---------- words ----------

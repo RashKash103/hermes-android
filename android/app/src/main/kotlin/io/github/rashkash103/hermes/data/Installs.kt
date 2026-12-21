@@ -1,0 +1,134 @@
+package io.github.rashkash103.hermes.data
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+
+/** One change to Hermes' MCP servers or plugins, as POST /v1/hermes/install takes it (contract/installer.md). */
+data class InstallRequest(
+  val kind: Kind,
+  val action: Action,
+  val name: String,
+  val url: String? = null,
+  val command: String? = null,
+  val args: List<String> = emptyList(),
+  val source: String? = null,
+  val ref: String? = null,
+  /** An MCP server's API key: sent once, signed, to the bridge, which hands it on encrypted or to Hermes. */
+  val key: String? = null,
+  /** The variable a command server reads its key from, if it has a name of its own. */
+  val keyEnv: String? = null,
+) {
+  override fun toString() = "InstallRequest($kind, $action, $name${if (key != null) ", with a key" else ""})"
+
+  enum class Kind(val wire: String) { MCP("mcp"), PLUGIN("plugin") }
+
+  enum class Action(val wire: String) { ADD("add"), REMOVE("remove"), ENABLE("enable"), DISABLE("disable") }
+
+  fun toJson(): JsonObject = buildJsonObject {
+    put("kind", kind.wire)
+    put("action", action.wire)
+    put("name", name)
+    url?.let { put("url", it) }
+    command?.let { put("command", it) }
+    if (args.isNotEmpty()) putJsonArray("args") { args.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }
+    source?.let { put("source", it) }
+    ref?.let { put("ref", it) }
+    key?.let { put("key", it) }
+    keyEnv?.let { put("key_env", it) }
+  }
+
+  companion object {
+    private val NAME = Regex("^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+
+    fun validName(name: String) = NAME.matches(name)
+
+    /**
+     * An MCP server from what the user typed: an http(s) URL, or a command line split on spaces
+     * (no quoting: a stdio server's arguments are rarely more than paths and flags).
+     */
+    fun addMcp(name: String, target: String, key: String = "", keyEnv: String = ""): InstallRequest? {
+      val t = target.trim()
+      if (!validName(name.trim()) || t.isEmpty()) return null
+      val k = key.trim().ifEmpty { null }
+      if (k != null && (k.length > 4096 || k.any { it == '\n' || it == '\r' })) return null
+      if (t.startsWith("https://") || t.startsWith("http://")) {
+        return if (t.any { it.isWhitespace() }) null else InstallRequest(Kind.MCP, Action.ADD, name.trim(), url = t, key = k)
+      }
+      val env = keyEnv.trim().ifEmpty { null }
+      if (env != null && (k == null || !Regex("^[A-Z][A-Z0-9_]{0,127}$").matches(env))) return null
+      val words = t.split(Regex("\\s+"))
+      return InstallRequest(Kind.MCP, Action.ADD, name.trim(), command = words.first(), args = words.drop(1), key = k, keyEnv = env)
+    }
+
+    /** A plugin from a git https URL or owner/repo, named after its repository unless [name] is given. */
+    fun addPlugin(source: String, ref: String = "", name: String = ""): InstallRequest? {
+      val s = source.trim().removeSuffix("/")
+      val ok = (s.startsWith("https://") && s.none { it.isWhitespace() }) || Regex("^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$").matches(s)
+      if (!ok) return null
+      val r = ref.trim()
+      if (r.isNotEmpty() && !Regex("^[A-Za-z0-9][A-Za-z0-9_./-]{0,127}$").matches(r)) return null
+      val n = name.trim().ifEmpty { s.substringAfterLast('/').removeSuffix(".git") }
+      if (!validName(n)) return null
+      return InstallRequest(Kind.PLUGIN, Action.ADD, n, source = s, ref = r.ifEmpty { null })
+    }
+  }
+}
+
+/** How the installer took a change: applied now, or proposed for review at [url]. */
+@Serializable
+data class InstallResult(val status: String, val message: String = "", val url: String? = null)
+
+/** Which installer the bridge uses (GET /v1/hermes/installer). */
+@Serializable
+data class InstallerInfo(
+  val installer: String = "hermes",
+  @SerialName("mcp_toggle") val mcpToggle: Boolean = false,
+  /** Whether a new server may carry an API key. */
+  val keys: Boolean = false,
+) {
+  /** Changes go for review somewhere rather than into Hermes right away. */
+  val proposes: Boolean get() = installer.startsWith("plugin:")
+}
+
+/** One thing a phone did with its approval key, as the bridge recorded it (GET /v1/audit). */
+@Serializable
+data class AuditEntry(
+  val at: String,
+  val device: String,
+  @SerialName("this_device") val thisDevice: Boolean = false,
+  val action: String,
+  val detail: String = "",
+) {
+  /** What happened, in words. */
+  val title: String get() = when {
+    action.startsWith("hermes.install.") -> {
+      val (kind, verb) = action.removePrefix("hermes.install.").split('.').let { it.getOrElse(0) { "" } to it.getOrElse(1) { "" } }
+      val what = if (kind == "mcp") "an MCP server" else "a plugin"
+      when (verb) {
+        "add" -> "Added $what"
+        "remove" -> "Removed $what"
+        "enable" -> "Turned on $what"
+        "disable" -> "Turned off $what"
+        else -> action
+      }
+    }
+    action == "hermes.soul" -> "Changed Hermes' soul"
+    action == "hermes.memory.edit" -> "Changed a memory"
+    action == "hermes.memory.forget" -> "Made Hermes forget something"
+    action == "hermes.curator" -> "Paused or resumed the curator"
+    action.startsWith("approval.") -> "Answered an approval: ${action.removePrefix("approval.")}"
+    action.endsWith(".answer") -> "Answered Hermes' ${action.removeSuffix(".answer")} request"
+    action.startsWith("memory.") -> "Memory to review: ${action.removePrefix("memory.")}"
+    action == "rollback.restore" -> "Restored a checkpoint"
+    action == "device.invite" -> "Invited a phone"
+    action == "device.revoke" -> "Removed a phone"
+    else -> action
+  }
+}
+
+@Serializable
+internal data class AuditBody(val entries: List<AuditEntry> = emptyList())

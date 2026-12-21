@@ -84,6 +84,7 @@ class SettingsActions(
   val onLearning: () -> Unit = {},
   val onSoul: () -> Unit = {},
   val onExtensions: () -> Unit = {},
+  val onActivity: () -> Unit = {},
 )
 
 @HiltViewModel
@@ -155,13 +156,14 @@ fun SettingsRoute(
   onLearning: () -> Unit = {},
   onSoul: () -> Unit = {},
   onExtensions: () -> Unit = {},
+  onActivity: () -> Unit = {},
   viewModel: SettingsViewModel = hiltViewModel(),
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
   SettingsScreen(
     state,
     onBack,
-    SettingsActions(viewModel::setUseHermesColors, viewModel::setThinkingWords, viewModel::setThinkingFaces, viewModel::setAutoFile, onUnpair, onDevices, onMemory, onUsage, onLearning, onSoul, onExtensions),
+    SettingsActions(viewModel::setUseHermesColors, viewModel::setThinkingWords, viewModel::setThinkingFaces, viewModel::setAutoFile, onUnpair, onDevices, onMemory, onUsage, onLearning, onSoul, onExtensions, onActivity),
     certificate = { ClientCertificateSection(Modifier.padding(bottom = 16.dp)) },
   )
 }
@@ -272,12 +274,20 @@ fun SettingsScreen(state: SettingsUiState, onBack: (() -> Unit)?, actions: Setti
       }
       SegmentedListItem(
         onClick = actions.onDevices,
-        shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
+        shapes = ListItemDefaults.segmentedShapes(index = 0, count = 2),
         leadingContent = { Icon(painterResource(R.drawable.ic_devices), null) },
         supportingContent = { Text("Add a phone, or remove one you no longer use. Your settings follow you.") },
         trailingContent = { Icon(painterResource(R.drawable.ic_chevron_right), null) },
-        modifier = Modifier.padding(bottom = 16.dp).testTag("settings-devices"),
+        modifier = Modifier.testTag("settings-devices"),
       ) { Text("Devices") }
+      SegmentedListItem(
+        onClick = actions.onActivity,
+        shapes = ListItemDefaults.segmentedShapes(index = 1, count = 2),
+        leadingContent = { Icon(painterResource(R.drawable.ic_history), null) },
+        supportingContent = { Text("What your phones approved, changed and installed.") },
+        trailingContent = { Icon(painterResource(R.drawable.ic_chevron_right), null) },
+        modifier = Modifier.padding(top = 2.dp, bottom = 16.dp).testTag("settings-activity"),
+      ) { Text("Activity") }
       certificate()
       OutlinedButton(onClick = actions.onUnpair, modifier = Modifier.testTag("settings-unpair")) { Text("Unpair this phone") }
       state.versions?.let { v ->

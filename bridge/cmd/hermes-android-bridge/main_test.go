@@ -6,12 +6,17 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/RashKash103/hermes-android/bridge/internal/config"
+
+	"filippo.io/age"
+
+	"github.com/RashKash103/hermes-android/bridge/internal/keys"
 )
 
 func TestCLI(t *testing.T) {
@@ -110,5 +115,43 @@ func TestServeListensBeforeTheGatewayAnswers(t *testing.T) {
 		}
 	case <-time.After(15 * time.Second):
 		t.Fatal("serve didn't stop")
+	}
+}
+
+// decrypt-keys needs no configuration, and leaves a file only its owner can read.
+func TestDecryptKeys(t *testing.T) {
+	id, err := age.GenerateHybridIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	in := filepath.Join(dir, "in")
+	if err := os.Mkdir(in, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ct, err := keys.Encrypt(id.Recipient(), "sk-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(in, "secrets..MCP_A_API_KEY.age"), []byte(ct), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	idFile, out := filepath.Join(dir, "id"), filepath.Join(dir, "env")
+	if err := os.WriteFile(idFile, []byte(id.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var sink strings.Builder
+	if err := run([]string{"decrypt-keys", "--identity", idFile, "--out", out, in}, &sink, func(string) string { return "" }); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(out)
+	if err != nil || string(b) != "export MCP_A_API_KEY='sk-1'\n" {
+		t.Fatalf("%q %v", b, err)
+	}
+	if st, _ := os.Stat(out); st.Mode().Perm() != 0o600 {
+		t.Fatalf("mode %v", st.Mode())
+	}
+	if err := run([]string{"decrypt-keys", in}, &sink, func(string) string { return "" }); err == nil {
+		t.Fatal("missing flags accepted")
 	}
 }

@@ -236,6 +236,10 @@ object AppModule {
           bridge.changeMemory(creds, id, content, sign)
         override suspend fun pauseCurator(creds: BridgeCredentials, paused: Boolean, sign: (ByteArray) -> ByteArray) =
           bridge.pauseCurator(creds, paused, sign)
+        override suspend fun install(creds: BridgeCredentials, request: io.github.rashkash103.hermes.data.InstallRequest, sign: (ByteArray) -> ByteArray) =
+          bridge.install(creds, request, sign)
+        override suspend fun installer(creds: BridgeCredentials) = bridge.installer(creds)
+        override suspend fun audit(creds: BridgeCredentials) = bridge.audit(creds)
       },
       credentials = { settings.currentCredentials() },
       newSignature = { (signer as KeystoreSigner).approvalSignature() },
