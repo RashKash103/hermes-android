@@ -19,12 +19,17 @@ import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalSize
 import androidx.glance.action.Action
+import androidx.glance.action.ActionParameters
 import androidx.glance.action.clickable
+import androidx.glance.appwidget.CircularProgressIndicator
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
+import androidx.glance.appwidget.action.ActionCallback
+import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
+import androidx.glance.appwidget.components.CircleIconButton
 import androidx.glance.appwidget.components.Scaffold
 import androidx.glance.appwidget.components.TitleBar
 import androidx.glance.appwidget.cornerRadius
@@ -38,9 +43,9 @@ import androidx.glance.layout.Column
 import androidx.glance.layout.ContentScale
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxHeight
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
-import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
@@ -57,7 +62,11 @@ import io.github.rashkash103.hermes.data.ArtifactImages
 import io.github.rashkash103.hermes.ui.artifacts.Dashboard
 import io.github.rashkash103.hermes.ui.artifacts.countdown
 import java.io.File
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -91,9 +100,20 @@ data class WidgetDashboard(
   val rows: List<WidgetRow> = emptyList(),
   val updatedAt: Long = 0,
   val stale: Boolean = false,
+  /** Its refresh button was pressed and the answer hasn't come. */
+  val busy: Boolean = false,
+  /** When what it shows was drawn: its script's last run, or its last revision. Milliseconds. */
+  val drawnAt: Long? = null,
+  /** Why its script gave nothing newer. */
+  val problem: String? = null,
 ) {
   companion object {
     const val MAX = 8
+
+    /** From what the bridge answered; null: not there. */
+    internal fun of(artifactId: String, a: io.github.rashkash103.hermes.core.bridge.StoredArtifact?, oldTitle: String, now: Long): WidgetDashboard =
+      of(artifactId, a?.title ?: oldTitle, a?.content?.takeIf { a.kind == "dashboard" }, now)
+        .copy(drawnAt = (a?.refreshedAt ?: a?.updatedAt)?.let { (it * 1000).toLong() }, problem = a?.problem)
 
     /** From a dashboard's JSON; null content: not there. Its first stats, gallery and list-like section. */
     fun of(artifactId: String, title: String, content: String?, now: Long): WidgetDashboard {
@@ -244,6 +264,25 @@ class DashboardWidgetReceiver : GlanceAppWidgetReceiver() {
   }
 }
 
+/** The refresh button: shows it's at work, then has [WidgetRefresh] run the dashboard's script. */
+class RefreshDashboard : ActionCallback {
+  override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+    val widget = GlanceAppWidgetManager(context).getAppWidgetId(glanceId)
+    val store = DashboardWidgetStore(context)
+    withContext(Dispatchers.IO) { store.read(widget)?.let { store.write(widget, it.copy(busy = true)) } }
+    WidgetRefresh.press(context, widget)
+    DashboardWidget().update(context, glanceId)
+  }
+}
+
+/** "Updated 10:42", with the day when it wasn't today. Null when that isn't known. */
+internal fun drawnLabel(drawnAt: Long?, now: Instant, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String? {
+  val at = Instant.ofEpochMilli(drawnAt ?: return null).atZone(zone)
+  val time = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale).format(at)
+  val day = if (at.toLocalDate() == now.atZone(zone).toLocalDate()) "" else DateTimeFormatter.ofPattern("MMM d", locale).format(at) + ", "
+  return "Updated $day$time"
+}
+
 /** Opens the app on Threads, where the dashboard is pinned. */
 private fun openApp(context: Context): Action =
   actionStartActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -261,23 +300,60 @@ private fun DashboardContent(context: Context, s: WidgetDashboard, covers: Map<S
   }
   val short = height < DashboardWidget.MEDIUM.height
   Scaffold(
-    titleBar = if (short) null else ({ TitleBar(startIcon = ImageProvider(R.drawable.ic_dashboard), title = s.title.ifEmpty { "Dashboard" }) }),
+    titleBar = if (short) null else ({ TitleBar(startIcon = ImageProvider(R.drawable.ic_dashboard), title = s.title.ifEmpty { "Dashboard" }, actions = { if (s.paired) RefreshButton(s) }) }),
     modifier = GlanceModifier.clickable(openApp(context)),
   ) {
-    if (short) Spacer(GlanceModifier.height(12.dp))
-    when {
-      !s.paired -> Note(context, "Open Hermes to pair it with your bridge.")
-      !s.found -> Note(context, if (s.stale) "Couldn't reach the bridge." else "This dashboard isn't kept by Hermes' plugin yet.")
-      s.stats.isEmpty() && s.tiles.isEmpty() && s.rows.isEmpty() -> Note(context, "Nothing to show here; open it in the app.")
-      else -> LazyColumn(GlanceModifier.fillMaxSize()) {
-        if (s.stats.isNotEmpty()) item { StatRow(context, s.stats) }
-        items(s.tiles, itemId = { ("t" + it.title + it.date).hashCode().toLong() }) { t ->
-          TileRow(context, t, t.image?.let { covers[it] }, today)
+    // No title bar to hold the button there: it goes beside the list, which keeps its height.
+    Row(GlanceModifier.fillMaxSize().padding(top = if (short) 12.dp else 0.dp)) {
+      Box(GlanceModifier.defaultWeight().fillMaxHeight()) { DashboardList(context, s, covers, today) }
+      if (short && s.paired) RefreshButton(s)
+    }
+  }
+}
+
+/** What it shows, or why there's nothing. */
+@Composable
+private fun DashboardList(context: Context, s: WidgetDashboard, covers: Map<String, Bitmap>, today: LocalDate) {
+  when {
+    !s.paired -> Note(context, "Open Hermes to pair it with your bridge.")
+    !s.found -> Note(context, if (s.stale) "Couldn't reach the bridge." else "This dashboard isn't kept by Hermes' plugin yet.")
+    s.stats.isEmpty() && s.tiles.isEmpty() && s.rows.isEmpty() -> Note(context, "Nothing to show here; open it in the app.")
+    else -> LazyColumn(GlanceModifier.fillMaxSize()) {
+      if (s.stats.isNotEmpty()) item { StatRow(context, s.stats) }
+      items(s.tiles, itemId = { ("t" + it.title + it.date).hashCode().toLong() }) { t ->
+        TileRow(context, t, t.image?.let { covers[it] }, today)
+      }
+      items(s.rows, itemId = { ("r" + it.title + it.meta).hashCode().toLong() }) { RowItem(context, it) }
+      if (s.stale) item { Note(context, "Couldn't reach the bridge; this may be old.") }
+      s.problem?.let { why -> item { Note(context, "Couldn't refresh: $why") } }
+      drawnLabel(s.drawnAt, Instant.now())?.let { label ->
+        item {
+          Text(
+            label,
+            style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 12.sp),
+            maxLines = 1,
+            modifier = GlanceModifier.fillMaxWidth().padding(horizontal = 4.dp),
+          )
         }
-        items(s.rows, itemId = { ("r" + it.title + it.meta).hashCode().toLong() }) { RowItem(context, it) }
-        if (s.stale) item { Note(context, "Couldn't reach the bridge; this may be old.") }
       }
     }
+  }
+}
+
+@Composable
+private fun RefreshButton(s: WidgetDashboard) {
+  if (s.busy) {
+    Box(GlanceModifier.size(48.dp).semantics { contentDescription = "Refreshing" }, contentAlignment = Alignment.Center) {
+      CircularProgressIndicator(GlanceModifier.size(24.dp), color = GlanceTheme.colors.primary)
+    }
+  } else {
+    CircleIconButton(
+      imageProvider = ImageProvider(R.drawable.ic_refresh),
+      contentDescription = "Refresh",
+      onClick = actionRunCallback<RefreshDashboard>(),
+      backgroundColor = null,
+      contentColor = GlanceTheme.colors.onSurface,
+    )
   }
 }
 
@@ -401,6 +477,7 @@ private fun CompactLine(context: Context, s: WidgetDashboard, today: LocalDate) 
     (next?.let { tileLabel(it, today) } ?: stat?.value)?.let {
       Text(it, style = TextStyle(color = GlanceTheme.colors.primary, fontSize = 13.sp, fontWeight = FontWeight.Medium), maxLines = 1)
     }
+    if (s.paired) RefreshButton(s)
   }
 }
 

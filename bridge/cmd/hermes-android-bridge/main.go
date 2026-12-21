@@ -233,6 +233,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 		Threads:    &threads.Client{Dialer: dialer, ApprovalOpen: watcher.ApprovalOpen},
 		Memory:     &memwrites.Store{Home: cfg.HermesHome, Dialer: dialer},
 		Hermes:     &hermesadmin.Client{Dialer: dialer},
+		Refresher:  &hermesadmin.Client{Dialer: dialer},
 		Installer:  inst,
 		Artifacts:  filepath.Join(cfg.HermesHome, "hermes-android", "artifacts"),
 		Inbox:      watcher,

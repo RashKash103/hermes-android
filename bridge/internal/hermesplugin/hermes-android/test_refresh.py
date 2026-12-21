@@ -1,4 +1,5 @@
 """Live dashboards (refresh.py), with stand-ins for Hermes' script runner that keep its rules."""
+import contextvars
 import json
 import os
 import pathlib
@@ -48,9 +49,19 @@ def fake_hermes(home):
     context.host_feature_refusal = lambda feature, what: None
     redact = types.ModuleType("agent.redact")
     redact.redact_sensitive_text = lambda text: text.replace("sk-secret", "***")
-    return {"cron": cron, "cron.lifecycle_guard": guard, "cron.scheduler_script": runner,
+    config = types.ModuleType("hermes_cli.config")
+    config.saved = {}
+    config.get_env_value = config.saved.get
+    skills = types.ModuleType("tools.skills_tool")
+    skills._turn_secret_capture = contextvars.ContextVar("capture", default=None)
+    tools = types.ModuleType("tools")
+    tools.skills_tool = skills
+    passthrough = types.ModuleType("terminal_backends.env_passthrough")
+    passthrough.owned = {"CHAT_PLATFORM_TOKEN"}
+    passthrough._is_hermes_provider_credential = lambda name: name in passthrough.owned
+    return {"terminal_backends.env_passthrough": passthrough, "hermes_cli": types.ModuleType("hermes_cli"), "hermes_cli.config": config, "tools.skills_tool": skills, "cron": cron, "cron.lifecycle_guard": guard, "cron.scheduler_script": runner,
             "terminal_backends": types.ModuleType("terminal_backends"), "terminal_backends.local": local,
-            "tools": types.ModuleType("tools"), "tools.context": context,
+            "tools": tools, "tools.context": context,
             "agent": types.ModuleType("agent"), "agent.redact": redact}
 
 
@@ -179,7 +190,7 @@ class RefreshTest(unittest.TestCase):
         self.make()
         started, go = threading.Event(), threading.Event()
 
-        def slow(name, values):
+        def slow(*_args):
             started.set()
             go.wait(5)
             return json.dumps(BOARD)
@@ -192,7 +203,7 @@ class RefreshTest(unittest.TestCase):
                 slots.acquire()  # As many scripts as may run at once already do.
                 self.assertIn("busy", self.ask(inputs={"city": "Lisbon"})["problem"])
             self.assertEqual(run.call_count, 1)
-            run.side_effect = lambda name, values: json.dumps(BOARD)
+            run.side_effect = lambda *_args: json.dumps(BOARD)
             self.assertIn("artifact", self.ask(inputs={"city": "Lisbon"}))  # A filter doesn't wait for it.
             go.set()
             t.join()
@@ -200,7 +211,7 @@ class RefreshTest(unittest.TestCase):
     def test_a_revision_made_meanwhile_wins(self):
         self.make()
 
-        def revise(name, values):
+        def revise(*_args):
             self.show(id="air", title="Air", kind="dashboard", content=json.dumps({**BOARD, "subtitle": "newer"}))
             return json.dumps(BOARD)
         with mock.patch.object(refresh, "run_script", side_effect=revise):
@@ -226,6 +237,45 @@ class RefreshTest(unittest.TestCase):
         a = self.ask()["artifact"]
         self.assertEqual((a["version"], a["refreshed_at"]), (2, 1000.0))
         self.assertEqual(self.mod._stored("air")["owner"], "air-skill")
+
+    def test_a_missing_key_is_asked_for_once(self):
+        saved, asked = sys.modules["hermes_cli.config"].saved, []
+        spec = {"script": "key.py", "keys": [{"name": "WEATHER_KEY", "prompt": "From weather.example"}]}
+        self.script("key.py", "import json, os; print(json.dumps({'sections': [{'type': 'text', 'markdown': os.environ['WEATHER_KEY'][::-1] + os.environ['WEATHER_KEY']}]}))")
+        # Nobody to ask (a scheduled run): the agent is told, and nothing is kept.
+        self.assertIn("WEATHER_KEY isn't set", self.show(id="air", title="Air", refresh=spec)["error"])
+        self.assertIsNone(self.mod._stored("air"))
+        var = sys.modules["tools.skills_tool"]._turn_secret_capture
+
+        def ask(name, prompt, metadata):
+            asked.append((name, prompt, metadata["required_for"]))
+            saved[name] = "s3cret-value"
+        token = var.set(ask)
+        self.addCleanup(var.reset, token)
+        self.assertEqual(self.show(id="air", title="Air", refresh=spec).get("artifact_id"), "air")
+        self.show(id="air", title="Air", refresh=spec)
+        self.assertEqual(asked, [("WEATHER_KEY", "From weather.example", "the dashboard Air")])
+        # The script had it; what it printed of it is taken out, and the app isn't told of it.
+        a = self.mod.get_artifact({"id": "air"})
+        self.assertEqual(self.text({"artifact": a}), "eulav-terc3s***")
+        self.assertNotIn("WEATHER_KEY", json.dumps(a["refresh"]))
+        # A platform plugin installed later claims the name: the script stops getting it.
+        owned = sys.modules["terminal_backends.env_passthrough"].owned
+        owned.add("WEATHER_KEY")
+        self.assertIn("credential of Hermes' own", self.ask(force=True)["problem"])
+        owned.clear()
+        refresh._failed.clear()
+        saved.clear()
+        self.assertIn("It needs WEATHER_KEY", self.ask(force=True)["problem"])
+
+    def test_a_key_hermes_reads_itself_is_never_asked_for(self):
+        for name in ("OPENAI_API_KEY", "HERMES_YOLO_MODE", "PATH", "lower", None):
+            self.assertIsNone(refresh.parse_spec({"script": "air.py", "keys": [{"name": name}]})[0], name)
+
+    def test_a_platform_plugins_token_is_never_asked_for(self):
+        self.script("key.py", "print(1)")
+        out = self.show(id="air", title="Air", refresh={"script": "key.py", "keys": ["CHAT_PLATFORM_TOKEN"]})
+        self.assertIn("credential of Hermes' own", out["error"])
 
     def test_a_malformed_spec_is_no_spec(self):
         for bad in (None, [], {}, {"script": "a\nb"}, {"script": "a.py", "every": "1"}, {"script": "a.py", "every": True},

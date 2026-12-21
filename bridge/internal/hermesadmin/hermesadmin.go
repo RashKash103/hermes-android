@@ -54,16 +54,45 @@ func (c *Client) PauseCurator(ctx context.Context, paused bool) error {
 }
 
 func (c *Client) call(ctx context.Context, method string, params map[string]any) error {
-	conn, err := c.Dialer.Dial(ctx)
-	if err != nil {
-		return err
-	}
-	defer conn.WS.Close(websocket.StatusNormalClosure, "done")
-	res, err := gateway.Call(ctx, conn.WS, 1, method, params)
+	res, err := c.raw(ctx, method, params)
 	if err != nil {
 		return err
 	}
 	return result(method, res)
+}
+
+func (c *Client) raw(ctx context.Context, method string, params map[string]any) (json.RawMessage, error) {
+	conn, err := c.Dialer.Dial(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.WS.Close(websocket.StatusNormalClosure, "done")
+	return gateway.Call(ctx, conn.WS, 1, method, params)
+}
+
+// RefreshArtifactMethod is the plugin's rerun of a live dashboard's own script (refresh.py).
+const RefreshArtifactMethod = "plugin.hermes-android.refresh_artifact"
+
+// RefreshArtifact has the plugin run artifact id's script with its default filters, unless its kept
+// copy is still fresh and force is false. problem is why there's no newer copy; both are empty for
+// an artifact that has no script.
+func (c *Client) RefreshArtifact(ctx context.Context, id string, force bool) (artifact json.RawMessage, problem string, err error) {
+	raw, err := c.raw(ctx, RefreshArtifactMethod, map[string]any{"id": id, "force": force})
+	if err != nil {
+		return nil, "", err
+	}
+	var out struct {
+		Artifact json.RawMessage `json:"artifact"`
+		Problem  string          `json:"problem"`
+		Error    string          `json:"error"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, "", fmt.Errorf("%s: unexpected result", RefreshArtifactMethod)
+	}
+	if out.Error != "" && out.Error != "not_live" && out.Error != "not_found" {
+		return nil, out.Error, nil
+	}
+	return out.Artifact, out.Problem, nil
 }
 
 // result reads the plugin's answer: {ok: true, ...} or {error, stale?}.

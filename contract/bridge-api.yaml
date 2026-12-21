@@ -434,10 +434,50 @@ paths:
                   content: { type: string }
                   version: { type: integer }
                   updated_at: { type: number, description: Unix seconds }
+                  refreshed_at: { type: number, description: "Unix seconds a live dashboard's script last ran" }
         "400": { $ref: "#/components/responses/Error" }
         "404":
           description: The plugin keeps no artifact by that id (error `not_found`)
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "503": { $ref: "#/components/responses/Error" }
+  /v1/artifacts/{id}/refresh:
+    post:
+      summary: Rerun a live dashboard's own script, and get the result
+      description: >-
+        For the home-screen widget: what the app does with plugin.hermes-android.refresh_artifact. The
+        plugin runs the script the dashboard was registered with, no model turn; a copy still fresh is
+        returned as it is unless `force`. An artifact with no script is returned as kept.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z0-9_-]{1,64}$" } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                force: { type: boolean, description: Run it even if the kept copy is fresh }
+      responses:
+        "200":
+          description: The artifact, as GET /v1/artifacts/{id} returns it
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, title, kind, content, version]
+                properties:
+                  id: { type: string }
+                  title: { type: string }
+                  kind: { type: string }
+                  content: { type: string }
+                  version: { type: integer }
+                  updated_at: { type: number, description: Unix seconds }
+                  refreshed_at: { type: number, description: "Unix seconds its script last ran" }
+                  problem: { type: string, description: "Why this isn't newer: the script failed, say" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
   /v1/about:
     get:

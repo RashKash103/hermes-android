@@ -9,9 +9,11 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -27,8 +29,10 @@ import kotlinx.coroutines.launch
 /**
  * Refreshes the widget from the bridge's REST endpoints, signed as the app's other calls are:
  * GET /v1/inbox, /v1/memory/pending, /v1/main with its summary, and /v1/sessions/recent for the
- * Hermes widget, and GET /v1/artifacts/{id} for each Dashboard widget. It runs after a push, when
- * the app goes to the background, and every half hour while a widget is placed.
+ * Hermes widget, and POST /v1/artifacts/{id}/refresh for each Dashboard widget, which reruns a
+ * live dashboard's script unless its copy is still fresh. It runs after a push, when the app goes
+ * to the background, and every half hour while a widget is placed; a Dashboard widget's refresh
+ * button runs it for that widget alone, fresh or not.
  */
 class WidgetRefresh(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
   @EntryPoint
@@ -49,6 +53,12 @@ class WidgetRefresh(context: Context, params: WorkerParameters) : CoroutineWorke
       return Result.success()
     }
     val bridge = deps.bridge()
+    val pressed = inputData.getInt(WIDGET, 0)
+    if (pressed != 0 && creds != null) {
+      refreshDashboards(bridge, creds, only = pressed)
+      DashboardWidget().updateAll(context)
+      return Result.success()
+    }
     if (creds == null) {
       WidgetStore.of(context).write(WidgetSnapshot())
       dashboardWidgets(context).forEach { (widget, id) -> DashboardWidgetStore(context).write(widget, WidgetDashboard(artifactId = id)) }
@@ -79,18 +89,18 @@ class WidgetRefresh(context: Context, params: WorkerParameters) : CoroutineWorke
     store.write(snapshot)
   }
 
-  /** Each Dashboard widget's dashboard, as the plugin keeps it (GET /v1/artifacts/{id}). */
-  private suspend fun refreshDashboards(bridge: BridgeApi, creds: io.github.rashkash103.hermes.core.bridge.BridgeCredentials) {
+  /** Each Dashboard widget's dashboard, or [only] the one whose button was pressed. */
+  private suspend fun refreshDashboards(bridge: BridgeApi, creds: io.github.rashkash103.hermes.core.bridge.BridgeCredentials, only: Int? = null) {
     val store = DashboardWidgetStore(applicationContext)
     for ((widget, id) in dashboardWidgets(applicationContext)) {
+      if (only != null && widget != only) continue
       val old = store.read(widget)
       val snapshot = try {
-        val a = bridge.artifact(creds, id)
-        WidgetDashboard.of(id, a?.title ?: old?.title.orEmpty(), a?.content?.takeIf { a.kind == "dashboard" }, System.currentTimeMillis())
+        WidgetDashboard.of(id, bridge.refreshArtifact(creds, id, force = only != null), old?.title.orEmpty(), System.currentTimeMillis())
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
-        (old ?: WidgetDashboard(paired = true, artifactId = id)).copy(paired = true, stale = true)
+        (old ?: WidgetDashboard(paired = true, artifactId = id)).copy(paired = true, stale = true, busy = false)
       }
       store.write(widget, snapshot)
     }
@@ -99,6 +109,7 @@ class WidgetRefresh(context: Context, params: WorkerParameters) : CoroutineWorke
   companion object {
     private const val NOW = "widget-now"
     private const val PERIODIC = "widget-periodic"
+    private const val WIDGET = "widget"
 
     private val online = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
@@ -112,6 +123,21 @@ class WidgetRefresh(context: Context, params: WorkerParameters) : CoroutineWorke
         NOW,
         ExistingWorkPolicy.REPLACE,
         OneTimeWorkRequestBuilder<WidgetRefresh>().setConstraints(online).build(),
+      )
+    }
+
+    /**
+     * One Dashboard widget's refresh button: at once, and with no wait for a network, so that a press
+     * offline says so instead of leaving the widget busy.
+     */
+    internal fun press(context: Context, widget: Int) {
+      WorkManager.getInstance(context).enqueueUniqueWork(
+        "widget-press-$widget",
+        ExistingWorkPolicy.KEEP,
+        OneTimeWorkRequestBuilder<WidgetRefresh>()
+          .setInputData(workDataOf(WIDGET to widget))
+          .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+          .build(),
       )
     }
 

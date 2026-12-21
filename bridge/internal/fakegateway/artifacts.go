@@ -165,12 +165,17 @@ func (s *Server) storeArtifact(id, title, kind, content, owner string) int {
 		record["owner"] = owner
 	}
 	s.artifacts[id] = record
-	// Where the plugin keeps it, so a bridge sharing this HERMES_HOME serves it (GET /v1/artifacts).
+	s.keepFile(record)
+	return version
+}
+
+// keepFile writes a record where the plugin keeps it, so a bridge sharing this HERMES_HOME serves
+// it (GET /v1/artifacts).
+func (s *Server) keepFile(record map[string]any) {
 	dir := filepath.Join(s.opts.Dir, "hermes-android", "artifacts")
 	if b, err := json.Marshal(record); err == nil && os.MkdirAll(dir, 0o700) == nil {
-		_ = os.WriteFile(filepath.Join(dir, id+".json"), b, 0o600)
+		_ = os.WriteFile(filepath.Join(dir, record["id"].(string)+".json"), b, 0o600)
 	}
-	return version
 }
 
 // toolCall publishes a finished call of a plugin tool and stores it in the thread.

@@ -100,6 +100,8 @@ type Server struct {
 	Memory MemoryWrites
 	// Artifacts is the hermes-android plugin's artifact folder, for GET /v1/artifacts/{id}. Empty: 503.
 	Artifacts string
+	// Refresher reruns a live dashboard's script, for POST /v1/artifacts/{id}/refresh. Nil: 503.
+	Refresher ArtifactRefresher
 }
 
 // MainResolver is mainthread.Resolver.
@@ -149,6 +151,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /v1/hermes/installer", authed(http.HandlerFunc(s.installerInfo)))
 	mux.Handle("GET /v1/sessions/recent", authed(http.HandlerFunc(s.threadsRecent)))
 	mux.Handle("GET /v1/artifacts/{id}", authed(http.HandlerFunc(s.artifact)))
+	mux.Handle("POST /v1/artifacts/{id}/refresh", authed(http.HandlerFunc(s.refreshArtifact)))
 	mux.Handle("GET /v1/progress/{ref}", authed(http.HandlerFunc(s.progress)))
 	mux.Handle("GET /v1/about", authed(http.HandlerFunc(s.about)))
 	mux.Handle("GET /v1/sessions/{id}/summary", authed(http.HandlerFunc(s.threadSummary)))

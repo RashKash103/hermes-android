@@ -66,6 +66,28 @@ class WidgetDashboardTest {
   }
 
   @Test
+  fun saysWhenItWasDrawnAndWhyItIsNotNewer() {
+    fun stored(refreshed: Double?, problem: String? = null) =
+      io.github.rashkash103.hermes.core.bridge.StoredArtifact("releases", "Releases", "dashboard", releases, 1, 100.0, refreshed, problem)
+    // A live dashboard's script may run and draw the same thing: that run is what counts.
+    assertEquals(200_000L, WidgetDashboard.of("releases", stored(200.0), "", 0).drawnAt)
+    assertEquals(100_000L, WidgetDashboard.of("releases", stored(null), "", 0).drawnAt)
+    val failed = WidgetDashboard.of("releases", stored(200.0, "no key"), "", 0)
+    assertTrue(failed.found && !failed.busy)
+    assertEquals("no key", failed.problem)
+    val gone = WidgetDashboard.of("releases", null, "Old name", 0)
+    assertFalse(gone.found)
+    assertEquals("Old name", gone.title)
+
+    val zone = java.time.ZoneOffset.UTC
+    val at = java.time.Instant.parse("2026-12-21T10:42:00Z")
+    fun label(now: String) = drawnLabel(at.toEpochMilli(), java.time.Instant.parse(now), zone, Locale.UK)
+    assertEquals("Updated 10:42", label("2026-12-21T23:00:00Z"))
+    assertEquals("Updated Dec 21, 10:42", label("2026-12-22T00:10:00Z"))
+    assertEquals(null, drawnLabel(null, at, zone, Locale.UK))
+  }
+
+  @Test
   fun labelsCountDownFromTheDayItDraws() {
     val today = LocalDate.of(2026, 12, 20)
     val t = WidgetDashboard.of("releases", "Releases", releases, 0).tiles

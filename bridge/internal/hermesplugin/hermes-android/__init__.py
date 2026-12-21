@@ -249,8 +249,9 @@ SHOW_ARTIFACT_SCHEMA = {
         "with no model turn and no message to you. Write the script first, in the scripts folder of the "
         "Hermes home: Python, or bash for .sh. It prints the dashboard's JSON and nothing else within 20 seconds, and reads "
         "the filters the user picked from the environment variable HERMES_DASHBOARD_INPUTS, a JSON object "
-        "of strings by key (unset or missing keys: use your own default). Keep API keys out of the JSON "
-        "it prints. Leave content out to have the script draw the first version; its error comes back to you. "
+        "of strings by key (unset or missing keys: use your own default). Name the API keys it needs in "
+        "refresh.keys: the user is asked for any that isn't saved yet, and the script reads each from the environment "
+        "variable of that name. Never ask for a key in the chat. Leave content out to have the script draw the first version; its error comes back to you. "
         "Declare as inputs the few things the user may want to change, such as a city or a date range. "
         "Some artifacts are kept by a script or skill that writes them itself (its instructions say so): "
         "show one with just its id, no content, and never write its content yourself. "
@@ -270,6 +271,18 @@ SHOW_ARTIFACT_SCHEMA = {
                 "properties": {
                     "script": {"type": "string", "description": "Its file, relative to the Hermes home's scripts folder."},
                     "every": {"type": "integer", "description": "Seconds a copy stays fresh: 30 to 86400, default 300. Mind the API's rate limit."},
+                    "keys": {
+                        "type": "array",
+                        "description": "Environment variables holding the API keys it needs, at most 4, such as OPENWEATHER_API_KEY.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": {"type": "string"},
+                                "prompt": {"type": "string", "description": "What to ask the user: what it's for and where to get one."},
+                            },
+                            "required": ["name"],
+                        },
+                    },
                     "inputs": {
                         "type": "array",
                         "description": "Filters shown on the dashboard, at most 8.",
@@ -481,7 +494,13 @@ def _refresh_spec(args: dict):
         return None, "only a dashboard can have a refresh script"
     live = _submodule("refresh")
     spec, error = live.parse_spec(raw)
-    return spec, error or live.check_script(spec["script"])
+    error = error or live.check_script(spec["script"]) or (live.hermes_own(spec["keys"]) if spec["keys"] else None)
+    if error:
+        return None, error
+    if missing := live.ask_for_keys(spec, str(args.get("title") or args.get("id") or spec["script"])[:MAX_TITLE_CHARS]):
+        return None, (f"{', '.join(missing)} isn't set: the user skipped it or can't be asked here. Tell them what it's "
+                      "for and where to get it, and call again when they're ready to enter it in the app's prompt")
+    return spec, None
 
 
 def show_artifact(args=None, **_ignored) -> str:
@@ -500,7 +519,7 @@ def show_artifact(args=None, **_ignored) -> str:
         # The script draws the first version, so the model needn't write it out.
         live = _submodule("refresh")
         try:
-            content = live.run_script(refresh["script"], live.defaults(refresh))
+            content = live.run_script(refresh["script"], live.defaults(refresh), refresh["keys"])
         except live.ScriptError as exc:
             return json.dumps({"error": str(exc)})
         except Exception:

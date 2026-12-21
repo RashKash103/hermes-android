@@ -68,6 +68,30 @@ class BridgeApiTest {
   }
 
   @Test
+  fun refreshingAnArtifactFallsBackToTheKeptCopyOnAnOlderBridge() = runTest {
+    signer.ensureKeys()
+    val creds = BridgeCredentials(base, "dev_abc")
+    val body = """{"id":"air","title":"Air","kind":"dashboard","content":"{}","version":2,"updated_at":1.0,"refreshed_at":5.5,"problem":"no key"}"""
+    server.enqueue(MockResponse.Builder().body(body).build())
+    val a = api.refreshArtifact(creds, "air", force = true)!!
+    assertEquals(5.5, a.refreshedAt!!, 0.0)
+    assertEquals("no key", a.problem)
+    val sent = server.takeRequest()
+    assertEquals("POST /v1/artifacts/air/refresh", "${sent.method} ${sent.url.encodedPath}")
+    assertEquals("""{"force":true}""", sent.body!!.utf8())
+
+    server.enqueue(MockResponse.Builder().code(404).body("404 page not found").build())
+    server.enqueue(MockResponse.Builder().body("""{"id":"air","title":"Air","kind":"dashboard","content":"{}","version":1}""").build())
+    assertEquals(1, api.refreshArtifact(creds, "air", force = false)!!.version)
+    server.takeRequest()
+    assertEquals("GET", server.takeRequest().method)
+
+    // Neither has it: gone.
+    repeat(2) { server.enqueue(MockResponse.Builder().code(404).body("""{"error":"not_found"}""").build()) }
+    assertNull(api.refreshArtifact(creds, "air", force = false))
+  }
+
+  @Test
   fun pairErrorsCarryTheBridgeCode() = runTest {
     server.enqueue(
       MockResponse.Builder().code(403)

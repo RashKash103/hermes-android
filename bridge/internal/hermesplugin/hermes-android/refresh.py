@@ -9,7 +9,9 @@ The phone names an artifact and gives values for the inputs it declares; it neve
 script, a path or a command. The script is held to what Hermes holds a script-only scheduled job
 to, with Hermes' own checks (cron/scheduler_script.py): inside HERMES_HOME/scripts, no gateway
 restarts, a scrubbed environment, output redacted. The agent can already schedule such a script, so
-registering one here gives it nothing new. Inputs reach the script as JSON in an environment
+registering one here gives it nothing new. A key the script needs is named in the record and saved in
+Hermes' own .env, asked of the user with the masked prompt Hermes uses for a skill's; never one Hermes
+reads itself (keys.refusal). Inputs reach the script as JSON in an environment
 variable, never as arguments or shell text.
 """
 import contextlib
@@ -28,6 +30,7 @@ INPUTS_ENV = "HERMES_DASHBOARD_INPUTS"
 INPUT_TYPES = ("text", "date", "number", "select")
 MAX_INPUTS = 8
 MAX_OPTIONS = 24
+MAX_KEYS = 4
 MAX_VALUE = 200
 MAX_OUTPUT = 200_000  # MAX_ARTIFACT_CHARS
 MIN_EVERY, DEFAULT_EVERY, MAX_EVERY = 30, 300, 86_400
@@ -47,6 +50,63 @@ _slots = threading.BoundedSemaphore(3)
 _guard = threading.Lock()
 _running: set = set()
 _failed: dict = {}  # artifact id -> (when, why)
+
+
+def _refusal(name):
+    try:
+        from . import keys
+    except ImportError:  # loaded as a lone module in tests
+        import keys  # type: ignore[no-redef]
+    return keys.refusal(name)
+
+
+def hermes_own(keys):
+    """Why a script can't have one of ``keys``, or None: Hermes' own check on what a skill may declare.
+    Beyond _refusal's list it knows the credentials of platform plugins, so it's made at each run."""
+    from terminal_backends.env_passthrough import _is_hermes_provider_credential
+    own = [k["name"] for k in keys if _is_hermes_provider_credential(k["name"])]
+    return f"{', '.join(own)} is a credential of Hermes' own; a script can't have it" if own else None
+
+
+def _parse_keys(given):
+    if not isinstance(given, list) or len(given) > MAX_KEYS:
+        return None, f"refresh.keys must be a list of at most {MAX_KEYS}"
+    out = []
+    for k in given:
+        k = {"name": k} if isinstance(k, str) else k if isinstance(k, dict) else {}
+        name, prompt = k.get("name"), k.get("prompt")
+        if why := _refusal(name):
+            return None, why
+        entry = {"name": name}
+        if isinstance(prompt, str) and prompt.strip():
+            entry["prompt"] = prompt.strip()[:300]
+        out.append(entry)
+    return out, None
+
+
+def _key_value(name: str):
+    from hermes_cli.config import get_env_value
+    return get_env_value(name) or ""
+
+
+def ask_for_keys(spec, title: str) -> list:
+    """Asks the user for the script's keys that aren't saved yet, as Hermes asks for a skill's
+    (gateway/session_secret_prompt.py): a masked card, its value saved to .env and never shown to the
+    model. Returns the names still missing: skipped, or a turn with nobody there to ask."""
+    missing = [k for k in spec["keys"] if not _key_value(k["name"])]
+    if not missing:
+        return []
+    try:
+        from tools import skills_tool
+        ask = skills_tool._turn_secret_capture.get()
+    except (ImportError, AttributeError):
+        ask = None
+    for k in missing if ask else ():
+        try:
+            ask(k["name"], k.get("prompt") or f"Enter value for {k['name']}", {"required_for": f"the dashboard {title}"})
+        except Exception:
+            logger.warning("hermes-android: couldn't ask for %s", k["name"], exc_info=True)
+    return [k["name"] for k in missing if not _key_value(k["name"])]
 
 
 class ScriptError(Exception):
@@ -90,7 +150,10 @@ def parse_spec(raw):
                 return None, f"input {key}: its default {why}"
             entry["default"] = default
         inputs.append(entry)
-    return {"script": script.strip(), "every": int(min(max(every, MIN_EVERY), MAX_EVERY)), "inputs": inputs}, None
+    keys, why = _parse_keys(raw.get("keys") or [])
+    if why:
+        return None, why
+    return {"script": script.strip(), "every": int(min(max(every, MIN_EVERY), MAX_EVERY)), "inputs": inputs, "keys": keys}, None
 
 
 def _value_error(entry, value: str):
@@ -177,8 +240,9 @@ def check_script(name: str):
     return None
 
 
-def run_script(name: str, values: dict) -> str:
-    """What script ``name`` prints for ``values``; ScriptError with why it didn't work."""
+def run_script(name: str, values: dict, keys=()) -> str:
+    """What script ``name`` prints for ``values``; ScriptError with why it didn't work. It gets the
+    ``keys`` it declares even where Hermes would hold them back as a plugin's secret."""
     runner, build_env, path = _script(name)
     argv, overlay, why = runner._script_argv(path)
     if argv is None:
@@ -186,6 +250,12 @@ def run_script(name: str, values: dict) -> str:
     env = build_env(strip_launch_profile=True)
     env.update(overlay)
     env[INPUTS_ENV] = json.dumps(values)
+    if keys and (why := hermes_own(keys)):
+        raise ScriptError(why)
+    secrets = {k["name"]: _key_value(k["name"]) for k in keys}
+    if missing := [n for n, v in secrets.items() if not v]:
+        raise ScriptError(f"It needs {', '.join(missing)}. Ask Hermes to set this dashboard up again to enter it")
+    env.update(secrets)
     proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             text=True, errors="replace", cwd=str(path.parent), env=env, start_new_session=True)
     try:
@@ -196,12 +266,18 @@ def run_script(name: str, values: dict) -> str:
         raise ScriptError(f"Its script took over {TIMEOUT_S} seconds") from exc
     # Imported outside a try: output that can't be redacted isn't passed on.
     from agent.redact import redact_sensitive_text
+
+    def clean(text):
+        for value in secrets.values():
+            if len(value) >= 6:
+                text = text.replace(value, "***")
+        return redact_sensitive_text(text)
     if proc.returncode != 0:
-        last = [line.strip() for line in redact_sensitive_text(err or "").splitlines() if line.strip()][-1:]
+        last = [line.strip() for line in clean(err or "").splitlines() if line.strip()][-1:]
         raise ScriptError(f"Its script failed ({proc.returncode})" + (f": {last[0][:300]}" if last else ""))
     if len(out) > MAX_OUTPUT:
         raise ScriptError(f"Its script printed over {MAX_OUTPUT} characters")
-    return redact_sensitive_text(out.strip())
+    return clean(out.strip())
 
 
 def _read(folder: str, artifact_id: str):
@@ -263,7 +339,7 @@ def refresh_artifact(params, folder: str, board_error, view, now=time.time) -> d
         # The run under way (another phone's, say) will leave its result for the next read.
         return {"artifact": view(record), "refreshing": True} if kept else {"problem": "Hermes is busy refreshing. Try again in a moment."}
     try:
-        out = run_script(spec["script"], values)
+        out = run_script(spec["script"], values, spec["keys"])
         if out and (why := board_error(out)):
             raise ScriptError(f"Its script printed something else: {why}")
         if not out and not kept:

@@ -1,10 +1,13 @@
 package api_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -68,4 +71,64 @@ func long(n int) string {
 		b[i] = 'a'
 	}
 	return string(b)
+}
+
+type fakeRefresher struct {
+	artifact, problem string
+	err               error
+	forced            []bool
+}
+
+func (f *fakeRefresher) RefreshArtifact(_ context.Context, _ string, force bool) (json.RawMessage, string, error) {
+	f.forced = append(f.forced, force)
+	return json.RawMessage(f.artifact), f.problem, f.err
+}
+
+func TestRefreshArtifact(t *testing.T) {
+	e := newEnv(t)
+	e.api.Artifacts = t.TempDir()
+	d := e.pair("pixel")
+	if res, _ := d.do("POST", "/v1/artifacts/air/refresh", map[string]any{}); res.StatusCode != http.StatusServiceUnavailable {
+		t.Errorf("no refresher: %d", res.StatusCode)
+	}
+	f := &fakeRefresher{}
+	e.api.Refresher = f
+	if err := os.WriteFile(filepath.Join(e.api.Artifacts, "air.json"), []byte(`{"id":"air","title":"Air","kind":"dashboard","content":"kept"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const fresh = `{"id":"air","title":"Air","kind":"dashboard","content":"fresh","version":2,"refreshed_at":5,"refresh":{"every":60}}`
+	for _, c := range []struct {
+		name, id string
+		body     map[string]any
+		f        fakeRefresher
+		code     int
+		want     string
+	}{
+		{"ran", "air", map[string]any{"force": true}, fakeRefresher{artifact: fresh}, 200, `"content":"fresh"`},
+		{"failed, with the old copy", "air", map[string]any{}, fakeRefresher{artifact: fresh, problem: "no key"}, 200, `"problem":"no key"`},
+		{"no script", "air", map[string]any{}, fakeRefresher{}, 200, `"content":"kept"`},
+		{"not kept", "gone", map[string]any{}, fakeRefresher{}, 404, "not_found"},
+		{"no copy", "air", map[string]any{}, fakeRefresher{problem: "busy"}, 409, "busy"},
+		{"no Hermes", "air", map[string]any{}, fakeRefresher{err: errors.New("down")}, 503, "gateway_unavailable"},
+		{"another's", "air", map[string]any{}, fakeRefresher{artifact: `{"id":"other"}`}, 503, "unexpected"},
+		{"a script of the phone's", "air", map[string]any{"script": "x.sh"}, fakeRefresher{artifact: fresh}, 400, "invalid_request"},
+		{"bad id", "a.b", map[string]any{}, fakeRefresher{artifact: fresh}, 400, "bad artifact id"},
+	} {
+		*f = c.f
+		res, body := d.do("POST", "/v1/artifacts/"+c.id+"/refresh", c.body)
+		if res.StatusCode != c.code || !strings.Contains(string(body), c.want) {
+			t.Errorf("%s: %d %s, want %d with %s", c.name, res.StatusCode, body, c.code, c.want)
+		}
+		if c.code == 400 && len(f.forced) != 0 {
+			t.Errorf("%s: reached Hermes", c.name)
+		}
+	}
+	res, err := http.Post(e.server.URL+"/v1/artifacts/air/refresh", "application/json", strings.NewReader("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Errorf("unauthenticated: %d", res.StatusCode)
+	}
 }

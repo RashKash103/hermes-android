@@ -153,6 +153,10 @@ data class StoredArtifact(
   val content: String,
   val version: Int = 0,
   @SerialName("updated_at") val updatedAt: Double? = null,
+  /** When a live dashboard's script last ran; null for one without. */
+  @SerialName("refreshed_at") val refreshedAt: Double? = null,
+  /** Why a refresh gave nothing newer. */
+  val problem: String? = null,
 )
 
 /** One of the newest threads (GET /v1/sessions/recent), for the home-screen widget. */
@@ -290,6 +294,19 @@ class BridgeApi(
     GatewayJson.decodeFromString<StoredArtifact>(signed(creds, "GET", "/v1/artifacts/${enc(id)}", null))
   } catch (e: BridgeException) {
     if (e.status == 404) null else throw e
+  }
+
+  /**
+   * The artifact after its own script has run again (POST /v1/artifacts/{id}/refresh), for the
+   * widget; one still fresh comes back as it is unless [force], one with no script as it's kept.
+   * Null if none. A bridge too old for it serves the kept copy.
+   */
+  suspend fun refreshArtifact(creds: BridgeCredentials, id: String, force: Boolean): StoredArtifact? = try {
+    GatewayJson.decodeFromString<StoredArtifact>(
+      signed(creds, "POST", "/v1/artifacts/${enc(id)}/refresh", buildJsonObject { put("force", force) }),
+    )
+  } catch (e: BridgeException) {
+    if (e.status == 404 || e.status == 405) artifact(creds, id) else throw e
   }
 
   /** A progress tracker by ref (GET /v1/progress/{ref}), for a pinned one's lock-screen notification. Null if gone. */

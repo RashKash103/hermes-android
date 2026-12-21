@@ -77,6 +77,7 @@ func (s *Server) refreshArtifact(params json.RawMessage) (any, *rpcError) {
 	if kept {
 		next["version"], next["updated_at"] = a["version"].(int)+1, now
 		s.artifacts[p.ID] = next
+		s.keepFile(next)
 	}
 	return map[string]any{"artifact": next}, nil
 }

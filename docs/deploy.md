@@ -190,7 +190,8 @@ it in the artifact's record (below):
 ```
 "refresh": {"script": "air.py", "every": 300,
             "inputs": [{"key": "city", "label": "City", "options": ["Oslo", "Lisbon"], "default": "Oslo"},
-                       {"key": "since", "label": "Since", "type": "date"}]}
+                       {"key": "since", "label": "Since", "type": "date"}],
+            "keys": [{"name": "WEATHER_KEY", "prompt": "An API key from weather.example, for the forecast"}]}
 ```
 
 - `script` is a file in `$HERMES_HOME/scripts`, where Hermes keeps scheduled jobs' scripts: `.sh`
@@ -199,19 +200,25 @@ it in the artifact's record (below):
 - `every` is how many seconds a copy stays fresh (30 to 86400, 300 unless given).
 - `inputs` are filters (at most 8; `text`, `date`, `number` or `select`), shown as chips. The script
   reads what the user picked from `HERMES_DASHBOARD_INPUTS`, a JSON object of strings.
+- `keys` are environment variables holding API keys the script needs (at most 4). When the agent
+  registers the script, the user is asked for any not saved yet with the masked card Hermes uses for
+  a skill's keys: the app takes the value with biometrics, Hermes saves it in its `.env`, and the
+  model never sees it. As with a skill's keys, a key some plugin already uses is given to the script
+  without asking. A name Hermes reads itself (a model provider's key, a chat platform's token) is refused, and a key's value is taken out of what the script prints.
 
 The app shows the kept copy at once and calls `plugin.hermes-android.refresh_artifact`, which runs
 the script if that copy is older than `every`; so does the thread list for pinned dashboards, and an
 open one repeats it while on screen. The refresh button runs it sooner. The result becomes the kept
 copy that pins and the home-screen widget show; what a filter draws goes only to the phone that asked.
-The widget itself never runs a script. If one fails, the old copy stays, with the reason above it.
+The widget runs it too, every half hour and on its refresh button, through the bridge's
+`POST /v1/artifacts/<id>/refresh`, which calls the same method. If one fails, the old copy stays, with the reason above it.
 
 The phone sends an artifact's id and values for the filters it declares, and is never told the
 script's name; the bridge refuses anything else in the call. The plugin checks the values, passes
 them as data, and runs the script under Hermes' own rules for a scheduled job's script: only from
-that folder, nothing that restarts the gateway, secrets kept out of its environment (a key it needs
-goes under `terminal.env_passthrough` in Hermes' `config.yaml`) and out of its output. The agent can
-schedule such a script without asking, so registering one here adds nothing to what it may do.
+that folder, nothing that restarts the gateway, model providers' keys kept out of its environment,
+secrets out of its output. The agent can schedule such a script without asking, so registering one
+here adds nothing to what it may do.
 
 ### Progress trackers
 
@@ -259,8 +266,8 @@ instructions to handle like a request typed in.
 
 The app's Dashboard home-screen widget shows a pinned dashboard that has an id: its figures, a
 gallery's covers counting down to their dates, or its first list. It reads it through the bridge
-(`GET /v1/artifacts/<id>`, which reads the plugin's file under the shared HERMES_HOME and asks
-Hermes for nothing), with covers from the phone's own picture cache.
+(`POST /v1/artifacts/<id>/refresh`, which reruns a live dashboard's script and otherwise serves the
+plugin's file), with covers from the phone's own picture cache.
 
 A dashboard's pictures (cover art in a gallery) come through `plugin.hermes-android.image`, never
 straight to the phone, which would tell an image's server the user's address. The plugin fetches
