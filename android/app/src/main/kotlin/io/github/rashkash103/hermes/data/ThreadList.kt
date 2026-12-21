@@ -6,6 +6,8 @@ import io.github.rashkash103.hermes.core.rpc.double
 import io.github.rashkash103.hermes.core.rpc.objects
 import io.github.rashkash103.hermes.core.rpc.string
 import kotlinx.serialization.json.JsonObject
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
@@ -59,6 +61,8 @@ data class ThreadPage(
  */
 class ThreadListRepository(
   private val gateway: Gateway,
+  private val cache: ThreadCache? = null,
+  private val now: () -> Long = System::currentTimeMillis,
   /** Looks up the Main thread's session id; null when there is none or it can't be found. */
   private val mainSessionId: suspend () -> String?,
 ) {
@@ -67,9 +71,19 @@ class ThreadListRepository(
   /**
    * The newest reply each thread was listed with. A thread open somewhere (this phone just opened
    * it) drops out of session.list and comes back only from the tree, which carries no reply: the
-   * row would switch from Hermes' reply to the user's opening message.
+   * row would switch from Hermes' reply to the user's opening message. A turn seen on this phone
+   * since is newer still, and only its own copy has it ([withReplies]).
    */
-  private val replies = java.util.concurrent.ConcurrentHashMap<String, String>()
+  private val replies = java.util.concurrent.ConcurrentHashMap<String, ThreadReply>()
+
+  /** Replies that ended on this phone, by thread, for the rows already on screen. */
+  val replied: Flow<Pair<String, ThreadReply>> get() = cache?.replied ?: emptyFlow()
+
+  /** [rows] from the project tree, which carries no replies, each with the newest this phone knows. */
+  suspend fun withReplies(rows: List<ThreadSummary>): List<ThreadSummary> = rows.map { t ->
+    val newest = listOfNotNull(replies[t.id], cache?.reply(t.id)).maxByOrNull { it.at }
+    if (newest == null) t else t.copy(lastReply = newest.text)
+  }
 
   suspend fun load(query: String? = null, cursor: String? = null): ThreadPage {
     val q = query?.trim()?.take(MAX_QUERY)?.ifEmpty { null }
@@ -101,6 +115,8 @@ class ThreadListRepository(
   }
 
   private suspend fun loadPage(q: String?, cursor: String?): ThreadPage {
+    // From before Hermes answers: a turn that ends meanwhile is the newer one.
+    val asked = now()
     val result = gateway.call(
       "session.list",
       buildJsonObject {
@@ -113,10 +129,10 @@ class ThreadListRepository(
     ).jsonObject
     val next = result.string("next_cursor")
     val listed = parse(result)
-    listed.forEach { if (it.lastReply.isNotBlank()) replies[it.id] = it.lastReply }
+    listed.forEach { if (it.lastReply.isNotBlank()) replies[it.id] = ThreadReply(it.lastReply, asked) }
     if (replies.size > MAX_REPLIES) replies.clear()
     if (q != null) return ThreadPage(null, listed.filterNot { it.silentRun }, next)
-    val all = if (cursor != null) listed else merge(listed, treeRows().map { t -> replies[t.id]?.let { t.copy(lastReply = it) } ?: t })
+    val all = if (cursor != null) listed else merge(listed, withReplies(treeRows()))
     val rows = all.filterNot { it.source == ROUTINE_SOURCE || it.silentRun }
     if (cursor != null) return ThreadPage(null, rows, next)
     val runs = all.filter { it.source == ROUTINE_SOURCE }

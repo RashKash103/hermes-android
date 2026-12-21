@@ -338,6 +338,8 @@ while grep -qF 'content-desc="Working"' <<<"$(dump)"; do
   ((SECONDS < deadline)) || fail "the thread still shows as working"
   sleep 2
 done
+# The thread is still open, so Hermes' list has no reply for it: the row shows the one seen here.
+wait_for "You said: 7738" 30
 # Hermes stores the call behind its tool_call bridge, so this reads it from the stored thread.
 adb shell am force-stop "$package"
 adb shell monkey -p "$package" 1 >/dev/null 2>&1

@@ -132,6 +132,15 @@ class ThreadListViewModel @Inject constructor(
         gateway.events.filter { it.type == io.github.rashkash103.hermes.data.ProgressRepository.EVENT }.debounce(CHANGE_DEBOUNCE).collect { loadTrackers() }
       }
     }
+    // A turn that ended in a thread open here: Hermes' list leaves its reply out while it's open.
+    viewModelScope.launch {
+      repository.replied.collect { (id, reply) ->
+        fun List<ThreadSummary>.said() = map { if (it.id == id) it.copy(lastReply = reply.text) else it }
+        _state.update { s ->
+          s.copy(main = s.main?.let { if (it.id == id) it.copy(lastReply = reply.text) else it }, threads = s.threads.said(), folderThreads = s.folderThreads.said())
+        }
+      }
+    }
     // Each new socket: the list may have changed while the app was away.
     viewModelScope.launch { gateway.connectedCount.collect { if (it > 0) load(showRefresh = false) } }
     // Hermes broadcasts sessions.changed and projects.changed when state.db or projects.db moves,
@@ -367,7 +376,7 @@ class ThreadListViewModel @Inject constructor(
     folderJob?.cancel()
     folderJob = viewModelScope.launch {
       try {
-        val rows = repo.threads(id)
+        val rows = repository.withReplies(repo.threads(id))
         _state.update { s ->
           if (s.folderId != id) return@update s
           s.copy(folderThreads = rows, folderLoading = false)

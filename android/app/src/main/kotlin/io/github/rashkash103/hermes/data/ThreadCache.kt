@@ -2,22 +2,41 @@ package io.github.rashkash103.hermes.data
 
 import java.io.File
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+
+/** A thread's newest reply, and when this phone learned of it (epoch ms). */
+data class ThreadReply(val text: String, val at: Long)
 
 /**
  * The threads this phone showed last, so opening one again shows it at once while Hermes sends it.
  * Files in the app's own storage, which is never backed up; the newest few are in memory too.
  * Forgotten on unpairing, and one by one as threads are deleted.
  */
-class ThreadCache(private val dir: File) {
+class ThreadCache(
+  private val dir: File,
+  private val now: () -> Long = System::currentTimeMillis,
+  private val disk: CoroutineDispatcher = Dispatchers.IO,
+) {
   private val recent = object : LinkedHashMap<String, Transcript>(16, 0.75f, true) {
     override fun removeEldestEntry(eldest: Map.Entry<String, Transcript>) = size > MAX_IN_MEMORY
   }
   private val files = Mutex()
+
+  /** Newest replies by thread, null for a thread whose file had none; guarded by [recent]. */
+  private val replies = HashMap<String, ThreadReply?>()
+  private val _replied = MutableSharedFlow<Pair<String, ThreadReply>>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+  /** A thread's newest reply, by thread, as a turn seen on this phone ends. */
+  val replied: SharedFlow<Pair<String, ThreadReply>> = _replied.asSharedFlow()
 
   /** The copy in memory, if there is one. */
   fun peek(id: String): Transcript? = synchronized(recent) { recent[id] }
@@ -38,8 +57,28 @@ class ThreadCache(private val dir: File) {
   /** Keeps [t] in memory only: quick enough for the main thread. */
   fun remember(t: Transcript) {
     if (t.cached || t.items.isEmpty()) return
-    synchronized(recent) { recent[t.sessionId] = TranscriptReducer.forCache(t) }
+    // Mid-turn the reply isn't whole: the one before it stands until the turn ends.
+    val reply = if (t.running) null else replyOf(t)?.let { ThreadReply(it, now()) }
+    val said = synchronized(recent) {
+      recent[t.sessionId] = TranscriptReducer.forCache(t)
+      if (reply != null) replies.put(t.sessionId, reply)?.text != reply.text else false
+    }
+    if (said) _replied.tryEmit(t.sessionId to reply!!)
   }
+
+  /** The newest reply in this phone's copy, for the thread list; null without a copy or a reply. */
+  suspend fun reply(id: String): ThreadReply? {
+    synchronized(recent) { if (id in replies) return replies[id] }
+    return io {
+      val f = file(id)
+      val copy = if (!f.exists()) null else runCatching { json.decodeFromString(Transcript.serializer(), f.readText()) }.getOrNull()
+      val reply = copy?.takeIf { it.sessionId == id }?.let(::replyOf)?.let { ThreadReply(it, f.lastModified()) }
+      synchronized(recent) { if (id in replies) replies[id] else reply.also { replies[id] = it } }
+    }
+  }
+
+  private fun replyOf(t: Transcript): String? =
+    t.items.lastOrNull { it is TranscriptItem.Assistant && it.text.isNotBlank() }?.let { (it as TranscriptItem.Assistant).text.trim().take(MAX_REPLY) }
 
   suspend fun put(t: Transcript) {
     if (t.cached || t.items.isEmpty()) return
@@ -56,12 +95,18 @@ class ThreadCache(private val dir: File) {
   }
 
   suspend fun remove(id: String) {
-    synchronized(recent) { recent.remove(id) }
+    synchronized(recent) {
+      recent.remove(id)
+      replies.remove(id)
+    }
     io { file(id).delete() }
   }
 
   suspend fun clear() {
-    synchronized(recent) { recent.clear() }
+    synchronized(recent) {
+      recent.clear()
+      replies.clear()
+    }
     io { dir.deleteRecursively() }
   }
 
@@ -69,7 +114,7 @@ class ThreadCache(private val dir: File) {
   private fun file(id: String) = File(dir, id.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.take(120) + ".json")
 
   /** One at a time, off the main thread. A full disk only means no copy. */
-  private suspend fun <T> io(block: () -> T?): T? = withContext(Dispatchers.IO) {
+  private suspend fun <T> io(block: () -> T?): T? = withContext(disk) {
     files.withLock {
       try {
         block()
@@ -84,6 +129,9 @@ class ThreadCache(private val dir: File) {
   private companion object {
     const val MAX_IN_MEMORY = 8
     const val MAX_FILES = 40
+
+    /** A list row shows one line of it. */
+    const val MAX_REPLY = 400
     val json = Json {
       ignoreUnknownKeys = true
       classDiscriminator = "_item"

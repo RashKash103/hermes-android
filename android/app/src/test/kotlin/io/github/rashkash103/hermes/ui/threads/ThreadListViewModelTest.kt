@@ -89,6 +89,56 @@ class ThreadListViewModelTest {
   }
 
   @Test
+  fun aThreadOpenHereShowsTheReplyThisPhoneSawLast() = runTest(dispatcher) {
+    val dir = java.nio.file.Files.createTempDirectory("threads").toFile()
+    try {
+      var clock = 1_000L
+      fun said(vararg replies: String, running: Boolean = false) = io.github.rashkash103.hermes.data.Transcript(
+        "a", items = replies.mapIndexed { i, r -> io.github.rashkash103.hermes.data.TranscriptItem.Assistant("r$i", r, streaming = false) }, running = running,
+      )
+      val gw = FakeGateway()
+      var listed: String? = "First"
+      gw.handlers["session.list"] = {
+        GatewayJson.parseToJsonElement(if (listed == null) """{"sessions":[]}""" else """{"sessions":[{"session_id":"a","title":"A","last_reply":"$listed","last_active_at":1}]}""")
+      }
+      gw.handlers["projects.tree"] = {
+        GatewayJson.parseToJsonElement("""{"projects":[{"id":"home","previewSessions":[{"id":"a","title":"A","preview":"Hello","last_active":2}]}]}""")
+      }
+      val cache = io.github.rashkash103.hermes.data.ThreadCache(dir, { clock }, dispatcher)
+      val vm = ThreadListViewModel(ThreadListRepository(gw, cache, { clock }) { null }, gw)
+      advanceUntilIdle()
+      fun row() = vm.state.value.threads.single().lastReply
+      assertEquals("First", row())
+
+      // Opened here, it leaves Hermes' list. A reply still being written isn't shown; its end is, at once.
+      listed = null
+      clock = 2_000
+      cache.remember(said("First", "Sec", running = true))
+      vm.refresh()
+      advanceUntilIdle()
+      assertEquals("First", row())
+      cache.remember(said("First", "Second"))
+      advanceUntilIdle()
+      assertEquals("Second", row())
+      vm.refresh()
+      advanceUntilIdle()
+      assertEquals("Second", row())
+
+      // Continued elsewhere: what Hermes lists since is newer than this phone's copy, also once it's open again.
+      clock = 3_000
+      listed = "Third"
+      vm.refresh()
+      advanceUntilIdle()
+      listed = null
+      vm.refresh()
+      advanceUntilIdle()
+      assertEquals("Third", row())
+    } finally {
+      dir.deleteRecursively()
+    }
+  }
+
+  @Test
   fun hiddenThreadsLeaveTheListButSearchStillFindsThem() {
     fun t(id: String) = io.github.rashkash103.hermes.data.ThreadSummary(id, id, "", "", null, false, null)
     val state = ThreadListUiState(threads = listOf(t("a"), t("b"), t("c")), hidden = setOf("b"), loading = false)

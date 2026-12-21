@@ -375,8 +375,8 @@ object AppModule {
 
   @Provides
   @Singleton
-  fun threadList(gateway: Gateway, settings: SettingsStore, bridge: BridgeApi) =
-    ThreadListRepository(gateway) { settings.currentCredentials()?.let { bridge.main(it)?.sessionId } }
+  fun threadList(gateway: Gateway, settings: SettingsStore, bridge: BridgeApi, cache: io.github.rashkash103.hermes.data.ThreadCache) =
+    ThreadListRepository(gateway, cache) { settings.currentCredentials()?.let { bridge.main(it)?.sessionId } }
 
   @Provides
   @Singleton
