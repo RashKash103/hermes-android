@@ -121,6 +121,7 @@ var allowed = map[string]check{
 	catalogMethod:        catalogRule,
 	catalogReadmeMethod:  catalogReadmeRule,
 	previewFileMethod:    previewFileRule,
+	inputImageMethod:     inputImageRule,
 	pluginKeysMethod:     pluginKeysRule,
 	"learning.detail":    learningDetailRule,
 	"mcp.servers.list":   noParams("mcp.servers.list"),

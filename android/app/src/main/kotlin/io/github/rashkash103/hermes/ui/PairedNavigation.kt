@@ -137,6 +137,7 @@ class LiveArtifactsViewModel @javax.inject.Inject constructor(
   val live: io.github.rashkash103.hermes.data.LiveArtifacts,
   val images: io.github.rashkash103.hermes.data.ArtifactImages,
   val forms: io.github.rashkash103.hermes.data.DashboardForms,
+  val chatImages: io.github.rashkash103.hermes.data.ChatImages,
 ) : androidx.lifecycle.ViewModel()
 
 /**
@@ -157,6 +158,7 @@ fun PairedNavigation(
     io.github.rashkash103.hermes.ui.artifacts.LocalLiveArtifacts provides artifacts.live,
     io.github.rashkash103.hermes.ui.artifacts.LocalArtifactImages provides artifacts.images,
     io.github.rashkash103.hermes.ui.artifacts.LocalDashboardForms provides artifacts.forms,
+    io.github.rashkash103.hermes.ui.components.LocalChatImages provides artifacts.chatImages,
   ) {
     PairedNavigationContent(onUnpair, openSession, onOpened, shared, onShared)
   }

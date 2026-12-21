@@ -32,12 +32,34 @@ func TestInstallReplacesThePlugin(t *testing.T) {
 	for _, e := range got {
 		names = append(names, e.Name())
 	}
-	if strings.Join(names, ",") != "__init__.py,admin.py,catalog.py,images.py,install.py,keys.py,plugin.yaml,previews.py,progress.py,refresh.py,reserved_env.txt" {
+	if strings.Join(names, ",") != "__init__.py,admin.py,catalog.py,images.py,inputs.py,install.py,keys.py,matrixfix.py,plugin.yaml,previews.py,progress.py,refresh.py,reserved_env.txt" {
 		t.Fatalf("files: %v", names)
 	}
 	manifest, _ := os.ReadFile(filepath.Join(dir, "hermes-android", "plugin.yaml"))
 	if !strings.Contains(string(manifest), "name: hermes-android") {
 		t.Fatalf("manifest: %s", manifest)
+	}
+}
+
+// Every module the plugin's source has (tests aside) is installed: one left off the embed list
+// would be missing in Hermes, though the fake gateway and the Python tests never notice.
+func TestInstallHasEveryModule(t *testing.T) {
+	dir := t.TempDir()
+	if err := hermesplugin.Install(dir); err != nil {
+		t.Fatal(err)
+	}
+	source, err := filepath.Glob("hermes-android/*.py")
+	if err != nil || len(source) == 0 {
+		t.Fatalf("source: %v %v", source, err)
+	}
+	for _, f := range source {
+		name := filepath.Base(f)
+		if strings.HasPrefix(name, "test_") {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(dir, "hermes-android", name)); err != nil {
+			t.Errorf("%s isn't installed: add it to the go:embed line", name)
+		}
 	}
 }
 

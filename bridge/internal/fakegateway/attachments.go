@@ -1,8 +1,11 @@
 package fakegateway
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
+	"net/http"
 	"path"
 	"strings"
 )
@@ -26,6 +29,16 @@ func (s *Server) attachBytes(sessionID, kind, b64, filename string) (any, *rpcEr
 		name = "upload"
 	}
 	p := fmt.Sprintf("/home/hermes/.hermes/sessions/%s/%s/%d_%s", sessionID, kind, len(sess.attached)+1, name)
+	if kind == "image" {
+		// Where Hermes keeps it once sent: its store of inputs, by the bytes' hash.
+		sum := sha256.Sum256(data)
+		digest := hex.EncodeToString(sum[:])
+		p = fmt.Sprintf("%s/%s/upload_%d%s", nativeInputs, digest, len(sess.attached)+1, path.Ext(name))
+		if s.inputs == nil {
+			s.inputs = map[string][]byte{}
+		}
+		s.inputs[p] = data
+	}
 	sess.attached = append(sess.attached, p)
 	out := map[string]any{"attached": true, "path": p, "name": path.Base(p), "count": len(sess.attached),
 		"bytes": len(data), "text": fmt.Sprintf("[User attached %s: %s]", kind, path.Base(p))}
@@ -74,6 +87,38 @@ func (s *Server) detach(sessionID, p string) (any, *rpcError) {
 	detached := len(kept) != len(sess.attached)
 	sess.attached = kept
 	return map[string]any{"detached": detached, "count": len(kept)}, nil
+}
+
+// nativeInputs is where Hermes keeps what messages carried (gateway/session_ingress_media.py).
+const nativeInputs = "/opt/data/cache/documents/native-inputs"
+
+// withImageRefs is the message as Hermes saves it: an @image line per picture, after the text
+// (tui_gateway/session_history.py _build_persist_message_with_image_refs).
+func withImageRefs(text string, attached []string) string {
+	var refs []string
+	for _, a := range attached {
+		if strings.HasPrefix(a, nativeInputs+"/") {
+			refs = append(refs, "@image:"+a)
+		}
+	}
+	if len(refs) == 0 {
+		return text
+	}
+	if text == "" {
+		return strings.Join(refs, "\n")
+	}
+	return text + "\n" + strings.Join(refs, "\n")
+}
+
+// inputImage is the hermes-android plugin's input_image: a picture a message carried.
+func (s *Server) inputImage(p string) map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	data, ok := s.inputs[p]
+	if !ok {
+		return map[string]any{"error": "That picture is gone."}
+	}
+	return map[string]any{"mime": http.DetectContentType(data), "data_base64": base64.StdEncoding.EncodeToString(data)}
 }
 
 // takeAttached empties the queue for a turn, as prompt.submit does.

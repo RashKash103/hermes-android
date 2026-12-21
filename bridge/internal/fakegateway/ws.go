@@ -361,6 +361,17 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 			kind = "media"
 		}
 		return s.attachBytes(p.SessionID, kind, p.Content+p.Data, p.Filename)
+	case "plugin.hermes-android.input_image":
+		if s.opts.NoPlugin {
+			return nil, unknownMethod(method)
+		}
+		var p struct {
+			Path string `json:"path"`
+		}
+		if e := decode(params, []string{"path"}, &p); e != nil {
+			return nil, e
+		}
+		return s.inputImage(p.Path), nil
 	case "file.attach":
 		var p struct {
 			SessionID string `json:"session_id"`

@@ -27,6 +27,8 @@ sealed interface TranscriptItem {
     val queued: Boolean = false,
     /** Why the bridge refused a queued message. */
     val queuedError: String? = null,
+    /** Its pictures: where Hermes keeps them, or this phone's name for one it is sending ([ChatImages]). */
+    val images: List<String> = emptyList(),
   ) : TranscriptItem
 
   /** A run of the reply, one segment between tool calls. */

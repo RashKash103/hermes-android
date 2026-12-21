@@ -3,6 +3,7 @@ package proxy
 import (
 	"encoding/json"
 	"regexp"
+	"strings"
 	"unicode"
 	"unicode/utf8"
 )
@@ -129,6 +130,27 @@ func previewFileRule(_ *connState, params json.RawMessage) *refusal {
 	var keys map[string]json.RawMessage
 	if json.Unmarshal(params, &keys) != nil || len(keys) != 1 || json.Unmarshal(params, &p) != nil || p.Path == "" || len(p.Path) > 4096 {
 		return &refusal{"invalid_params", previewFileMethod + " takes one path"}
+	}
+	return nil
+}
+
+// inputImageMethod is the hermes-android plugin's read of a picture the user sent
+// (internal/hermesplugin/hermes-android inputs.py): a file of Hermes' content-addressed store of
+// message inputs, whose bytes must still match its folder's hash. It runs no turn and touches no
+// prompt, so it can't answer or turn off an approval.
+const inputImageMethod = "plugin.hermes-android.input_image"
+
+var inputImagePath = regexp.MustCompile(`^/[^\x00]*/native-inputs/[0-9a-f]{64}/[^/\x00]{1,255}$`)
+
+// inputImageRule allows {path}: a file directly in a native-inputs/<sha256> folder, with no "..".
+func inputImageRule(_ *connState, params json.RawMessage) *refusal {
+	var p struct {
+		Path string `json:"path"`
+	}
+	var keys map[string]json.RawMessage
+	if json.Unmarshal(params, &keys) != nil || len(keys) != 1 || json.Unmarshal(params, &p) != nil ||
+		len(p.Path) > 4096 || !inputImagePath.MatchString(p.Path) || strings.Contains(p.Path, "/../") {
+		return &refusal{"invalid_params", inputImageMethod + " takes the path of a picture from a message"}
 	}
 	return nil
 }

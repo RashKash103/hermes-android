@@ -111,13 +111,15 @@ object TranscriptReducer {
       kind in AUTOMATION_KINDS -> TranscriptItem.Notice(key, shown ?: content, isError = false)
       kind == "model_switch" || kind == "personality_switch" -> TranscriptItem.Notice(key, shown ?: content, isError = false, tone = NoticeTone.Model)
       cron != null -> TranscriptItem.ScheduledDelivery(key, cron.groupValues[1], content.substring(cron.range.last + 1))
-      else -> TranscriptItem.User(key, content, rowId = rowId, reactions = reactions, steer = kind == "steer")
+      else -> ImageRefs.split(content).let { (caption, images) ->
+        TranscriptItem.User(key, caption, rowId = rowId, reactions = reactions, steer = kind == "steer", images = images)
+      }
     }
   }
 
   /** Shows a message the user just sent until the gateway confirms the turn. */
-  fun localSubmit(t: Transcript, submissionId: String, text: String): Transcript = t.copy(
-    items = t.items + TranscriptItem.User("local-$submissionId", text, pending = true),
+  fun localSubmit(t: Transcript, submissionId: String, text: String, images: List<String> = emptyList()): Transcript = t.copy(
+    items = t.items + TranscriptItem.User("local-$submissionId", text, pending = true, images = images),
     running = true,
     suggestion = null,
   )
@@ -161,8 +163,8 @@ object TranscriptReducer {
     val local = previous.items.filterIsInstance<TranscriptItem.User>().filter { it.key.startsWith("local-") }
     if (local.isEmpty()) return adopted
     val stored = adopted.items.filter { it.key.startsWith("row-") }
-    val recent = stored.filterIsInstance<TranscriptItem.User>().takeLast(local.size).map { it.text.trim() }.toMutableList()
-    val keep = local.filter { u -> !recent.remove(u.text.trim()) }
+    val recent = stored.filterIsInstance<TranscriptItem.User>().takeLast(local.size).map { it.text.trim() to it.images.size }.toMutableList()
+    val keep = local.filter { u -> !recent.remove(u.text.trim() to u.images.size) }
     if (keep.isEmpty()) return adopted
     // After the stored rows, before what's open now (prompts, requests), where the turn would be.
     val at = adopted.items.indexOfLast { it.key.startsWith("row-") } + 1

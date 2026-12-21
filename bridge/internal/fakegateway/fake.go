@@ -92,6 +92,7 @@ type Server struct {
 	closed   bool
 	// artifacts is what the plugin keeps of each show_artifact id: its newest version.
 	artifacts map[string]map[string]any
+	inputs    map[string][]byte // pictures messages carried, by the path Hermes keeps them at
 	// trackers are the plugin's progress trackers (show_progress), by ref.
 	trackers map[string]map[string]any
 	// cron is the profile's scheduled jobs (cron.manage); nil until first read.

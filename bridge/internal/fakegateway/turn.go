@@ -51,7 +51,7 @@ func (s *Server) submit(c *conn, id, text, submissionID string) (any, *rpcError)
 	sess.submissions[submissionID] = sess.admission
 	ctx, cancel := context.WithCancel(context.Background())
 	sess.cancelTurn = cancel
-	sess.appendMessage("user", text)
+	sess.appendMessage("user", withImageRefs(text, sess.attached))
 	receipt := map[string]any{"admission_id": sess.admission, "ref": map[string]any{"profile_id": s.ProfileID, "session_id": id},
 		"sequence": sess.seq, "status": "queued", "outcome": nil, "authority_epoch": 3, "execution_generation": nil}
 	gen := sess.generation

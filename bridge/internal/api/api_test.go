@@ -908,8 +908,17 @@ func TestAttachmentsThroughTheProxy(t *testing.T) {
 		t.Fatal(r)
 	}
 	done := c.waitEvent(ctx, "message.complete")["payload"].(map[string]any)
-	if text, _ := done["text"].(string); !strings.Contains(text, "with 1 attached: 1_ticket.png") || !strings.Contains(text, "@file:uploads/trip.ics") {
+	if text, _ := done["text"].(string); !strings.Contains(text, "with 1 attached: upload_1.png") || !strings.Contains(text, "@file:uploads/trip.ics") {
 		t.Fatalf("reply: %v", done["text"])
+	}
+	// The picture the message carried, read back as the app draws it.
+	at, _ := img["result"].(map[string]any)["path"].(string)
+	back := c.call(ctx, "plugin.hermes-android.input_image", map[string]any{"path": at})
+	if r, _ := back["result"].(map[string]any); r["data_base64"] != "iVBORw0KGgo=" {
+		t.Fatalf("input_image: %v", back)
+	}
+	if r := c.call(ctx, "plugin.hermes-android.input_image", map[string]any{"path": "/etc/hosts"}); r["error"] == nil {
+		t.Fatalf("input_image outside the store passed: %v", r)
 	}
 }
 

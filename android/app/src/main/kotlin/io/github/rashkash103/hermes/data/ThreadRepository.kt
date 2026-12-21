@@ -395,10 +395,10 @@ class ThreadRepository(
    * Sends a prompt. The message shows immediately (as [display], when a command expanded into
    * [text]) and is marked sent when the turn starts.
    */
-  fun submit(text: String, display: String = text) {
+  fun submit(text: String, display: String = text, images: List<String> = emptyList()) {
     val t = _transcript.value ?: return
     val submissionId = "app-" + UUID.randomUUID()
-    _transcript.value = TranscriptReducer.localSubmit(t, submissionId, display)
+    _transcript.value = TranscriptReducer.localSubmit(t, submissionId, display, images)
     scope.launch {
       try {
         gateway.call(

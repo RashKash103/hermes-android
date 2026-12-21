@@ -175,6 +175,11 @@ says to use `show_artifact`, to keep the preview pane for pages the user asks fo
 request could be either. Hermes freezes the prompt when a thread starts, so a thread keeps the
 section it began with.
 
+A picture the user sends shows in their message. Hermes keeps it in its store of message inputs
+(`native-inputs/<sha256>/` under its document cache) and saves the message with an `@image:` line. The
+phone keeps its own copy of a picture it sent. Others come through `plugin.hermes-android.input_image`,
+which reads only files in that store whose bytes still match their folder's hash.
+
 A page or picture the agent opens with `desktop_preview` is a card in the thread; Open shows it full
 screen, read through `plugin.hermes-android.preview_file`, so only from Hermes' working and scratch
 folders. A page starts offline. When it asks for a site, the app names it and the user can allow it for

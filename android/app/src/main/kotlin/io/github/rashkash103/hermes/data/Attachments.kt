@@ -14,6 +14,8 @@ data class Attachment(
   /** Hermes' own line for it, e.g. "[User attached image: x.jpg]": the text when nothing is typed. */
   val note: String? = null,
   val error: String? = null,
+  /** A picture's name on this phone ([ChatImages.keep]), for the message to show it. */
+  val local: String? = null,
 ) {
   enum class State { Uploading, Ready, Failed }
 }

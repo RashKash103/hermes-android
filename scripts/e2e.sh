@@ -355,6 +355,45 @@ for _ in 1 2 3 4 5 6; do
 done
 wait_for 'text="City air"' 10
 
+echo "== A picture shared in, shown in the message, and again from Hermes once this phone's copy is gone"
+# A file in the app's own storage, shared by file://: a shell intent can't grant a content:// read.
+# run-as needs a debuggable app, so the minified one skips this.
+if adb shell run-as "$package" true >/dev/null 2>&1; then
+  python3 - "$work/ticket.png" <<'PY'
+import struct, sys, zlib
+w, h = 64, 48
+rows = b"".join(b"\0" + b"".join(bytes([x * 4, y * 5, 160]) for x in range(w)) for y in range(h))
+def chunk(t, d): return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+                              + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+PY
+  adb push "$work/ticket.png" /data/local/tmp/e2e-ticket.png >/dev/null
+  adb shell "cat /data/local/tmp/e2e-ticket.png | run-as $package sh -c 'cat > files/e2e-ticket.png'"
+  hide_keyboard
+  adb shell am start -a android.intent.action.SEND -t image/png \
+    --eu android.intent.extra.STREAM "file:///data/data/$package/files/e2e-ticket.png" \
+    -n "$package/io.github.rashkash103.hermes.MainActivity" >/dev/null
+  wait_for "e2e-ticket" 30
+  sleep 3
+  tap "Message Hermes"
+  type_text "7740"
+  hide_keyboard
+  tap "Send"
+  wait_for 'content-desc="Picture you sent"' 30
+  wait_for "You said: 7740" 60
+  # Hermes saved it as an @image line; reopened with the phone's copy gone, the picture comes from Hermes.
+  adb shell am force-stop "$package"
+  adb shell run-as "$package" rm -rf files/chat-images files/threads
+  adb shell monkey -p "$package" 1 >/dev/null 2>&1
+  wait_for 'text="Search threads"' 60
+  tap "7740"
+  wait_for "You said: 7740" 60
+  wait_for 'content-desc="Picture you sent"' 30
+  ! grep -qF '@image:' <<<"$(dump)" || fail "the message shows its @image line"
+else
+  echo "   (skipped: run-as needs a debuggable app)"
+fi
+
 echo "== A routine's runs as one timeline"
 hide_keyboard
 # Back to the thread list, and no further: Back there would leave the app.

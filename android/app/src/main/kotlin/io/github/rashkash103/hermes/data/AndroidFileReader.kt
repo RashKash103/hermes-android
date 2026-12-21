@@ -17,8 +17,11 @@ import kotlinx.coroutines.withContext
 class AndroidFileReader(private val resolver: ContentResolver) : FileReader {
   override suspend fun read(uri: String): PickedFile = withContext(Dispatchers.IO) {
     val u = Uri.parse(uri)
-    val mime = resolver.getType(u) ?: "application/octet-stream"
     val name = displayName(u) ?: (u.lastPathSegment ?: "upload")
+    // Some apps share with no type, or a vague one: go by the name's extension then.
+    val mime = resolver.getType(u)?.takeUnless { it == "application/octet-stream" || it == "*/*" }
+      ?: android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
+      ?: "application/octet-stream"
     if (mime.startsWith("image/") && mime != "image/gif") {
       val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, u)) { decoder, info, _ ->
         val edge = max(info.size.width, info.size.height)

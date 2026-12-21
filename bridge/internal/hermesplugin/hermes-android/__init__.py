@@ -728,6 +728,12 @@ def preview_file(params=None, **kw) -> dict:
     return _submodule("previews").preview_file(params, **kw)
 
 
+def input_image(params=None, **kw) -> dict:
+    """``plugin.hermes-android.input_image``: inputs.input_image, a picture the user sent, from
+    Hermes' store of message inputs only."""
+    return _submodule("inputs").input_image(params, **kw)
+
+
 def catalog_readme(params=None, **kw) -> dict:
     """``plugin.hermes-android.catalog_readme``: catalog.catalog_readme, a catalog plugin's README."""
     return _submodule("catalog").catalog_readme(params, **kw)
@@ -981,6 +987,8 @@ def about(params=None, **_ignored) -> dict:
 
 
 def register(ctx) -> None:
+    # Hermes' Matrix replies to a turn sent from the app are unreadable there; see matrixfix.py.
+    _submodule("matrixfix").apply()
     ctx.register_hook("on_session_prompt", on_prompt)
     ctx.register_hook("on_session_prompt_settled", on_prompt_settled)
     ctx.register_hook("on_session_end", on_turn_end)
@@ -1009,6 +1017,7 @@ def register(ctx) -> None:
     ctx.register_rpc("catalog", catalog)
     ctx.register_rpc("catalog_readme", catalog_readme)
     ctx.register_rpc("preview_file", preview_file)
+    ctx.register_rpc("input_image", input_image)
     ctx.register_rpc("plugin_keys", plugin_keys)
     ctx.register_rpc("set_plugin_keys", set_plugin_keys)
     ctx.register_rpc("install", install)

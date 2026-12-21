@@ -126,6 +126,7 @@ class ThreadViewModel @Inject constructor(
   private val pins: io.github.rashkash103.hermes.data.PinRepository? = null,
   private val stars: io.github.rashkash103.hermes.data.StarredModels? = null,
   private val progress: io.github.rashkash103.hermes.data.ProgressRepository? = null,
+  private val chatImages: io.github.rashkash103.hermes.data.ChatImages? = null,
 ) : ViewModel() {
   /** Trackers the user put away for now, by ref, with the status they had: back when it changes. */
   private val putAway = MutableStateFlow<Map<String, io.github.rashkash103.hermes.data.Tracker.Status>>(emptyMap())
@@ -409,7 +410,10 @@ class ThreadViewModel @Inject constructor(
       attachments.value = emptyList()
       val first = unsent
       unsent = false
-      repository.submit(message, display = text.trim().ifEmpty { message })
+      val pictures = files.filter { it.state == Attachment.State.Ready }.mapNotNull { it.local }
+      // A picture says itself: Hermes' "[User attached image: …]" lines needn't show.
+      val display = text.trim().ifEmpty { if (pictures.isNotEmpty() && files.all { it.local != null || it.state != Attachment.State.Ready }) "" else message }
+      repository.submit(message, display = display, images = pictures)
       if (first && folderId == null && mainSession.value == null && text.isNotBlank()) fileNewThread(text.trim())
       return
     }
@@ -658,8 +662,10 @@ class ThreadViewModel @Inject constructor(
           // A new thread's session may still be on its way.
           withTimeoutOrNull(OPEN_WAIT_MS) { repository.transcript.filterNotNull().first() }
           val reply = repository.attach(file)
+          val local = if (file.mime.startsWith("image/")) runCatching { chatImages?.keep(file.bytes) }.getOrNull() else null
           set {
             it.copy(
+              local = local,
               state = Attachment.State.Ready,
               path = reply.string("path").takeIf { reply.string("ref_text") == null },
               ref = reply.string("ref_text"),

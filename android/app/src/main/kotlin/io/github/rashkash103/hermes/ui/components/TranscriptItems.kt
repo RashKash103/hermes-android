@@ -1,90 +1,88 @@
 package io.github.rashkash103.hermes.ui.components
 
-import io.github.rashkash103.hermes.ui.artifacts.ToolArtifacts
-import io.github.rashkash103.hermes.ui.artifacts.ReplyPart
-import io.github.rashkash103.hermes.ui.artifacts.ArtifactCard
-import io.github.rashkash103.hermes.ui.artifacts.ArtifactBlocks
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.material3.Button
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import io.github.rashkash103.hermes.ui.thread.ApprovalAnswer
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.produceState
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
-import kotlinx.coroutines.delay
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mikepenz.markdown.m3.Markdown
@@ -92,8 +90,14 @@ import com.mikepenz.markdown.model.rememberMarkdownState
 import io.github.rashkash103.hermes.R
 import io.github.rashkash103.hermes.data.ToolStatus
 import io.github.rashkash103.hermes.data.TranscriptItem
+import io.github.rashkash103.hermes.ui.artifacts.ArtifactBlocks
+import io.github.rashkash103.hermes.ui.artifacts.ArtifactCard
+import io.github.rashkash103.hermes.ui.artifacts.ReplyPart
+import io.github.rashkash103.hermes.ui.artifacts.ToolArtifacts
 import io.github.rashkash103.hermes.ui.theme.CodeStyle
+import io.github.rashkash103.hermes.ui.thread.ApprovalAnswer
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 /** Renders one transcript row. */
 @Composable
@@ -159,7 +163,8 @@ fun UserMessage(
     if (item.steer) {
       Text("Steered the run", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 2.dp, end = 8.dp))
     }
-    Surface(
+    if (item.images.isNotEmpty()) SentPictures(item.images, faded = item.pending, modifier = Modifier.padding(start = 48.dp, bottom = if (item.text.isEmpty()) 0.dp else 4.dp))
+    if (item.text.isNotEmpty()) Surface(
       color = MaterialTheme.colorScheme.primaryContainer,
       contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
       shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 24.dp, bottomEnd = 6.dp),
@@ -184,6 +189,84 @@ fun UserMessage(
       Row {
         CopyButton(item.text)
         SmallAction(R.drawable.ic_edit, "Edit this message", "message-edit", onEdit)
+      }
+    }
+  }
+}
+
+/** Where pictures in the user's messages come from; none in previews, which then show placeholders. */
+val LocalChatImages = androidx.compose.runtime.staticCompositionLocalOf<io.github.rashkash103.hermes.data.ChatImages?> { null }
+
+/** The pictures a message carried, above its text: each opens full screen. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SentPictures(refs: List<String>, faded: Boolean, modifier: Modifier = Modifier) {
+  var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+  val size = if (refs.size == 1) 220.dp else 132.dp
+  androidx.compose.foundation.layout.FlowRow(
+    modifier.widthIn(max = 520.dp),
+    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+    verticalArrangement = Arrangement.spacedBy(6.dp),
+  ) {
+    refs.forEachIndexed { i, ref ->
+      Picture(
+        ref,
+        Modifier.size(size).clip(RoundedCornerShape(20.dp)).alpha(if (faded) 0.7f else 1f)
+          .clickable(onClickLabel = "Open the picture") { open = ref }
+          .testTag("sent-picture"),
+        description = if (refs.size == 1) "Picture you sent" else "Picture ${i + 1} of ${refs.size} you sent",
+      )
+    }
+  }
+  open?.let { ref ->
+    androidx.compose.ui.window.Dialog(
+      onDismissRequest = { open = null },
+      properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+      Box(
+        Modifier.fillMaxSize().background(Color.Black).clickable(onClickLabel = "Close") { open = null },
+        contentAlignment = Alignment.Center,
+      ) {
+        Picture(ref, Modifier.fillMaxWidth(), description = "Picture you sent", fit = true, maxSide = io.github.rashkash103.hermes.data.ChatImages.FULL_SIDE)
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun Picture(
+  ref: String,
+  modifier: Modifier,
+  description: String,
+  fit: Boolean = false,
+  maxSide: Int = io.github.rashkash103.hermes.data.ChatImages.THUMB_SIDE,
+) {
+  val images = LocalChatImages.current
+  var bitmap by remember(ref, maxSide) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+  var missing by remember(ref, maxSide) { mutableStateOf(images == null) }
+  if (images != null) {
+    LaunchedEffect(ref, maxSide) {
+      val b = images.load(ref, maxSide)
+      bitmap = b?.asImageBitmap()
+      missing = b == null
+    }
+  }
+  val colors = MaterialTheme.colorScheme
+  val shown = bitmap
+  if (shown != null) {
+    androidx.compose.foundation.Image(
+      shown,
+      contentDescription = description,
+      contentScale = if (fit) androidx.compose.ui.layout.ContentScale.Fit else androidx.compose.ui.layout.ContentScale.Crop,
+      modifier = if (fit) modifier.aspectRatio(shown.width.toFloat() / shown.height) else modifier,
+    )
+  } else {
+    Box(modifier.background(colors.surfaceContainerHigh).semantics { contentDescription = description }, contentAlignment = Alignment.Center) {
+      if (missing) {
+        Icon(painterResource(R.drawable.ic_image), "Couldn't load the picture", Modifier.size(32.dp), tint = colors.onSurfaceVariant)
+      } else {
+        LoadingIndicator(Modifier.size(40.dp))
       }
     }
   }
