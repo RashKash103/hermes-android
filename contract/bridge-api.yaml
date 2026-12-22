@@ -10,7 +10,7 @@ info:
     ## Sign-in
 
     A bridge may also ask for a user sign-in, carried in the `Authorization` header of every
-    request except `GET /healthz` and `GET /v1/auth`, including `POST /v1/pair` and the
+    request except `GET /healthz`, `GET /v1/auth` and `POST /v1/pairing-codes/check`, including `POST /v1/pair` and the
     WebSocket upgrade. `GET /v1/auth` and the pairing code say which one:
 
     | `type` | `Authorization` |
@@ -31,7 +31,7 @@ info:
 
     ## Request signing
 
-    Every endpoint except `POST /v1/pair`, `GET /healthz` and `GET /v1/auth` requires a signature made
+    Every endpoint except `POST /v1/pair`, `POST /v1/pairing-codes/check`, `GET /healthz` and `GET /v1/auth` requires a signature made
     with a key that lives in the device's Android Keystore. A paired device registers two
     ECDSA P-256 public keys:
 
@@ -128,6 +128,37 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /v1/pairing-codes/check:
+    post:
+      summary: Whether a pairing code can still pair a phone, asked before any sign-in
+      description: >-
+        Answers only whether the code is known, unused and unexpired; it uses nothing up and pairs
+        nothing, and is rate-limited as pairing is. An invite for one user is live here for anyone;
+        only that user can redeem it. The app asks this first, so an expired code is reported
+        before the sign-in it would waste.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code]
+              properties:
+                code: { type: string }
+      responses:
+        "200":
+          description: Whether the code is live
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [valid]
+                properties:
+                  valid: { type: boolean }
+        "400": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }
   /v1/devices/{id}/push:
     put:

@@ -31,6 +31,9 @@ const (
 	// Which of Hermes' own keys the phone may set are set, each with its fingerprint: never a
 	// value (keys.py). Saving them (set_hermes_keys) is the bridge's alone, as above.
 	hermesKeysMethod = "plugin.hermes-android.hermes_keys"
+	// Hermes' voice settings the phone may change, with their values now (voice_settings.py).
+	// Saving them (set_voice_settings) is the bridge's alone, as above.
+	voiceSettingsMethod = "plugin.hermes-android.voice_settings"
 )
 
 // noParams allows a method with no params, null or {}.

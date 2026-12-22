@@ -28,6 +28,9 @@ const (
 	// KindHermes is Hermes' own keys (ActionKeys only, no name): the fixed list the phone may
 	// set (hermesplugin.HermesKeyName), each a provider's API key.
 	KindHermes = "hermes"
+	// KindVoice is Hermes' voice settings (ActionSet only, no name): those on voice_settings.json,
+	// each to one of its choices or a plain voice name (hermesplugin.VoiceSettingValue).
+	KindVoice = "voice"
 
 	ActionAdd     = "add"
 	ActionRemove  = "remove"
@@ -35,6 +38,8 @@ const (
 	ActionDisable = "disable"
 	// ActionKeys sets an installed plugin's keys.
 	ActionKeys = "keys"
+	// ActionSet changes settings (KindVoice).
+	ActionSet = "set"
 )
 
 // MaxPluginKeys is how many keys one request may set.
@@ -74,6 +79,9 @@ type Request struct {
 	Keys map[string]string `json:"keys,omitempty"`
 	// Set by the bridge for an installer plugin: each of Keys, encrypted with age.
 	SealedKeys []SealedKey `json:"sealed_keys,omitempty"`
+	// Settings are KindVoice's changes, {"voice.voice_chat_mode": "gpt-live"}: never secret, so an
+	// installer plugin receives them as they are.
+	Settings map[string]string `json:"settings,omitempty"`
 }
 
 // SealedKey is one key, encrypted with age to the configured public key, with its fingerprint
@@ -109,8 +117,14 @@ func (r Request) Validate() error {
 	if r.Kind == KindHermes {
 		return r.validateHermesKeys()
 	}
+	if r.Kind == KindVoice {
+		return r.validateVoice()
+	}
+	if len(r.Settings) > 0 {
+		return errors.New("settings are for voice")
+	}
 	if r.Kind != KindMCP && r.Kind != KindPlugin {
-		return errors.New("kind must be mcp, plugin or hermes")
+		return errors.New("kind must be mcp, plugin, hermes or voice")
 	}
 	switch r.Action {
 	case ActionAdd, ActionRemove, ActionEnable, ActionDisable, ActionKeys:
@@ -209,6 +223,28 @@ func (r Request) validateHermesKeys() error {
 		}
 		if value == "" || len(value) > keys.MaxValue || strings.ContainsAny(value, "\r\n") {
 			return fmt.Errorf("%s is empty, too long, or spans lines", name)
+		}
+	}
+	return nil
+}
+
+// MaxSettings is how many settings one voice request may change.
+const MaxSettings = 24
+
+// validateVoice checks a request for Hermes' voice settings: settings on the list, and nothing else.
+func (r Request) validateVoice() error {
+	if r.Action != ActionSet || len(r.Settings) == 0 {
+		return errors.New("voice takes only set, with at least one setting")
+	}
+	if r.Name != "" || r.URL != "" || r.Command != "" || len(r.Args) > 0 || r.Source != "" || r.Ref != "" || r.Key != "" || r.KeyEnv != "" || len(r.Keys) > 0 {
+		return errors.New("voice takes only settings")
+	}
+	if len(r.Settings) > MaxSettings {
+		return fmt.Errorf("at most %d settings at once", MaxSettings)
+	}
+	for k, v := range r.Settings {
+		if err := hermesplugin.VoiceSettingValue(k, v); err != nil {
+			return err
 		}
 	}
 	return nil

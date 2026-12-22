@@ -406,6 +406,22 @@ wait_for 'text="Search threads"' 30
 # Routines is a tab of its own.
 tap "Routines"
 wait_for "Morning brief" 30
+
+echo "== A routine's whole instruction, and one-offs kept apart"
+# Hermes' list sends only 100 characters; the plugin's cron_jobs gives the rest. Closed, the card
+# draws only its first lines (screen readers still get it all), with Show all under them.
+wait_for "stay silent if there" 15
+tap "Show all"
+wait_for 'text="Show less"' 15
+# One-offs wait, closed, at the end of the page.
+grep -qF "Dentist reminder" <<<"$(dump)" && fail "a one-off shows before its section is opened"
+scroll_to "Show one-offs, 2"
+tap "Show one-offs, 2"
+scroll_to "Dentist reminder"
+scroll_to "Check the parcel"
+# Back to the top, for the morning brief's runs.
+for _ in 1 2 3 4; do adb shell input swipe 540 700 540 1900 300; done
+wait_for "Morning brief" 15
 tap "Morning brief"
 # The newest run's reply, through the plugin's cron_runs and the run's transcript.
 wait_for "Clear skies" 30
@@ -767,6 +783,21 @@ tap "Turn off developer options"
 sleep 2
 scroll_to "App"
 grep -qF 'text="Developer options"' <<<"$(dump)" && fail "developer options stayed on after turning them off"
+
+echo "== Unpairing asks twice, and backing out keeps the phone paired"
+scroll_to "Unpair this phone"
+tap "Unpair this phone"
+wait_for 'text="Unpair this phone?"' 10
+tap "Continue"
+wait_for 'text="Type unpair to confirm"' 10
+# Unpair does nothing until the word is typed: tapping it leaves the dialog open.
+tap "Unpair"
+sleep 1
+grep -qF 'text="Type unpair to confirm"' <<<"$(dump)" || fail "Unpair worked without typing unpair"
+tap "Keep paired"
+sleep 1
+grep -qF 'Type unpair to confirm' <<<"$(dump)" && fail "the confirmation stayed open"
+grep -qF 'text="Unpair this phone"' <<<"$(dump)" || fail "backing out of unpairing left Settings"
 
 echo "== Activity: what this phone did"
 sleep 2

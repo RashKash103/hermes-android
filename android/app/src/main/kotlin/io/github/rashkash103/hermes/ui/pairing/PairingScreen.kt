@@ -40,6 +40,7 @@ import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -87,6 +88,8 @@ fun PairingRoute(initialLink: String?, viewModel: PairingViewModel = hiltViewMod
       onScanned = { viewModel.offer(it) },
       onManual = viewModel::offerManual,
       onConfirm = viewModel::pair,
+      onTyping = viewModel::setTyping,
+      onEdit = viewModel::edit,
       onDismiss = viewModel::dismissInvite,
       certificate = { io.github.rashkash103.hermes.ui.settings.ClientCertificateSection(Modifier.widthIn(max = 480.dp)) },
     )
@@ -105,8 +108,11 @@ fun PairingScreen(
   cameraAvailable: Boolean = true,
   /** The client certificate section: a bridge behind mutual TLS can't be reached without one. */
   certificate: @Composable () -> Unit = {},
+  /** Tells the view model which page shows, and what's typed, so both outlast sign-in and errors. */
+  onTyping: (Boolean) -> Unit = {},
+  onEdit: (url: String, code: String) -> Unit = { _, _ -> },
 ) {
-  var mode by rememberSaveable { mutableStateOf(if (cameraAvailable) Mode.Scan else Mode.Type) }
+  var mode by rememberSaveable { mutableStateOf(if (cameraAvailable && !state.typing) Mode.Scan else Mode.Type) }
   Scaffold { padding ->
     Column(
       modifier = Modifier
@@ -140,12 +146,15 @@ fun PairingScreen(
         textAlign = TextAlign.Center,
       )
 
-      ModeToggle(mode, cameraAvailable) { mode = it }
+      ModeToggle(mode, cameraAvailable) {
+        mode = it
+        onTyping(it == Mode.Type)
+      }
 
       AnimatedContent(targetState = mode, label = "pairing-mode", modifier = Modifier.widthIn(max = 480.dp)) { m ->
         when (m) {
           Mode.Scan -> ScanPane(onScanned)
-          Mode.Type -> ManualPane(onManual, busy = state.busy)
+          Mode.Type -> ManualPane(onManual, busy = state.busy, initialUrl = state.url, initialCode = state.code, onEdit = onEdit)
         }
       }
 
@@ -229,9 +238,17 @@ private fun ScanPane(onScanned: (String) -> Unit) {
 }
 
 @Composable
-private fun ManualPane(onManual: (String, String) -> Unit, busy: Boolean) {
-  var url by rememberSaveable { mutableStateOf("https://") }
-  var code by rememberSaveable { mutableStateOf("") }
+private fun ManualPane(
+  onManual: (String, String) -> Unit,
+  busy: Boolean,
+  initialUrl: String = "https://",
+  initialCode: String = "",
+  onEdit: (String, String) -> Unit = { _, _ -> },
+) {
+  var url by rememberSaveable { mutableStateOf(initialUrl) }
+  // Keyed by what the view model holds: a failed code it cleared clears here too.
+  var code by rememberSaveable(initialCode) { mutableStateOf(initialCode) }
+  LaunchedEffect(url, code) { onEdit(url, code) }
   Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
     OutlinedTextField(
       value = url,

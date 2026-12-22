@@ -46,6 +46,24 @@ class BridgeApiTest {
   fun stop() = server.close()
 
   @Test
+  fun codeCheckAsksBeforeSignInAndToleratesOthersAnswering() = runTest {
+    val invite = PairingInvite(base, "ABCDE-FGHIJ")
+    server.enqueue(MockResponse.Builder().code(200).body("""{"valid":false}""").build())
+    assertEquals(false, api.codeLive(invite))
+    val request = server.takeRequest()
+    assertEquals("/v1/pairing-codes/check", request.url.encodedPath)
+    assertEquals(null, request.headers["Authorization"])
+    assertEquals("ABCDE-FGHIJ", GatewayJson.parseToJsonElement(request.body!!.utf8()).jsonObject.string("code"))
+    server.enqueue(MockResponse.Builder().code(200).body("""{"valid":true}""").build())
+    assertEquals(true, api.codeLive(invite))
+    // An older bridge, or a proxy's login page: no answer, so pairing goes on as before.
+    server.enqueue(MockResponse.Builder().code(404).body("not found").build())
+    assertEquals(null, api.codeLive(invite))
+    server.enqueue(MockResponse.Builder().code(302).addHeader("Location", "https://login.example/").build())
+    assertEquals(null, api.codeLive(invite))
+  }
+
+  @Test
   fun pairSendsBothPublicKeys() = runTest {
     server.enqueue(MockResponse.Builder().code(201).body("""{"device_id":"dev_abc"}""").build())
     val id = api.pair(PairingInvite(base, "ABCDE-FGHIJ"), "Pixel 10")

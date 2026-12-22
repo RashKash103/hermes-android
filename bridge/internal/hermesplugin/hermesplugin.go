@@ -6,6 +6,7 @@ package hermesplugin
 
 import (
 	"embed"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -18,7 +19,7 @@ import (
 // Name is the plugin's directory and manifest name, and what plugins.enabled lists.
 const Name = "hermes-android"
 
-//go:embed hermes-android/plugin.yaml hermes-android/__init__.py hermes-android/admin.py hermes-android/catalog.py hermes-android/images.py hermes-android/inputs.py hermes-android/install.py hermes-android/keys.py hermes-android/matrixfix.py hermes-android/previews.py hermes-android/progress.py hermes-android/refresh.py hermes-android/reserved_env.txt hermes-android/hermes_keys.txt hermes-android/voice.py
+//go:embed hermes-android/plugin.yaml hermes-android/__init__.py hermes-android/admin.py hermes-android/catalog.py hermes-android/images.py hermes-android/inputs.py hermes-android/install.py hermes-android/keys.py hermes-android/matrixfix.py hermes-android/previews.py hermes-android/progress.py hermes-android/refresh.py hermes-android/reserved_env.txt hermes-android/hermes_keys.txt hermes-android/voice.py hermes-android/voice_settings.py hermes-android/voice_settings.json
 var files embed.FS
 
 // Install writes the plugin to dir/hermes-android, replacing what was there. Only this UID can
@@ -138,4 +139,60 @@ func HermesKeyName(name string) error {
 		}
 	}
 	return fmt.Errorf("%s isn't one of the keys the phone may set", name)
+}
+
+// VoiceSetting is one of Hermes' voice settings the phone may change (voice_settings.json).
+type VoiceSetting struct {
+	Key      string   `json:"key"`
+	Choices  []string `json:"choices"`
+	Language bool     `json:"language"`
+}
+
+var voiceSettings = sync.OnceValue(func() []VoiceSetting {
+	raw, err := files.ReadFile(Name + "/voice_settings.json")
+	if err != nil {
+		panic(err) // embedded above
+	}
+	var f struct {
+		Settings []VoiceSetting `json:"settings"`
+	}
+	if err := json.Unmarshal(raw, &f); err != nil {
+		panic(err)
+	}
+	return f.Settings
+})
+
+// VoiceSettings lists the voice settings the phone may change, in the file's order.
+func VoiceSettings() []VoiceSetting { return append([]VoiceSetting(nil), voiceSettings()...) }
+
+var (
+	voiceName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._:-]{0,79}$`)
+	language  = regexp.MustCompile(`^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$`)
+)
+
+// VoiceSettingValue says whether the phone may set key to value: a setting on voice_settings.json,
+// to one of its choices or a plain voice name (as voice_settings.py checks on Hermes' side).
+func VoiceSettingValue(key, value string) error {
+	for _, s := range voiceSettings() {
+		if s.Key != key {
+			continue
+		}
+		switch {
+		case len(s.Choices) > 0:
+			for _, c := range s.Choices {
+				if c == value {
+					return nil
+				}
+			}
+			return fmt.Errorf("%s must be one of %s", key, strings.Join(s.Choices, ", "))
+		case s.Language:
+			if !language.MatchString(value) {
+				return fmt.Errorf("%s must be a language code, like en or pt-BR", key)
+			}
+		case !voiceName.MatchString(value):
+			return fmt.Errorf("%s must be a voice's name: letters, digits, spaces, '.', '_', ':' or '-'", key)
+		}
+		return nil
+	}
+	return fmt.Errorf("%q isn't one of the voice settings the phone may change", key)
 }

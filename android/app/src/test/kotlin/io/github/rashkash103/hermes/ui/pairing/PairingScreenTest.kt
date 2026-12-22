@@ -49,6 +49,29 @@ class PairingScreenTest {
   }
 
   @Test
+  fun aFailedCodeLeavesTheCodePageWithItsAddress() {
+    val edits = mutableListOf<Pair<String, String>>()
+    // With a camera, a failure on the code page still shows the code page, address kept.
+    compose.setContent {
+      HermesTheme(dynamicColor = false) {
+        PairingScreen(
+          state = PairingUiState(error = EXPIRED, typing = true, url = "https://hermes.example", code = ""),
+          onScanned = {}, onManual = { u, c -> manual += u to c }, onConfirm = {}, onDismiss = {},
+          cameraAvailable = true,
+          onEdit = { u, c -> edits += u to c },
+        )
+      }
+    }
+    compose.onNodeWithTag("pairing-error").performScrollTo().assertIsDisplayed()
+    compose.onNodeWithTag("pairing-code").performScrollTo().performTextInput("k4phs-4q6jt")
+    // The view model hears the new code (and puts the error away); the address is still there.
+    compose.waitForIdle()
+    assertEquals("https://hermes.example" to "K4PHS-4Q6JT", edits.last())
+    compose.onNodeWithTag("pairing-continue").performScrollTo().performClick()
+    assertEquals(listOf("https://hermes.example" to "K4PHS-4Q6JT"), manual)
+  }
+
+  @Test
   fun pastingInviteFillsBothFields() {
     show(PairingUiState())
     compose.onNodeWithTag("pairing-url").performScrollTo().performTextClearance()

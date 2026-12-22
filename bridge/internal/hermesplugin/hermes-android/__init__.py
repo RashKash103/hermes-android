@@ -771,6 +771,18 @@ def set_plugin_keys(params=None, **kw) -> dict:
     return mod.set_plugin_keys(params, **kw)
 
 
+def voice_settings(params=None, **kw) -> dict:
+    """``plugin.hermes-android.voice_settings``: voice_settings.voice_settings, the voice screen's settings."""
+    mod = _submodule("voice_settings")
+    return mod.voice_settings(params, **kw)
+
+
+def set_voice_settings(params=None, **kw) -> dict:
+    """``plugin.hermes-android.set_voice_settings``: voice_settings.set_voice_settings, for the bridge alone."""
+    mod = _submodule("voice_settings")
+    return mod.set_voice_settings(params, **kw)
+
+
 def hermes_keys(params=None, **kw) -> dict:
     """``plugin.hermes-android.hermes_keys``: keys.hermes_keys, which of Hermes' own keys are set."""
     mod = _submodule("keys")
@@ -877,6 +889,35 @@ def cron_runs(params=None, **_ignored) -> dict:
     runs = [{"session_id": str(r.entry.session.session_id), "started_at": r.entry.session.started_at,
              "ended_at": r.entry.session.ended_at, "execution_id": r.cron_execution_id} for r in found[:limit]]
     return {"runs": runs, "more": len(found) > limit}
+
+
+#: How many jobs cron_jobs describes at most, and how much of each instruction it sends.
+MAX_JOBS = 200
+MAX_PROMPT = 20_000
+
+
+def cron_jobs(params=None, **_ignored) -> dict:
+    """``plugin.hermes-android.cron_jobs``: every scheduled job's whole instruction and whether it
+    runs only once: ``{"jobs": {job_id: {"prompt": str, "once": bool}}}``. cron.manage's list sends
+    only the first 100 characters of an instruction (``prompt_preview``) and nothing that says a
+    job is a one-off. Only reads."""
+    try:
+        from cron.jobs import load_jobs
+        jobs = load_jobs()
+    except Exception as exc:  # A missing or broken jobs file: say so rather than fail the call.
+        logger.debug("hermes-android: cron_jobs failed: %s", exc)
+        return {"error": "Hermes' scheduled jobs can't be read right now"}
+    out = {}
+    for job in jobs[:MAX_JOBS]:
+        if not isinstance(job, dict) or not isinstance(job.get("id"), str):
+            continue
+        schedule = job.get("schedule") if isinstance(job.get("schedule"), dict) else {}
+        repeat = job.get("repeat") if isinstance(job.get("repeat"), dict) else {}
+        out[job["id"]] = {
+            "prompt": str(job.get("prompt") or "")[:MAX_PROMPT],
+            "once": schedule.get("kind") == "once" or repeat.get("times") == 1,
+        }
+    return {"jobs": out}
 
 
 #: How many archived threads one archived_sessions call returns at most.
@@ -1065,6 +1106,7 @@ def register(ctx) -> None:
     ctx.register_rpc("artifact", get_artifact)
     ctx.register_rpc("image", get_image)
     ctx.register_rpc("cron_runs", cron_runs)
+    ctx.register_rpc("cron_jobs", cron_jobs)
     ctx.register_rpc("artifacts", list_artifacts)
     ctx.register_rpc("archive_artifact", archive_artifact)
     ctx.register_rpc("delete_artifact", delete_artifact)
@@ -1095,6 +1137,8 @@ def register(ctx) -> None:
     ctx.register_rpc("set_plugin_keys", set_plugin_keys)
     ctx.register_rpc("hermes_keys", hermes_keys)
     ctx.register_rpc("set_hermes_keys", set_hermes_keys)
+    ctx.register_rpc("voice_settings", voice_settings)
+    ctx.register_rpc("set_voice_settings", set_voice_settings)
     ctx.register_rpc("install", install)
     ctx.register_system_prompt_section("hermes-android", prompt_section, max_chars=2500)
     # Only where the app can show it: gateway sessions run with the CLI's toolsets.

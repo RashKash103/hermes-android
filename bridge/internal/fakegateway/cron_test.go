@@ -54,3 +54,23 @@ func TestCronRunsListAJobsRunsNewestFirst(t *testing.T) {
 		t.Errorf("session.list has %d cron rows, want 4", cron)
 	}
 }
+
+func TestCronJobsSendsWholeInstructions(t *testing.T) {
+	s, err := Start(Options{Dir: t.TempDir(), DeltaDelay: time.Microsecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	got, rerr := s.dispatch(nil, "plugin.hermes-android.cron_jobs", nil)
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	jobs := got.(map[string]any)["jobs"].(map[string]any)
+	brief := jobs["a1b2c3"].(map[string]any)
+	if p := brief["prompt"].(string); len(p) <= 100 || brief["once"] != false {
+		t.Errorf("morning brief: %v", brief)
+	}
+	if jobs["j1k2l3"].(map[string]any)["once"] != true || jobs["m4n5o6"].(map[string]any)["once"] != true {
+		t.Errorf("one-offs: %v", jobs)
+	}
+}

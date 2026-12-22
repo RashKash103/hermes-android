@@ -171,12 +171,12 @@ private fun ApiKeySheet(key: HermesKey, proposes: Boolean, busy: Boolean, onDism
 /** One key's field, hidden as it's typed, with the fingerprint of what's typed to check against the review. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun ApiKeyForm(key: HermesKey, proposes: Boolean, busy: Boolean, onSave: (InstallRequest) -> Unit, initialValue: String = "") {
+internal fun ApiKeyForm(key: HermesKey, proposes: Boolean, busy: Boolean, onSave: (InstallRequest) -> Unit, initialValue: String = "", autoFocus: Boolean = true) {
   // Not saved across recreation: a key shouldn't sit in saved state.
   var value by remember(key.name) { mutableStateOf(initialValue) }
   // The field takes the keyboard as the sheet opens: typing the key is all there is to do here.
   val focus = remember { androidx.compose.ui.focus.FocusRequester() }
-  LaunchedEffect(key.name) { runCatching { focus.requestFocus() } }
+  LaunchedEffect(key.name) { if (autoFocus) runCatching { focus.requestFocus() } }
   val request = InstallRequest.hermesKeys(mapOf(key.name to value))
   val typed = value.trim()
   Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

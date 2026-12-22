@@ -11,6 +11,7 @@ import tempfile
 import time
 import types
 import unittest
+from unittest import mock
 
 HERE = pathlib.Path(__file__).parent
 
@@ -80,7 +81,7 @@ class PluginTest(unittest.TestCase):
 
     def test_registers_hooks_and_rpc(self):
         self.assertEqual(set(self.ctx.hooks), {"on_session_prompt", "on_session_prompt_settled", "on_session_end"})
-        self.assertEqual(set(self.ctx.rpcs), {"prompts", "transcribe", "artifact", "refresh_artifact", "image", "cron_runs", "memory_verdict", "artifacts", "archive_artifact", "delete_artifact", "archived_sessions", "thread_flags", "archive_session", "delete_session", "progress", "about", "usage", "memory_status", "learning", "soul", "soul_write", "memory_change", "curator_pause", "install", "catalog", "catalog_readme", "preview_file", "input_image", "plugin_keys", "set_plugin_keys", "hermes_keys", "set_hermes_keys", "voice_status", "voice_session", "voice_release", "speak"})
+        self.assertEqual(set(self.ctx.rpcs), {"prompts", "transcribe", "artifact", "refresh_artifact", "image", "cron_runs", "cron_jobs", "memory_verdict", "artifacts", "archive_artifact", "delete_artifact", "archived_sessions", "thread_flags", "archive_session", "delete_session", "progress", "about", "usage", "memory_status", "learning", "soul", "soul_write", "memory_change", "curator_pause", "install", "catalog", "catalog_readme", "preview_file", "input_image", "plugin_keys", "set_plugin_keys", "hermes_keys", "set_hermes_keys", "voice_settings", "set_voice_settings", "voice_status", "voice_session", "voice_release", "speak"})
         toolset, schema, _, kw = self.ctx.tools["show_artifact"]
         self.assertEqual(schema["name"], "show_artifact")
         # Only on the surface that can show it, never on messaging platforms.
@@ -384,6 +385,38 @@ class ShowArtifactTest(unittest.TestCase):
     def test_says_nothing_but_the_id_back(self):
         out = self.call(title="t", kind="html", content="<p>secret plans</p>")
         self.assertNotIn("secret plans", json.dumps(out))
+
+
+class CronJobsTest(unittest.TestCase):
+    """cron_jobs reads Hermes' jobs file through cron.jobs; here a fake one stands in."""
+
+    def setUp(self):
+        self.mod = load()
+        self.jobs = [
+            {"id": "daily", "prompt": "x" * 300, "schedule": {"kind": "cron", "expr": "0 8 * * *"}, "repeat": {"times": None}},
+            {"id": "soon", "prompt": "Remind me", "schedule": {"kind": "once", "run_at": "2026-12-22T09:00:00"}},
+            {"id": "twice", "prompt": "Check", "schedule": {"kind": "interval", "minutes": 60}, "repeat": {"times": 1, "completed": 0}},
+            {"name": "no id"},
+        ]
+        cron = types.ModuleType("cron")
+        jobs = types.ModuleType("cron.jobs")
+        jobs.load_jobs = lambda: self.jobs
+        patcher = mock.patch.dict(sys.modules, {"cron": cron, "cron.jobs": jobs})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_whole_instructions_and_one_offs(self):
+        out = self.mod.cron_jobs()["jobs"]
+        self.assertEqual(set(out), {"daily", "soon", "twice"})
+        self.assertEqual(out["daily"], {"prompt": "x" * 300, "once": False})
+        self.assertTrue(out["soon"]["once"])
+        self.assertTrue(out["twice"]["once"])
+
+    def test_a_broken_store_is_an_error(self):
+        def broken():
+            raise OSError("no file")
+        sys.modules["cron.jobs"].load_jobs = broken
+        self.assertIn("error", self.mod.cron_jobs())
 
 
 class CronRunsTest(unittest.TestCase):

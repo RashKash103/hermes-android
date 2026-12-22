@@ -5,25 +5,35 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,26 +50,26 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import io.github.rashkash103.hermes.BuildConfig
 import io.github.rashkash103.hermes.R
+import io.github.rashkash103.hermes.core.bridge.BridgeApi
+import io.github.rashkash103.hermes.core.rpc.ConnectionState
+import io.github.rashkash103.hermes.data.Gateway
 import io.github.rashkash103.hermes.data.GlobalEvents
 import io.github.rashkash103.hermes.data.HermesSkin
-import io.github.rashkash103.hermes.data.ThinkingStyle
 import io.github.rashkash103.hermes.data.SettingsStore
 import io.github.rashkash103.hermes.data.SettingsSync
+import io.github.rashkash103.hermes.data.ThinkingStyle
 import io.github.rashkash103.hermes.data.Versions
-import io.github.rashkash103.hermes.data.Gateway
-import io.github.rashkash103.hermes.core.rpc.ConnectionState
-import io.github.rashkash103.hermes.core.bridge.BridgeApi
-import io.github.rashkash103.hermes.BuildConfig
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.serialization.json.jsonObject
 import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.jsonObject
 
 data class SettingsUiState(
   val useHermesColors: Boolean = false,
@@ -338,7 +348,6 @@ fun SettingsScreen(state: SettingsUiState, onBack: (() -> Unit)?, actions: Setti
         ) { Text("Developer options") }
       }
       certificate()
-      OutlinedButton(onClick = actions.onUnpair, modifier = Modifier.testTag("settings-unpair")) { Text("Unpair this phone") }
       state.versions?.let { v ->
         SectionHeader("About")
         val rows = listOf("App" to v.app, "Bridge" to v.bridge, "Hermes" to v.hermes)
@@ -353,7 +362,70 @@ fun SettingsScreen(state: SettingsUiState, onBack: (() -> Unit)?, actions: Setti
           ) { Text(name) }
         }
       }
+      // Last on the page, well away from the version rows, and behind two confirmations.
+      var unpairing by rememberSaveable { mutableStateOf(false) }
+      Spacer(Modifier.height(40.dp))
+      OutlinedButton(
+        onClick = { unpairing = true },
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+        modifier = Modifier.testTag("settings-unpair"),
+      ) { Text("Unpair this phone") }
+      Spacer(Modifier.height(24.dp))
+      if (unpairing) UnpairConfirm(onDismiss = { unpairing = false }, onUnpair = { unpairing = false; actions.onUnpair() })
     }
+  }
+}
+
+/**
+ * Unpairing asks twice: what it does, then typing "unpair". A stray tap (on the version row, say)
+ * never gets past either.
+ */
+@Composable
+internal fun UnpairConfirm(onDismiss: () -> Unit, onUnpair: () -> Unit, initialStep: Int = 1, initialTyped: String = "") {
+  var step by rememberSaveable { mutableStateOf(initialStep) }
+  var typed by rememberSaveable { mutableStateOf(initialTyped) }
+  if (step == 1) {
+    AlertDialog(
+      onDismissRequest = onDismiss,
+      title = { Text("Unpair this phone?") },
+      text = {
+        Text(
+          "This phone forgets the bridge and its keys: it can't reach Hermes or approve anything until you pair it again " +
+            "with a new code, from the bridge or another paired phone. Your threads stay in Hermes.",
+        )
+      },
+      confirmButton = { TextButton(onClick = { step = 2 }, modifier = Modifier.testTag("unpair-continue")) { Text("Continue") } },
+      dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("unpair-cancel")) { Text("Keep paired") } },
+      modifier = Modifier.testTag("unpair-step-1"),
+    )
+  } else {
+    val ready = typed.trim().equals("unpair", ignoreCase = true)
+    AlertDialog(
+      onDismissRequest = onDismiss,
+      title = { Text("Type unpair to confirm") },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+          Text("You'll need a new pairing code to use this phone with Hermes again.")
+          OutlinedTextField(
+            value = typed,
+            onValueChange = { typed = it },
+            singleLine = true,
+            label = { Text("unpair") },
+            modifier = Modifier.fillMaxWidth().testTag("unpair-word"),
+          )
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = onUnpair,
+          enabled = ready,
+          colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
+          modifier = Modifier.testTag("unpair-confirm"),
+        ) { Text("Unpair") }
+      },
+      dismissButton = { TextButton(onClick = onDismiss) { Text("Keep paired") } },
+      modifier = Modifier.testTag("unpair-step-2"),
+    )
   }
 }
 

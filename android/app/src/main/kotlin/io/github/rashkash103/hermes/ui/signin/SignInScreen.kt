@@ -105,12 +105,16 @@ fun ReSignInRoute(onUnpair: () -> Unit, viewModel: SignInViewModel = hiltViewMod
   val state by viewModel.state.collectAsStateWithLifecycle()
   LaunchedEffect(Unit) { viewModel.startWithStored() }
   val method = state.method ?: return
+  var unpairing by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+  if (unpairing) {
+    io.github.rashkash103.hermes.ui.settings.UnpairConfirm(onDismiss = { unpairing = false }, onUnpair = { unpairing = false; onUnpair() })
+  }
   SignInRoute(
     method = method,
     title = "Sign in again",
     subtitle = "The bridge no longer accepts your sign-in. Sign in again to pick up where you left off.",
     secondaryLabel = "Unpair",
-    onSecondary = onUnpair,
+    onSecondary = { unpairing = true },
     onSignedIn = { null },
     viewModel = viewModel,
   )

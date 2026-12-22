@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -134,6 +135,10 @@ func TestPhoneInvitesTheNextOne(t *testing.T) {
 		t.Fatalf("invite: %d %s", resp.StatusCode, b)
 	}
 	// Only the inviting user can redeem it.
+	// Before any sign-in, the phone can learn the invite is live.
+	if !checkCode(t, e, out.Code) {
+		t.Fatal("a fresh invite isn't live")
+	}
 	if _, err := e.store.RedeemPairingCode(t.Context(), out.Code, "new", "k1", "k2", "oidc:someone-else"); err == nil {
 		t.Fatal("another user redeemed the invite")
 	}
@@ -143,5 +148,37 @@ func TestPhoneInvitesTheNextOne(t *testing.T) {
 	log, _ := e.store.AuditLog(t.Context(), 10)
 	if len(log) == 0 || log[0].Action != "device.invite" {
 		t.Fatalf("audit: %+v", log)
+	}
+}
+
+// checkCode asks POST /v1/pairing-codes/check, with no sign-in or signature, whether code is live.
+func checkCode(t *testing.T, e *env, code string) bool {
+	t.Helper()
+	resp, err := http.Post(e.server.URL+"/v1/pairing-codes/check", "application/json", strings.NewReader(`{"code":"`+code+`"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var out struct {
+		Valid bool `json:"valid"`
+	}
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&out) != nil {
+		t.Fatalf("check: %d", resp.StatusCode)
+	}
+	return out.Valid
+}
+
+func TestPairingCodeCheckSaysExpiredBeforeSignIn(t *testing.T) {
+	e := newEnv(t)
+	if checkCode(t, e, "AAAAA-AAAAA") {
+		t.Error("an unknown code is live")
+	}
+	resp, err := http.Post(e.server.URL+"/v1/pairing-codes/check", "application/json", strings.NewReader(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("no code: %d", resp.StatusCode)
 	}
 }

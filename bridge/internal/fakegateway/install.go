@@ -52,6 +52,7 @@ func (a *adminState) initInstalls() {
 			Env: []string{"NOTES_SYNC_TOKEN", "OPENAI_API_KEY"}},
 	}
 	a.pluginEnv = map[string]string{}
+	a.voice = map[string]string{"voice.voice_chat_mode": "auto", "tts.provider": "edge"}
 }
 
 // PluginEnv is what Hermes saved for a plugin's key, for tests.
@@ -289,6 +290,33 @@ func (s *Server) installCall(method string, params json.RawMessage) (any, *rpcEr
 			}
 		}
 		return map[string]any{"error": "'" + p.Name + "' isn't in Hermes' plugin catalog."}, nil, true
+	case "plugin.hermes-android.voice_settings":
+		rows := []map[string]any{}
+		for _, v := range hermesplugin.VoiceSettings() {
+			row := map[string]any{"key": v.Key, "group": strings.SplitN(v.Key, ".", 2)[0], "label": v.Key, "value": a.voice[v.Key], "default": ""}
+			if len(v.Choices) > 0 {
+				row["choices"] = v.Choices
+			}
+			rows = append(rows, row)
+		}
+		return map[string]any{"settings": rows, "managed": false}, nil, true
+	case "plugin.hermes-android.set_voice_settings":
+		var p struct {
+			Values map[string]string `json:"values"`
+		}
+		_ = json.Unmarshal(params, &p)
+		saved := []string{}
+		for k, v := range p.Values {
+			if err := hermesplugin.VoiceSettingValue(k, v); err != nil {
+				return map[string]any{"error": err.Error()}, nil, true
+			}
+			saved = append(saved, k)
+		}
+		for k, v := range p.Values {
+			a.voice[k] = v
+		}
+		slices.Sort(saved)
+		return map[string]any{"saved": saved}, nil, true
 	case "plugin.hermes-android.hermes_keys":
 		rows := []map[string]any{}
 		for _, k := range hermesplugin.HermesKeys() {

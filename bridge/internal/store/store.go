@@ -231,6 +231,16 @@ type Device struct {
 	AuthSubject string
 }
 
+// PairingCodeLive says whether code could still pair a phone: known, unused and not expired. It
+// changes nothing. An invite for one user is live here for anyone; only its user can redeem it.
+func (s *Store) PairingCodeLive(ctx context.Context, code string) (bool, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM pairing_codes WHERE code_hash = ? AND used_at IS NULL AND expires_at > ?`,
+		hashCode(code), s.now().Unix()).Scan(&n)
+	return n > 0, err
+}
+
 // RedeemPairingCode consumes code and registers a device in one transaction.
 // It returns ErrConflict if the code is unknown, expired or used.
 func (s *Store) RedeemPairingCode(ctx context.Context, code, name, deviceKey, approvalKey, authSubject string) (*Device, error) {

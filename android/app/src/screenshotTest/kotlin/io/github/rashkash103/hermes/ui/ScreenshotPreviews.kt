@@ -1000,26 +1000,45 @@ fun RoutineTimeline() = HermesTheme(dynamicColor = false) {
   )
 }
 
+/** Routines: the morning brief's instruction runs past three lines; one-offs wait, closed, at the end. */
 @PreviewTest
 @PhonePreviews
 @Composable
-fun ScheduledJobsList() = HermesTheme(dynamicColor = false) {
+fun ScheduledJobsList() = ScheduledJobs(oneOffsOpen = false)
+
+/** Routines with the one-offs open and the morning brief's whole instruction shown. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ScheduledJobsOneOffs() = ScheduledJobs(oneOffsOpen = true, open = setOf("m1"))
+
+@Composable
+private fun ScheduledJobs(oneOffsOpen: Boolean, open: Set<String> = emptySet()) = HermesTheme(dynamicColor = false) {
   val now = java.time.Instant.parse("2026-12-19T17:00:00Z")
-  fun job(id: String, name: String, schedule: String, prompt: String, paused: Boolean, next: String?, last: String?, status: String?, error: String? = null, skills: List<String> = emptyList()) =
+  fun job(id: String, name: String, schedule: String, prompt: String, paused: Boolean, next: String?, last: String?, status: String?, error: String? = null, skills: List<String> = emptyList(), once: Boolean = false, state: String? = null) =
     io.github.rashkash103.hermes.data.ScheduledJob(
-      id, name, schedule, prompt, skills, paused, if (paused) "paused" else "scheduled",
-      next?.let(java.time.Instant::parse), last?.let(java.time.Instant::parse), status, error,
+      id, name, schedule, prompt, skills, paused, state ?: if (paused) "paused" else "scheduled",
+      next?.let(java.time.Instant::parse), last?.let(java.time.Instant::parse), status, error, once,
     )
   io.github.rashkash103.hermes.ui.jobs.JobsScreen(
     io.github.rashkash103.hermes.ui.jobs.JobsUiState(
       jobs = listOf(
-        job("m1", "Morning brief", "every day at 08:00", "Summarize my calendar, the weather and anything that needs me today.", false, "2026-12-20T13:00:00Z", "2026-12-19T13:00:00Z", "ok"),
+        job(
+          "m1", "Morning brief", "every day at 08:00",
+          "Summarize my **calendar**, the weather and anything that needs me today.\n\n" +
+            "- Start with what's first\n- Then what to prepare: documents to read, people to reply to, things to bring\n" +
+            "- If it's going to rain after 4pm, say so\n\nKeep it under ten lines, and stay silent if there's nothing.",
+          false, "2026-12-20T13:00:00Z", "2026-12-19T13:00:00Z", "ok",
+        ),
         job("r1", "Release check", "Mon, Thu at 10:00", "Research date changes for my tracked releases.", false, "2026-12-21T15:00:00Z", "2026-12-17T15:00:00Z", "error", "web_search: rate limited", listOf("release-tracker")),
         job("p1", "Weekly review", "Sun at 18:00", "Review the week's threads and suggest what to follow up on.", true, null, null, null),
+        job("o1", "Dentist reminder", "once at 2026-12-20 14:00", "Remind me about the dentist at 14:30, and that I need to bring the insurance card.", false, "2026-12-20T19:00:00Z", null, null, once = true),
+        job("o2", "Check the parcel", "once in 2h", "Check whether the parcel arrived and tell me.", true, null, "2026-12-19T12:00:00Z", "ok", once = true, state = "completed"),
       ),
     ),
     onBack = null, onRefresh = {}, onPause = { _, _ -> }, onRemove = {},
     now = now, zone = java.time.ZoneId.of("America/New_York"),
+    oneOffsOpen = oneOffsOpen, openPrompts = open,
   )
 }
 
@@ -1586,6 +1605,22 @@ fun ApiKeys() = HermesTheme(dynamicColor = false) {
 @Composable
 fun ApiKeyTyped() = HermesTheme(dynamicColor = false) {
   androidx.compose.material3.Surface {
-    io.github.rashkash103.hermes.ui.admin.ApiKeyForm(apiKeys.keys[0], proposes = true, busy = false, onSave = {}, initialValue = "sk-test")
+    io.github.rashkash103.hermes.ui.admin.ApiKeyForm(apiKeys.keys[0], proposes = true, busy = false, onSave = {}, initialValue = "sk-test", autoFocus = false)
   }
+}
+
+/** Unpairing, first: what it does. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun UnpairFirstStep() = HermesTheme(dynamicColor = false) {
+  io.github.rashkash103.hermes.ui.settings.UnpairConfirm(onDismiss = {}, onUnpair = {})
+}
+
+/** Unpairing, second: the word typed, so Unpair works. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun UnpairSecondStep() = HermesTheme(dynamicColor = false) {
+  io.github.rashkash103.hermes.ui.settings.UnpairConfirm(onDismiss = {}, onUnpair = {}, initialStep = 2, initialTyped = "unpair")
 }

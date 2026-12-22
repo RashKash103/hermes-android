@@ -36,7 +36,9 @@ type adminState struct {
 	mcpKeys map[string]string
 	// pluginEnv is what set_plugin_keys saved, by variable.
 	pluginEnv map[string]string
-	installs  []string
+	// voice is what set_voice_settings saved, by dotted key.
+	voice    map[string]string
+	installs []string
 }
 
 func (a *adminState) init() {

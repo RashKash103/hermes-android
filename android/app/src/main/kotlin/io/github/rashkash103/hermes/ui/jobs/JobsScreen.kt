@@ -10,9 +10,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -43,7 +45,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
@@ -193,8 +200,13 @@ fun JobsScreen(
   onChange: (ScheduledJob) -> Unit = {},
   now: Instant = Instant.now(),
   zone: ZoneId = ZoneId.systemDefault(),
+  oneOffsOpen: Boolean = false,
+  openPrompts: Set<String> = emptySet(),
 ) {
   val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+  // One-offs sit in their own section at the end, closed until asked for.
+  var showOneOffs by rememberSaveable { mutableStateOf(oneOffsOpen) }
+  var opened by rememberSaveable { mutableStateOf(openPrompts.toList()) }
   val snackbar = remember { SnackbarHostState() }
   LaunchedEffect(state.notice) {
     // Show, then clear: clearing first changes the key and cancels this effect, snackbar and all.
@@ -257,18 +269,27 @@ fun JobsScreen(
           state.error?.let { e ->
             item(key = "error") { Text(e, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
           }
-          items(jobs, key = { it.id }) { job ->
-            JobCard(
-              job,
-              busy = job.id in state.busy,
-              now = now,
-              zone = zone,
-              onPause = { onPause(job, it) },
-              onRemove = { removing = job.id },
-              onOpen = { onOpen(job) },
-              onChange = { onChange(job) },
-              modifier = Modifier.animateItem(),
-            )
+          val (oneOffs, routines) = jobs.partition { it.once }
+          @Composable
+          fun Card(job: ScheduledJob, modifier: Modifier) = JobCard(
+            job,
+            busy = job.id in state.busy,
+            now = now,
+            zone = zone,
+            promptOpen = job.id in opened,
+            onPrompt = { open -> opened = if (open) opened + job.id else opened - job.id },
+            onPause = { onPause(job, it) },
+            onRemove = { removing = job.id },
+            onOpen = { onOpen(job) },
+            onChange = { onChange(job) },
+            modifier = modifier,
+          )
+          items(routines, key = { it.id }) { job -> Card(job, Modifier.animateItem()) }
+          if (oneOffs.isNotEmpty()) {
+            item(key = "one-offs") {
+              OneOffsHeader(oneOffs.size, showOneOffs, { showOneOffs = !showOneOffs }, Modifier.animateItem())
+            }
+            if (showOneOffs) items(oneOffs, key = { it.id }) { job -> Card(job, Modifier.animateItem()) }
           }
           item(key = "how") {
             Text(
@@ -315,6 +336,8 @@ private fun JobCard(
   busy: Boolean,
   now: Instant,
   zone: ZoneId,
+  promptOpen: Boolean,
+  onPrompt: (Boolean) -> Unit,
   onPause: (Boolean) -> Unit,
   onRemove: () -> Unit,
   onOpen: () -> Unit,
@@ -351,7 +374,8 @@ private fun JobCard(
         )
       }
       if (job.prompt.isNotBlank()) {
-        Text(job.prompt, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        // Hermes' instructions are Markdown: shown as such, the first few lines, and all of it on "Show all".
+        PromptMarkdown(job.prompt, promptOpen, onPrompt, Modifier.testTag("job-prompt-${job.id}"), toggleTag = "job-prompt-toggle-${job.id}")
       }
       if (job.skills.isNotEmpty()) {
         Text("With ${job.skills.joinToString()}", style = MaterialTheme.typography.labelMedium, color = colors.tertiary)
@@ -377,6 +401,97 @@ private fun JobCard(
         TextButton(onClick = onChange, enabled = !busy, modifier = Modifier.testTag("job-change-${job.id}")) { Text("Change") }
         TextButton(onClick = onRemove, enabled = !busy, modifier = Modifier.testTag("job-remove-${job.id}")) { Text("Remove") }
       }
+    }
+  }
+}
+
+/** How tall a closed instruction is: about four lines of body text. */
+private val ClosedPrompt = 96.dp
+
+/**
+ * A job's instruction as Markdown, in the card's muted colour. Closed, it's cut at [ClosedPrompt]
+ * and fades out. "Show all" or "Show less" follows when there's more than that; the instruction and
+ * the button are measured in one pass, so the card has its size from the first frame.
+ */
+@Composable
+private fun PromptMarkdown(prompt: String, open: Boolean, onOpen: (Boolean) -> Unit, modifier: Modifier = Modifier, toggleTag: String = "") {
+  val colors = MaterialTheme.colorScheme
+  val fade = colors.surfaceContainer
+  val type = MaterialTheme.typography
+  // Where the last measure cut it, in px, or 0 for not cut: only the fade reads it, when drawing.
+  val cut = remember { mutableStateOf(0f) }
+  androidx.compose.ui.layout.Layout(
+    content = {
+      Box(
+        Modifier.fillMaxWidth().drawWithContent {
+          val at = cut.value
+          // Closed, only what's above the cut draws; the rest is under "Show all".
+          if (at > 0f) clipRect(bottom = at) { this@drawWithContent.drawContent() } else drawContent()
+          if (at > 0f) {
+            // Into the card's own colour, over the last part shown.
+            val from = at - ClosedPrompt.toPx() * 0.45f
+            drawRect(
+              androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Transparent, 1f to fade, startY = from, endY = at),
+              topLeft = androidx.compose.ui.geometry.Offset(0f, from),
+              size = androidx.compose.ui.geometry.Size(size.width, at - from),
+            )
+          }
+        },
+      ) {
+        com.mikepenz.markdown.m3.Markdown(
+          com.mikepenz.markdown.model.rememberMarkdownState(prompt, immediate = true),
+          colors = com.mikepenz.markdown.m3.markdownColor(text = colors.onSurfaceVariant),
+          typography = com.mikepenz.markdown.m3.markdownTypography(
+            h1 = type.titleMedium, h2 = type.titleSmall, h3 = type.titleSmall, h4 = type.labelLarge, h5 = type.labelLarge, h6 = type.labelLarge,
+            text = type.bodyMedium, paragraph = type.bodyMedium, bullet = type.bodyMedium, list = type.bodyMedium, ordered = type.bodyMedium,
+          ),
+          modifier = Modifier.fillMaxWidth(),
+        )
+      }
+      TextButton(onClick = { onOpen(!open) }, contentPadding = PaddingValues(horizontal = 0.dp), modifier = Modifier.testTag(toggleTag)) {
+        Text(if (open) "Show less" else "Show all")
+      }
+    },
+    modifier = modifier.fillMaxWidth().clipToBounds(),
+  ) { (text, toggle), constraints ->
+    val limit = ClosedPrompt.roundToPx()
+    val full = text.measure(constraints.copy(minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity))
+    val more = full.height > limit
+    val shown = if (open || !more) full.height else limit
+    // The button always measures (a measurable measures once a pass), and places only when there's more.
+    val button = toggle.measure(constraints.copy(minWidth = 0, minHeight = 0))
+    cut.value = if (!open && more) shown.toFloat() else 0f
+    layout(constraints.maxWidth, shown + if (more) button.height else 0) {
+      // Taller than what's shown when closed: the Layout's clip cuts the rest, the fade softens it.
+      full.place(0, 0)
+      if (more) button.place(0, shown)
+    }
+  }
+}
+
+/** The one-offs' heading: jobs that run once, closed until tapped. */
+@Composable
+private fun OneOffsHeader(count: Int, open: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
+  val colors = MaterialTheme.colorScheme
+  Surface(
+    onClick = onToggle,
+    color = colors.surface,
+    shape = MaterialTheme.shapes.large,
+    modifier = modifier.fillMaxWidth().padding(top = 12.dp).testTag("jobs-one-offs").semantics {
+      contentDescription = (if (open) "Hide" else "Show") + " one-offs, $count"
+    },
+  ) {
+    Row(Modifier.padding(horizontal = 4.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+      Text("One-offs", style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
+      Spacer(Modifier.width(8.dp))
+      Text(
+        "$count",
+        style = MaterialTheme.typography.labelMedium,
+        color = colors.onSecondaryContainer,
+        modifier = Modifier.background(colors.secondaryContainer, MaterialTheme.shapes.small).padding(horizontal = 8.dp, vertical = 2.dp),
+      )
+      Spacer(Modifier.weight(1f))
+      Icon(painterResource(if (open) R.drawable.ic_expand_less else R.drawable.ic_expand_more), null, tint = colors.onSurfaceVariant)
     }
   }
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -109,6 +110,35 @@ func TestPairingCodeExpires(t *testing.T) {
 	c.advance(5*time.Minute + time.Second)
 	if _, err := s.RedeemPairingCode(ctx, code, "a", "k1", "k2", ""); !errors.Is(err, ErrConflict) {
 		t.Fatalf("got %v, want ErrConflict", err)
+	}
+}
+
+func TestPairingCodeLive(t *testing.T) {
+	s, clock := newStore(t)
+	ctx := context.Background()
+	code, err := s.NewPairingCode(ctx, 5*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []string{code, strings.ToLower(code), " " + code + " "} {
+		if live, err := s.PairingCodeLive(ctx, c); err != nil || !live {
+			t.Fatalf("%q: live=%v err=%v", c, live, err)
+		}
+	}
+	if live, _ := s.PairingCodeLive(ctx, "AAAAA-AAAAA"); live {
+		t.Error("an unknown code is live")
+	}
+	// Checking doesn't use it up.
+	if _, err := s.RedeemPairingCode(ctx, code, "phone", "dk", "ak", ""); err != nil {
+		t.Fatal(err)
+	}
+	if live, _ := s.PairingCodeLive(ctx, code); live {
+		t.Error("a used code is live")
+	}
+	later, _ := s.NewPairingCode(ctx, time.Minute)
+	clock.advance(2 * time.Minute)
+	if live, _ := s.PairingCodeLive(ctx, later); live {
+		t.Error("an expired code is live")
 	}
 }
 

@@ -1,0 +1,28 @@
+{
+  "_comment": "Hermes' voice settings a phone may change (installer requests of kind voice), and what each may be set to: one of its choices, or a voice name (letters, digits, spaces, '.', '_', ':', '-'; never a path or an address). Checked by the bridge and by voice_settings.py. Nothing here runs a command (stt local_command, tts command providers) or touches approvals.",
+  "settings": [
+    {"key": "voice.voice_chat_mode", "group": "call", "label": "How calls run",
+     "choices": ["auto", "chained", "gpt-live", "grok-live", "gemini-live", "elevenlabs-live"], "default": "auto"},
+    {"key": "voice.gpt_live.voice", "group": "call", "label": "GPT-Live's voice", "default": "cedar",
+     "suggest": ["alloy", "ash", "ballad", "cedar", "coral", "echo", "marin", "sage", "shimmer", "verse"]},
+    {"key": "voice.grok_live.voice", "group": "call", "label": "Grok's voice", "default": "ara"},
+    {"key": "voice.gemini_live.voice", "group": "call", "label": "Gemini Live's voice", "default": "Kore"},
+    {"key": "voice.elevenlabs_live.voice", "group": "call", "label": "ElevenLabs' live voice", "default": "brian"},
+    {"key": "tts.provider", "group": "speak", "label": "Hermes' voice comes from",
+     "choices": ["edge", "openai", "elevenlabs", "gemini", "xai", "mistral", "minimax", "deepinfra", "kittentts", "piper"], "default": "edge"},
+    {"key": "tts.edge.voice", "group": "speak", "label": "Edge voice", "when": "edge", "default": "en-US-AriaNeural"},
+    {"key": "tts.openai.voice", "group": "speak", "label": "OpenAI voice", "when": "openai", "default": "",
+     "suggest": ["alloy", "ash", "ballad", "cedar", "coral", "echo", "fable", "marin", "nova", "onyx", "sage", "shimmer", "verse"]},
+    {"key": "tts.elevenlabs.voice_id", "group": "speak", "label": "ElevenLabs voice ID", "when": "elevenlabs", "default": "pNInz6obpgDQGcFmaJgB"},
+    {"key": "tts.gemini.voice", "group": "speak", "label": "Gemini voice", "when": "gemini", "default": "Kore"},
+    {"key": "tts.xai.voice_id", "group": "speak", "label": "xAI voice", "when": "xai", "default": "eve"},
+    {"key": "tts.mistral.voice_id", "group": "speak", "label": "Mistral voice ID", "when": "mistral", "default": "c69964a6-ab8b-4f8a-9465-ec0925096ec8"},
+    {"key": "tts.minimax.voice_id", "group": "speak", "label": "MiniMax voice", "when": "minimax", "default": "English_expressive_narrator"},
+    {"key": "tts.deepinfra.voice", "group": "speak", "label": "DeepInfra voice", "when": "deepinfra", "default": "default"},
+    {"key": "tts.kittentts.voice", "group": "speak", "label": "KittenTTS voice", "when": "kittentts", "default": "Jasper"},
+    {"key": "tts.piper.voice", "group": "speak", "label": "Piper voice", "when": "piper", "default": "en_US-lessac-medium"},
+    {"key": "stt.provider", "group": "hear", "label": "Hermes hears you with",
+     "choices": ["local", "groq", "openai", "mistral", "xai", "elevenlabs", "deepinfra", "gemini"], "default": "local"},
+    {"key": "stt.language", "group": "hear", "label": "Language you speak", "default": "en", "language": true}
+  ]
+}

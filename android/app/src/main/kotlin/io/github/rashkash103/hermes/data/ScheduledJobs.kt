@@ -19,7 +19,10 @@ data class ScheduledJob(
   val name: String,
   /** How Hermes says when it runs: "every day at 08:00". */
   val schedule: String,
-  /** The start of its prompt (Hermes sends at most 100 characters). */
+  /**
+   * Its instruction: whole when the plugin's cron_jobs answered, else the start Hermes' list sends
+   * (at most 100 characters, then "...").
+   */
   val prompt: String,
   val skills: List<String>,
   val paused: Boolean,
@@ -30,6 +33,8 @@ data class ScheduledJob(
   /** "ok", "error" and so on, or null before the first run. */
   val lastStatus: String?,
   val lastError: String?,
+  /** It runs once: scheduled "once at…"/"once in…", or set to repeat once. */
+  val once: Boolean = false,
 ) {
   val failed: Boolean get() = lastStatus == "error" || state == "error"
 
@@ -51,6 +56,7 @@ data class ScheduledJob(
         lastRun = time(str("last_run_at")),
         lastStatus = str("last_status"),
         lastError = str("last_error") ?: str("last_fire_error") ?: str("last_delivery_error"),
+        once = str("schedule").orEmpty().startsWith("once") || str("repeat") in setOf("once", "1/1"),
       )
     }
 
@@ -68,10 +74,22 @@ data class ScheduledJob(
  */
 @Singleton
 class ScheduledJobs @Inject constructor(private val gateway: Gateway) {
-  /** Every job, paused ones included, soonest first and paused ones last. */
+  /**
+   * Every job, paused ones included, soonest first and paused ones last, each with its whole
+   * instruction when the plugin can give it (else the 100 characters cron.manage sends).
+   */
   suspend fun list(): Result<List<ScheduledJob>> = call("list") { r ->
     (r["jobs"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.let(ScheduledJob::of) }
       .sortedWith(compareBy<ScheduledJob>({ it.paused }, { it.nextRun ?: Instant.MAX }, { it.name.lowercase() }))
+  }.map { jobs -> withDetails(jobs, details()) }
+
+  /** plugin.hermes-android.cron_jobs: each job's whole instruction and whether it runs once; empty without the plugin. */
+  private suspend fun details(): JsonObject = try {
+    ((gateway.call(DETAILS, JsonObject(emptyMap())) as? JsonObject)?.get("jobs") as? JsonObject) ?: JsonObject(emptyMap())
+  } catch (e: CancellationException) {
+    throw e
+  } catch (_: Exception) {
+    JsonObject(emptyMap())
   }
 
   suspend fun pause(id: String): Result<Unit> = call("pause", id) {}
@@ -100,3 +118,14 @@ class ScheduledJobs @Inject constructor(private val gateway: Gateway) {
     Result.failure(e)
   }
 }
+
+/** [jobs] with what plugin.hermes-android.cron_jobs says of each: its whole instruction, and whether it runs once. */
+internal fun withDetails(jobs: List<ScheduledJob>, details: JsonObject): List<ScheduledJob> = jobs.map { job ->
+  val d = details[job.id] as? JsonObject ?: return@map job
+  job.copy(
+    prompt = (d["prompt"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() } ?: job.prompt,
+    once = (d["once"] as? JsonPrimitive)?.booleanOrNull ?: job.once,
+  )
+}
+
+internal const val DETAILS = "plugin.hermes-android.cron_jobs"

@@ -34,13 +34,42 @@ class ScheduledJobsTest {
     val g = gateway()
     val jobs = ScheduledJobs(g).list().getOrThrow()
     assertEquals(listOf("Morning brief", "Release check", "Weekly review"), jobs.map { it.name })
-    assertEquals("true", g.calls.single().second["include_disabled"].toString())
+    assertEquals("true", g.calls.first().second["include_disabled"].toString())
+    // Without the plugin's cron_jobs, the list keeps the start Hermes sends.
+    assertEquals("Summarize my day", jobs[0].prompt)
     val check = jobs[1]
     assertTrue(check.failed)
     assertEquals("web_search: rate limited", check.lastError)
     assertEquals(listOf("release-tracker"), check.skills)
     assertEquals(Instant.parse("2026-12-21T15:00:00Z"), check.nextRun)
     assertTrue(jobs[2].paused)
+  }
+
+  @Test
+  fun wholeInstructionsAndOneOffsComeFromThePlugin() = runBlocking {
+    val g = gateway().apply {
+      handlers[DETAILS] = {
+        GatewayJson.parseToJsonElement(
+          """{"jobs": {"m1": {"prompt": "Summarize my day: calendar, weather, and what needs me.", "once": false},
+                       "r1": {"prompt": "", "once": true}}}""",
+        )
+      }
+    }
+    val jobs = ScheduledJobs(g).list().getOrThrow().associateBy { it.id }
+    assertEquals("Summarize my day: calendar, weather, and what needs me.", jobs.getValue("m1").prompt)
+    assertEquals("Research dates", jobs.getValue("r1").prompt)
+    assertTrue(jobs.getValue("r1").once)
+    assertEquals(false, jobs.getValue("p1").once)
+  }
+
+  @Test
+  fun hermesOwnScheduleSaysWhenAJobRunsOnce() {
+    fun job(schedule: String, repeat: String) =
+      ScheduledJob.of(GatewayJson.parseToJsonElement("""{"job_id": "x", "schedule": "$schedule", "repeat": "$repeat"}""") as kotlinx.serialization.json.JsonObject)!!
+    assertTrue(job("once at 2026-12-22 09:00", "once").once)
+    assertTrue(job("once in 2h", "1/1").once)
+    assertTrue(job("every day at 08:00", "once").once)
+    assertEquals(false, job("every day at 08:00", "forever").once)
   }
 
   @Test

@@ -25,6 +25,7 @@ import (
 type Store interface {
 	auth.DeviceStore
 	RedeemPairingCode(ctx context.Context, code, name, deviceKey, approvalKey, authSubject string) (*store.Device, error)
+	PairingCodeLive(ctx context.Context, code string) (bool, error)
 	SetPush(ctx context.Context, id, transport, target string) error
 	Ping(ctx context.Context) error
 	UserDevices(ctx context.Context, subject string) ([]*store.Device, error)
@@ -159,10 +160,12 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /v1/sessions/{id}/interrupt", authed(http.HandlerFunc(s.threadInterrupt)))
 	mux.Handle("POST /v1/sessions/{id}/rollback", authed(http.HandlerFunc(s.threadRestore)))
 
-	// Only these two answer without a sign-in.
+	// Only these answer without a sign-in. The code check says only whether a code is live, so a
+	// phone needn't sign in to learn its code expired; it pairs nothing and is limited as pairing is.
 	public := http.NewServeMux()
 	public.HandleFunc("GET /healthz", s.healthz)
 	public.HandleFunc("GET /v1/auth", s.authMethod)
+	public.HandleFunc("POST /v1/pairing-codes/check", s.checkPairingCode)
 	public.Handle("/", userauth.Middleware(s.UserAuth, s.gate(readDeadline(mux))))
 	return public
 }
@@ -302,6 +305,29 @@ func (s *Server) pair(w http.ResponseWriter, r *http.Request) {
 	}
 	s.log().Info("device paired", "device", dev.ID, "name", dev.Name, "user", subject)
 	writeJSON(w, http.StatusCreated, map[string]string{"device_id": dev.ID})
+}
+
+// checkPairingCode says whether a pairing code is still live: {"valid": bool}. Asked before the
+// sign-in, so an expired code is reported at once rather than after signing in.
+func (s *Server) checkPairingCode(w http.ResponseWriter, r *http.Request) {
+	if !s.PairLimiter.Allow(limitKey(r)) {
+		writeError(w, http.StatusTooManyRequests, "rate_limited", "too many pairing attempts; wait a minute")
+		return
+	}
+	var req struct {
+		Code string `json:"code"`
+	}
+	if err := decodeStrictN(r.Body, &req, 1024); err != nil || strings.TrimSpace(req.Code) == "" {
+		writeError(w, http.StatusBadRequest, "invalid_request", "a code is required")
+		return
+	}
+	live, err := s.Store.PairingCodeLive(r.Context(), req.Code)
+	if err != nil {
+		s.log().Error("check pairing code", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal", "")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"valid": live})
 }
 
 func (s *Server) setPush(w http.ResponseWriter, r *http.Request) {

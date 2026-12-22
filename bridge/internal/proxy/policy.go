@@ -108,6 +108,7 @@ var allowed = map[string]check{
 	imageMethod:           imageRule,
 	// A scheduled job's runs, by session ID, for the routine timeline (cronruns.go).
 	cronRunsMethod: cronRunsRule,
+	cronJobsMethod: noParams(cronJobsMethod),
 	// Archived threads, which session.list leaves out, and which listed ones are hidden or unread
 	// (archive.go).
 	archivedMethod:    archivedRule,
@@ -132,6 +133,7 @@ var allowed = map[string]check{
 	inputImageMethod:     inputImageRule,
 	pluginKeysMethod:     pluginKeysRule,
 	hermesKeysMethod:     noParams(hermesKeysMethod),
+	voiceSettingsMethod:  noParams(voiceSettingsMethod),
 	"learning.detail":    learningDetailRule,
 	"mcp.servers.list":   noParams("mcp.servers.list"),
 	"mcp.servers.status": noParams("mcp.servers.status"),

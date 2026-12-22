@@ -26,6 +26,8 @@ import (
 //     plugin's manifest declares and Hermes itself never reads (keys.py; checked here too).
 //   - Hermes' own keys: plugin.hermes-android.set_hermes_keys, to the same .env, only under the
 //     fixed list of provider keys the phone may set (hermes_keys.txt; checked here too).
+//   - Hermes' voice settings: plugin.hermes-android.set_voice_settings, which merges them into
+//     config.yaml as Hermes' dashboard saves, only those on voice_settings.json (checked here too).
 //
 // Hermes has no call to switch an MCP server off, so enable and disable for MCP are refused.
 type Hermes struct {
@@ -76,6 +78,12 @@ func (h *Hermes) Install(ctx context.Context, r Request) (Result, error) {
 			return res, err
 		}
 		return Result{Status: StatusApplied, Message: "Saved. Hermes uses a new key from its next restart."}, nil
+	case r.Kind == KindVoice:
+		res, err := h.saveKeys(ctx, c, "plugin.hermes-android.set_voice_settings", map[string]any{"values": r.Settings}, len(r.Settings))
+		if err != nil || res.Status == StatusFailed {
+			return res, err
+		}
+		return Result{Status: StatusApplied, Message: "Saved. Hermes uses them from its next call."}, nil
 	case r.Kind == KindMCP && r.Action == ActionRemove:
 		if res, _, err := h.do(ctx, c, "mcp.servers.remove", map[string]any{"name": r.Name}); err != nil || res.Status == StatusFailed {
 			return res, err

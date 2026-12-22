@@ -30,6 +30,13 @@ data class PairingUiState(
   val signIn: AuthMethod? = null,
   /** A proxy hides the bridge's sign-in method, so the user has to say what it is. */
   val chooseMethod: Boolean = false,
+  /**
+   * The code page rather than the camera, and what's typed there: kept here, so the sign-in screen
+   * or an error brings the page back as it was.
+   */
+  val typing: Boolean = false,
+  val url: String = "https://",
+  val code: String = "",
 ) {
   val host: String
     get() = invite?.let { runCatching { java.net.URI(it.bridgeUrl).authority }.getOrNull() ?: it.bridgeUrl } ?: ""
@@ -49,12 +56,21 @@ class PairingViewModel @Inject constructor(
     val invite = PairingInvite.parse(text) ?: return false
     // The scanner reports the same code many times a second; keep the first.
     if (_state.value.invite != null || _state.value.busy) return true
-    _state.update { it.copy(invite = invite, error = null) }
+    _state.update { it.copy(invite = invite, error = null, typing = false) }
     return true
+  }
+
+  /** The camera or the code page; changing it puts away the last error. */
+  fun setTyping(typing: Boolean) = _state.update { if (it.typing == typing) it else it.copy(typing = typing, error = null) }
+
+  /** What's typed on the code page; a change puts away the last error, which was about what was there. */
+  fun edit(url: String, code: String) = _state.update {
+    if (it.url == url && it.code == code) it else it.copy(url = url, code = code, typing = true, error = null)
   }
 
   /** Builds an invite from typed fields. */
   fun offerManual(url: String, code: String) {
+    _state.update { it.copy(url = url, code = code, typing = true) }
     val trimmed = url.trim().trimEnd('/')
     if (!PairingInvite.isBridgeUrl(trimmed)) {
       _state.update { it.copy(error = "Enter the bridge's https:// address.") }
@@ -69,8 +85,8 @@ class PairingViewModel @Inject constructor(
 
   fun dismissInvite() = _state.update { it.copy(invite = null) }
 
-  /** Goes back to scanning from a sign-in step. */
-  fun cancelSignIn() = _state.update { PairingUiState() }
+  /** Goes back from a sign-in step to where the code came from, the page as it was. */
+  fun cancelSignIn() = _state.update { PairingUiState(typing = it.typing, url = it.url, code = it.code) }
 
   /** The user said how the proxy signs them in. */
   fun chooseMethod(method: AuthMethod) = _state.update { it.copy(chooseMethod = false, signIn = method) }
@@ -80,6 +96,11 @@ class PairingViewModel @Inject constructor(
     val invite = _state.value.invite ?: return
     _state.update { it.copy(busy = true, error = null) }
     viewModelScope.launch {
+      // An expired or used code is said now, not after the sign-in it would waste.
+      if (bridge.codeLive(invite) == false) {
+        fail(EXPIRED, badCode = true)
+        return@launch
+      }
       val method = invite.auth ?: try {
         bridge.authMethod(invite.bridgeUrl)
       } catch (e: IOException) {
@@ -114,7 +135,7 @@ class PairingViewModel @Inject constructor(
       _state.update { it.copy(busy = false) }
       return "The bridge didn't accept that sign-in. Check it and try again."
     } catch (e: BridgeException) {
-      return fail(describe(e))
+      return fail(describe(e), badCode = e.error == "invalid_code")
     } catch (_: BiometricRequiredException) {
       return fail(
         "Set up biometric unlock in Settings first. Hermes asks for your biometrics before approving commands.",
@@ -124,9 +145,12 @@ class PairingViewModel @Inject constructor(
     }
   }
 
-  /** Ends the attempt: back to the start with [message] shown. Returns it for a sign-in screen. */
-  private fun fail(message: String): String {
-    _state.update { PairingUiState(error = message) }
+  /**
+   * Ends the attempt with [message] shown, on the page the code came from: the code page keeps its
+   * address, and its code unless that was what failed ([badCode]), so a new one can go straight in.
+   */
+  private fun fail(message: String, badCode: Boolean = false): String {
+    _state.update { PairingUiState(error = message, typing = it.typing, url = it.url, code = if (badCode) "" else it.code) }
     return message
   }
 
@@ -150,3 +174,8 @@ internal fun unreachable(e: Throwable): String {
     else -> "Couldn't reach the bridge: ${e.message ?: e.javaClass.simpleName}"
   }
 }
+
+/** What the bridge's code check answered for a code that can't pair. */
+internal const val EXPIRED =
+  "That pairing code has expired or was already used. Make a new one with `hermes-android-bridge pair`, " +
+    "or in Settings › Devices › Add a phone on a paired phone."

@@ -230,6 +230,23 @@ class BridgeApi(
   }
 
   /**
+   * Whether the invite's code can still pair a phone, asked before any sign-in: false when the bridge
+   * says it's unknown, expired or used; null when it can't say (a bridge too old to have the check,
+   * or a proxy in the way), and pairing goes on as before.
+   */
+  suspend fun codeLive(invite: PairingInvite): Boolean? = withContext(Dispatchers.IO) {
+    val body = buildJsonObject { put("code", invite.code) }.toString()
+    val request = Request.Builder().url(invite.bridgeUrl.trimEnd('/') + "/v1/pairing-codes/check").post(body.toRequestBody(JSON)).build()
+    runCatching {
+      client.newCall(request).execute().use { response ->
+        if (response.code != 200) return@use null
+        val json = GatewayJson.parseToJsonElement(response.body.string()) as? kotlinx.serialization.json.JsonObject
+        (json?.get("valid") as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull()
+      }
+    }.getOrNull()
+  }
+
+  /**
    * Asks the bridge which sign-in it wants. Null when something else answered, such as a proxy
    * that requires a sign-in before anything reaches the bridge.
    */

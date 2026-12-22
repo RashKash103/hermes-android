@@ -11,6 +11,10 @@ import (
 // so it can't answer or turn off an approval; the runs' messages come through session.transcript.
 const cronRunsMethod = "plugin.hermes-android.cron_runs"
 
+// cronJobsMethod is the plugin's cron_jobs: every job's whole instruction and whether it runs once
+// (cron.manage's list sends only the first 100 characters). Takes nothing, only reads.
+const cronJobsMethod = "plugin.hermes-android.cron_jobs"
+
 var cronJobID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 func cronRunsRule(_ *connState, params json.RawMessage) *refusal {

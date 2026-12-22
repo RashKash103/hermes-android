@@ -54,7 +54,7 @@ func sampleJobs(now time.Time) []map[string]any {
 	at := func(d time.Duration) string { return now.Add(d).Format(time.RFC3339) }
 	return []map[string]any{
 		{"job_id": "a1b2c3", "name": "Morning brief", "schedule": "every day at 08:00", "repeat": "forever",
-			"prompt_preview": "Summarize my calendar, the weather and anything that needs me today.", "deliver": "origin",
+			"prompt_preview": preview(morningBrief), "deliver": "origin",
 			"next_run_at": at(14 * time.Hour), "last_run_at": at(-10 * time.Hour), "last_status": "ok",
 			"enabled": true, "state": "scheduled", "skills": []string{}},
 		{"job_id": "d4e5f6", "name": "Release check", "schedule": "Mon, Thu at 10:00", "repeat": "forever",
@@ -65,7 +65,51 @@ func sampleJobs(now time.Time) []map[string]any {
 			"prompt_preview": "Review the week's threads and suggest what to follow up on.", "deliver": "origin",
 			"next_run_at": nil, "last_run_at": nil, "last_status": nil, "enabled": false, "state": "paused",
 			"paused_at": at(-72 * time.Hour), "skills": []string{}},
+		{"job_id": "j1k2l3", "name": "Dentist reminder", "schedule": "once at " + now.Add(26*time.Hour).Format("2006-01-02 15:04"), "repeat": "once",
+			"prompt_preview": preview(dentist), "deliver": "origin",
+			"next_run_at": at(26 * time.Hour), "last_run_at": nil, "last_status": nil, "enabled": true, "state": "scheduled", "skills": []string{}},
+		{"job_id": "m4n5o6", "name": "Check the parcel", "schedule": "once in 2h", "repeat": "1/1",
+			"prompt_preview": preview("Check whether the parcel arrived and tell me."), "deliver": "origin",
+			"next_run_at": nil, "last_run_at": at(-5 * time.Hour), "last_status": "ok", "enabled": false, "state": "completed", "skills": []string{}},
 	}
+}
+
+const (
+	morningBrief = "Summarize my calendar, the weather and anything that needs me today. Start with what's first, " +
+		"then anything I have to prepare for: documents to read, people to reply to, things to bring. " +
+		"If it's going to rain after 4pm, say so. Keep it under ten lines, and stay silent if there's nothing."
+	dentist = "Remind me about the dentist at 14:30, and that I need to bring the insurance card."
+)
+
+// preview is a prompt as _format_job sends it: its first 100 characters.
+func preview(prompt string) string {
+	if len(prompt) > 100 {
+		return prompt[:100] + "..."
+	}
+	return prompt
+}
+
+// fullPrompts are the sample jobs' whole instructions, which only cron_jobs sends.
+var fullPrompts = map[string]string{
+	"a1b2c3": morningBrief,
+	"d4e5f6": "Research date changes for my tracked releases.",
+	"g7h8i9": "Review the week's threads and suggest what to follow up on.",
+	"j1k2l3": dentist,
+	"m4n5o6": "Check whether the parcel arrived and tell me.",
+}
+
+// cronJobs is plugin.hermes-android.cron_jobs: each job's whole instruction and whether it runs once.
+func (s *Server) cronJobs() (any, *rpcError) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.seedCronLocked()
+	out := map[string]any{}
+	for _, j := range s.cron {
+		id, _ := j["job_id"].(string)
+		r, _ := j["repeat"].(string)
+		out[id] = map[string]any{"prompt": fullPrompts[id], "once": r == "once" || r == "1/1"}
+	}
+	return map[string]any{"jobs": out}, nil
 }
 
 // btw is prompt.btw: it replies with the task id at once, and the answer comes a moment later as
@@ -102,10 +146,10 @@ func (s *Server) seedCronLocked() {
 		job, name, prompt, reply string
 		ago                      time.Duration
 	}{
-		{"a1b2c3", "Morning brief", "Summarize my calendar, the weather and anything that needs me today.",
+		{"a1b2c3", "Morning brief", morningBrief,
 			"**Today**\n\n- 10:00 Design review\n- 14:30 Dentist\n\nRain after 4pm: take a coat.", 58 * time.Hour},
-		{"a1b2c3", "Morning brief", "Summarize my calendar, the weather and anything that needs me today.", "[SILENT]", 34 * time.Hour},
-		{"a1b2c3", "Morning brief", "Summarize my calendar, the weather and anything that needs me today.",
+		{"a1b2c3", "Morning brief", morningBrief, "[SILENT]", 34 * time.Hour},
+		{"a1b2c3", "Morning brief", morningBrief,
 			"**Today**\n\n- 09:00 Standup\n\nClear skies, 18°.", 10 * time.Hour},
 		{"d4e5f6", "Release check", "Research date changes for my tracked releases.", "[SILENT]", 30 * time.Hour},
 	}
