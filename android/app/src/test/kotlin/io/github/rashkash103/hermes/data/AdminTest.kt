@@ -40,6 +40,36 @@ class AdminTest {
   }
 
   @Test
+  fun insightsBucketThreadsInThePhonesTimeZone() {
+    // Three threads: Fri 18 Dec 23:30 UTC (Sat 00:30 in Berlin), Sat 19 and Sun 20 Dec at 09:00 UTC.
+    val fri = java.time.ZonedDateTime.parse("2026-12-18T23:30:00Z").toEpochSecond().toDouble()
+    val sat = java.time.ZonedDateTime.parse("2026-12-19T09:00:00Z").toEpochSecond().toDouble()
+    val sun = java.time.ZonedDateTime.parse("2026-12-20T09:00:00Z").toEpochSecond().toDouble()
+    val json = usageJson.trimEnd('}') + ""","insights":{"overview":{"total_sessions":3,"total_messages":12,"user_messages":6,"assistant_messages":6,
+      "total_tool_calls":4,"total_hours":1.5,"avg_session_duration":1800,"avg_messages_per_session":4,"unknown_cost_sessions":1},
+      "models_without_pricing":["deepseek-chat"],
+      "platforms":[{"platform":"gui","sessions":2,"messages":8},{"platform":"matrix","sessions":1,"messages":4}],
+      "top":[{"label":"Most messages","value":"6 msgs","date":"Dec 19"}],"starts":[$sun,$sat,$fri]}}"""
+    val u = HermesUsage.parse(GatewayJson.parseToJsonElement(json).jsonObject)!!
+    val berlin = u.toDashboard(LocalDate.parse("2026-12-20"), java.time.ZoneId.of("Europe/Berlin")).sections
+    val weekday = berlin.filterIsInstance<Dashboard.Chart>().first { it.title == "By weekday" }.series.single().values
+    // Monday first: Saturday holds two (Friday's late thread is Saturday there), Sunday one.
+    assertEquals(listOf(0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 1.0), weekday)
+    val habits = berlin.filterIsInstance<Dashboard.Stats>().first { it.title == "Habits" }.items
+    assertEquals("2 of 7", habits.first { it.label == "Active days" }.value)
+    assertEquals("2 days", habits.first { it.label == "Longest streak" }.value)
+    val utc = u.toDashboard(LocalDate.parse("2026-12-20"), java.time.ZoneOffset.UTC).sections
+    assertEquals("3 days", utc.filterIsInstance<Dashboard.Stats>().first { it.title == "Habits" }.items.first { it.label == "Longest streak" }.value)
+    val talk = berlin.filterIsInstance<Dashboard.Stats>().first { it.title == "Conversations" }.items
+    assertEquals("1 h 30 min", talk.first { it.label == "Time together" }.value)
+    assertEquals("30 min", talk.first { it.label == "Per thread" }.value)
+    assertEquals(listOf("Apps", "Matrix"), berlin.filterIsInstance<Dashboard.Progress>().first { it.title == "Where you talk to Hermes" }.items.map { it.label })
+    assertTrue(berlin.filterIsInstance<Dashboard.Callout>().single().text.contains("deepseek-chat"))
+    // An older plugin sends no insights: the page is as before.
+    assertNull(HermesUsage.parse(GatewayJson.parseToJsonElement(usageJson).jsonObject)!!.insights)
+  }
+
+  @Test
   fun amountsReadShort() {
     assertEquals("$0", HermesUsage.money(0.0))
     assertEquals("<$0.01", HermesUsage.money(0.004))

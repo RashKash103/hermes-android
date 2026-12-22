@@ -60,6 +60,7 @@ def usage(params=None, **_ignored) -> dict:
             except Exception as exc:
                 logger.debug("hermes-android: usage breakdown failed: %s", exc)
                 breakdown = {"skills": {"top_skills": []}, "tools": []}
+            insights = _insights(reader, days, cutoff)
     except Exception as exc:  # A missing or locked state.db: say so rather than fail the call.
         logger.debug("hermes-android: usage failed: %s", exc)
         return {"error": "Hermes' session store can't be read right now"}
@@ -104,6 +105,43 @@ def usage(params=None, **_ignored) -> dict:
         "skills": [{"skill": str(s.get("skill")), "loads": _num(s.get("view_count")), "edits": _num(s.get("manage_count"))}
                    for s in skills[:MAX_ROWS] if s.get("skill")],
         "tools": [{"tool": str(t.get("tool")), "calls": _num(t.get("count"))} for t in tools[:MAX_ROWS] if t.get("tool")],
+        "insights": insights,
+    }
+
+
+# Thread start times sent for the phone's own activity charts, newest first: the phone buckets them by
+# weekday, hour and day in its own time zone, which Hermes' activity patterns (server time) can't.
+MAX_STARTS = 5000
+_OVERVIEW_KEYS = ("total_sessions", "total_messages", "user_messages", "assistant_messages", "tool_messages",
+                  "total_tool_calls", "total_hours", "avg_session_duration", "avg_messages_per_session",
+                  "avg_tokens_per_session", "unknown_cost_sessions", "included_cost_sessions")
+
+
+def _insights(reader, days: int, cutoff: float) -> dict | None:
+    """What Hermes' insights report says beyond spend (agent/insights.py InsightsEngine.generate):
+    the overview, platforms, notable threads, and thread start times. None when it can't be read."""
+    try:
+        from agent.insights import InsightsEngine
+        engine = InsightsEngine(None, persistence=reader)
+        report = engine.generate(days=days)
+        try:
+            sessions = engine._get_sessions(cutoff, None)
+        except Exception:  # a Hermes without it: no activity charts
+            sessions = []
+    except Exception as exc:
+        logger.debug("hermes-android: insights failed: %s", exc)
+        return None
+    overview = report.get("overview") or {}
+    starts = sorted((float(s["started_at"]) for s in sessions if isinstance(s, dict) and _num(s.get("started_at")) > 0), reverse=True)
+    return {
+        "overview": {k: _num(overview.get(k)) for k in _OVERVIEW_KEYS},
+        "models_without_pricing": [str(m) for m in (overview.get("models_without_pricing") or [])][:MAX_ROWS],
+        "platforms": [{"platform": str(pl.get("platform") or "unknown"), "sessions": _num(pl.get("sessions")),
+                       "messages": _num(pl.get("messages")), "tokens": _num(pl.get("total_tokens")),
+                       "tool_calls": _num(pl.get("tool_calls"))} for pl in (report.get("platforms") or [])[:MAX_ROWS]],
+        "top": [{"label": str(t.get("label")), "value": str(t.get("value")), "date": str(t.get("date") or "")}
+                for t in (report.get("top_sessions") or [])[:8] if t.get("label")],
+        "starts": starts[:MAX_STARTS],
     }
 
 

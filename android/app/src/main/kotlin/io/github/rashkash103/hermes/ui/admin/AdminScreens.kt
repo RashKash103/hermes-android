@@ -483,7 +483,7 @@ fun UsageRoute(onBack: () -> Unit, viewModel: AdminViewModel = hiltViewModel()) 
 }
 
 @Composable
-fun UsageScreen(state: Loadable<HermesUsage>, days: Int, onDays: (Int) -> Unit, onBack: () -> Unit, onRefresh: () -> Unit = {}, today: java.time.LocalDate = java.time.LocalDate.now()) {
+fun UsageScreen(state: Loadable<HermesUsage>, days: Int, onDays: (Int) -> Unit, onBack: () -> Unit, onRefresh: () -> Unit = {}, today: java.time.LocalDate = java.time.LocalDate.now(), zone: java.time.ZoneId = java.time.ZoneId.systemDefault()) {
   AdminScaffold("Usage", "What Hermes spent, and on what", "usage", onBack, false, onRefresh) {
     Column {
       Row(
@@ -504,7 +504,7 @@ fun UsageScreen(state: Loadable<HermesUsage>, days: Int, onDays: (Int) -> Unit, 
         }
       }
       Loaded(state, onRefresh) { usage ->
-        val dashboard = remember(usage, today) { usage.toDashboard(today) }
+        val dashboard = remember(usage, today, zone) { usage.toDashboard(today, zone) }
         DashboardView(dashboard, today = today)
       }
     }

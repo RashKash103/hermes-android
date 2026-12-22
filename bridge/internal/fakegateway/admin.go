@@ -182,6 +182,14 @@ func (s *Server) adminCall(method string, params json.RawMessage) (any, *rpcErro
 			},
 			"skills": []map[string]any{{"skill": "release-tracker", "loads": 1.0, "edits": 0.0}, {"skill": "hermes-agent", "loads": 1.0, "edits": 0.0}},
 			"tools":  []map[string]any{{"tool": "terminal", "calls": 92.0}, {"tool": "web_search", "calls": 33.0}, {"tool": "read_file", "calls": 4.0}},
+			"insights": map[string]any{
+				"overview": map[string]any{"total_sessions": 5.0, "total_messages": 48.0, "user_messages": 22.0, "assistant_messages": 26.0,
+					"total_tool_calls": 129.0, "total_hours": 2.5, "avg_session_duration": 1800.0, "avg_messages_per_session": 9.6},
+				"models_without_pricing": []string{},
+				"platforms":              []map[string]any{{"platform": "gui", "sessions": 4.0, "messages": 40.0}, {"platform": "matrix", "sessions": 1.0, "messages": 8.0}},
+				"top":                    []map[string]any{{"label": "Most tool calls", "value": "92 calls", "date": "Dec 20"}},
+				"starts":                 usageStarts(),
+			},
 		})
 	case "plugin.hermes-android.memory_status":
 		return plugin(map[string]any{
@@ -228,4 +236,13 @@ func (s *Server) adminCall(method string, params json.RawMessage) (any, *rpcErro
 		return map[string]any{"ok": true, "kind": kind, "id": p.ID, "label": p.ID, "content": text}, nil, true
 	}
 	return nil, nil, false
+}
+
+// usageStarts is when the fake's threads began: one a day over the last five days.
+func usageStarts() []float64 {
+	var out []float64
+	for d := 0; d < 5; d++ {
+		out = append(out, float64(time.Now().Add(-time.Duration(d)*24*time.Hour).Unix()))
+	}
+	return out
 }

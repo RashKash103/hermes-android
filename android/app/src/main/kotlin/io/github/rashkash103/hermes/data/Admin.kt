@@ -7,6 +7,7 @@ import io.github.rashkash103.hermes.core.rpc.objects
 import io.github.rashkash103.hermes.core.rpc.string
 import io.github.rashkash103.hermes.ui.artifacts.Dashboard
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.serialization.json.JsonArray
@@ -26,7 +27,31 @@ data class HermesUsage(
   val tasks: List<Task>,
   val skills: List<Pair<String, Int>>,
   val tools: List<Pair<String, Int>>,
+  /** What Hermes' insights report adds (agent/insights.py); null from a plugin before it. */
+  val insights: Insights? = null,
 ) {
+  /**
+   * The conversation side of usage: counts, platforms, notable threads, and thread start times
+   * (epoch seconds), which the phone buckets in its own time zone.
+   */
+  data class Insights(
+    val threads: Int,
+    val messages: Int,
+    val yours: Int,
+    val hermes: Int,
+    val toolCalls: Int,
+    val hours: Double,
+    val avgMinutes: Double,
+    val avgMessages: Double,
+    val unknownCost: Int,
+    val unpriced: List<String>,
+    val platforms: List<Platform>,
+    val notable: List<Notable>,
+    val starts: List<Double>,
+  )
+  data class Platform(val name: String, val threads: Int, val messages: Int, val tokens: Double, val toolCalls: Int)
+  data class Notable(val label: String, val value: String, val date: String)
+
   data class Totals(
     val input: Double,
     val output: Double,
@@ -46,7 +71,7 @@ data class HermesUsage(
    * HermesUsage as a dashboard the app draws natively: the spend with its daily line, the counts, where
    * the tokens went, and what spent it (models, background tasks, skills, tools).
    */
-  fun toDashboard(today: LocalDate = LocalDate.now()): Dashboard {
+  fun toDashboard(today: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()): Dashboard {
     val sections = mutableListOf<Dashboard.Section>()
     val byDay = daily.associateBy { it.day }
     val span = (0 until days).map { today.minusDays((days - 1 - it).toLong()) }
@@ -108,7 +133,79 @@ data class HermesUsage(
       val all = tools.sumOf { it.second }.coerceAtLeast(1)
       sections += Dashboard.Progress("Tools", tools.map { (name, n) -> Dashboard.Bar(name, n.toDouble() / all, plural(n, "call"), Dashboard.Tone.Neutral) })
     }
+    insights?.let { sections += insightSections(it, today, zone) }
     return Dashboard("Usage", null, sections)
+  }
+
+  /** The conversation sections: how much, when (in [zone]), where, and the notable threads. */
+  internal fun insightSections(i: Insights, today: LocalDate, zone: ZoneId): List<Dashboard.Section> {
+    val out = mutableListOf<Dashboard.Section>()
+    if (i.threads == 0) return out
+    out += Dashboard.Stats(
+      "Conversations",
+      listOfNotNull(
+        Dashboard.Stat("Threads", count(i.threads.toDouble()), null, null, Dashboard.Tone.Neutral, "Last $days days"),
+        Dashboard.Stat("Messages", count(i.messages.toDouble()), null, null, Dashboard.Tone.Neutral, "${count(i.yours.toDouble())} yours · ${count(i.hermes.toDouble())} Hermes'"),
+        Dashboard.Stat("Tool calls", count(i.toolCalls.toDouble()), null, null, Dashboard.Tone.Neutral, null),
+        i.hours.takeIf { it > 0 }?.let { Dashboard.Stat("Time together", duration(it * 60), null, null, Dashboard.Tone.Neutral, "Threads open, start to end") },
+        i.avgMinutes.takeIf { it > 0 }?.let { Dashboard.Stat("Per thread", duration(it), null, null, Dashboard.Tone.Neutral, String.format(Locale.US, "%.1f messages", i.avgMessages)) },
+      ),
+    )
+    val local = i.starts.map { java.time.Instant.ofEpochMilli((it * 1000).toLong()).atZone(zone) }
+    if (local.isNotEmpty()) {
+      val label = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
+      val span = (0 until days).map { today.minusDays((days - 1 - it).toLong()) }
+      val perDay = local.groupingBy { it.toLocalDate() }.eachCount()
+      out += Dashboard.Chart("Threads per day", null, "bar", span.map { it.format(label) }, listOf(Dashboard.Series("Threads", span.map { (perDay[it] ?: 0).toDouble() }, null)), null)
+      val weekdays = java.time.DayOfWeek.entries
+      val byWeekday = local.groupingBy { it.dayOfWeek }.eachCount()
+      out += Dashboard.Chart(
+        "By weekday", "Your time",
+        "bar",
+        weekdays.map { it.getDisplayName(java.time.format.TextStyle.SHORT, Locale.getDefault()) },
+        listOf(Dashboard.Series("Threads", weekdays.map { (byWeekday[it] ?: 0).toDouble() }, null)),
+        null,
+      )
+      val byHour = local.groupingBy { it.hour }.eachCount()
+      out += Dashboard.Chart(
+        "By hour", "Your time",
+        "bar",
+        (0..23).map { "%02d".format(it) },
+        listOf(Dashboard.Series("Threads", (0..23).map { (byHour[it] ?: 0).toDouble() }, null)),
+        null,
+      )
+      val active = perDay.keys.sorted()
+      val streak = longestStreak(active)
+      val busiestDay = byWeekday.maxByOrNull { it.value }?.key
+      val busiestHour = byHour.maxByOrNull { it.value }?.key
+      out += Dashboard.Stats(
+        "Habits",
+        listOfNotNull(
+          Dashboard.Stat("Active days", "${active.size} of $days", null, null, Dashboard.Tone.Neutral, null),
+          Dashboard.Stat("Longest streak", plural(streak, "day"), null, null, if (streak >= 7) Dashboard.Tone.Good else Dashboard.Tone.Neutral, null),
+          busiestDay?.let { Dashboard.Stat("Busiest day", it.getDisplayName(java.time.format.TextStyle.FULL, Locale.getDefault()), null, null, Dashboard.Tone.Neutral, null) },
+          busiestHour?.let { Dashboard.Stat("Busiest hour", "%02d:00".format(it), null, null, Dashboard.Tone.Neutral, null) },
+        ),
+      )
+    }
+    if (i.platforms.size > 1) {
+      val all = i.platforms.sumOf { it.threads }.coerceAtLeast(1)
+      out += Dashboard.Progress(
+        "Where you talk to Hermes",
+        i.platforms.map { p -> Dashboard.Bar(platformName(p.name), p.threads.toDouble() / all, "${plural(p.threads, "thread")} · ${count(p.messages.toDouble())} messages", Dashboard.Tone.Neutral) },
+      )
+    }
+    if (i.notable.isNotEmpty()) {
+      out += Dashboard.ItemList("Notable threads", i.notable.map { Dashboard.Item(it.label, it.value, it.date.ifEmpty { null }, null) })
+    }
+    if (i.unpriced.isNotEmpty()) {
+      out += Dashboard.Callout(
+        null,
+        "Hermes has no prices for ${i.unpriced.joinToString()}, so ${plural(i.unknownCost, "thread")} on them count as \$0 here.",
+        Dashboard.Tone.Warning,
+      )
+    }
+    return out
   }
 
   companion object {
@@ -144,7 +241,62 @@ data class HermesUsage(
         },
         skills = o.objects("skills").mapNotNull { s -> (s.string("skill") ?: return@mapNotNull null) to ((s.double("loads") ?: 0.0) + (s.double("edits") ?: 0.0)).toInt() },
         tools = o.objects("tools").mapNotNull { s -> (s.string("tool") ?: return@mapNotNull null) to (s.double("calls")?.toInt() ?: 0) },
+        insights = (o["insights"] as? JsonObject)?.let(::parseInsights),
       )
+    }
+
+    private fun parseInsights(o: JsonObject): Insights {
+      val v = o["overview"] as? JsonObject ?: JsonObject(emptyMap())
+      fun n(k: String) = v.double(k) ?: 0.0
+      return Insights(
+        threads = n("total_sessions").toInt(), messages = n("total_messages").toInt(),
+        yours = n("user_messages").toInt(), hermes = n("assistant_messages").toInt(), toolCalls = n("total_tool_calls").toInt(),
+        hours = n("total_hours"), avgMinutes = n("avg_session_duration") / 60, avgMessages = n("avg_messages_per_session"),
+        unknownCost = n("unknown_cost_sessions").toInt(),
+        unpriced = (o["models_without_pricing"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull },
+        platforms = o.objects("platforms").mapNotNull { p ->
+          Platform(p.string("platform") ?: return@mapNotNull null, p.double("sessions")?.toInt() ?: 0, p.double("messages")?.toInt() ?: 0, p.double("tokens") ?: 0.0, p.double("tool_calls")?.toInt() ?: 0)
+        },
+        notable = o.objects("top").mapNotNull { t -> Notable(t.string("label") ?: return@mapNotNull null, t.string("value").orEmpty(), t.string("date").orEmpty()) },
+        starts = (o["starts"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull() },
+      )
+    }
+
+    /** The most days in a row in [days] (sorted). */
+    internal fun longestStreak(days: List<LocalDate>): Int {
+      var best = 0
+      var run = 0
+      var prev: LocalDate? = null
+      for (d in days) {
+        run = if (prev != null && prev.plusDays(1) == d) run + 1 else 1
+        best = maxOf(best, run)
+        prev = d
+      }
+      return best
+    }
+
+    /** Minutes as "45 min" or "3 h 20 min". */
+    fun duration(minutes: Double): String {
+      val m = minutes.toLong()
+      return when {
+        m < 1 -> "<1 min"
+        m < 60 -> "$m min"
+        m % 60 == 0L -> "${m / 60} h"
+        else -> "${m / 60} h ${m % 60} min"
+      }
+    }
+
+    /** Hermes' platform names as people say them. */
+    fun platformName(p: String): String = when (p) {
+      "gui" -> "Apps"
+      "tui", "cli" -> "Terminal"
+      "matrix" -> "Matrix"
+      "telegram" -> "Telegram"
+      "discord" -> "Discord"
+      "slack" -> "Slack"
+      "cron" -> "Routines"
+      "api_server" -> "API"
+      else -> p.replace('_', ' ').replaceFirstChar { it.uppercase() }
     }
 
     fun money(v: Double): String = when {

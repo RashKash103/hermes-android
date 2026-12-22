@@ -668,6 +668,9 @@ scroll_to "Usage"
 tap "Usage"
 wait_for "list-price estimate" 30
 scroll_to "Cost by model"
+# Hermes' insights: when you talk to it, in the phone's time, and where.
+scroll_to "Longest streak"
+scroll_to "Where you talk to Hermes"
 adb shell input keyevent KEYCODE_BACK
 # Settings keeps its scroll position, so its header may be off screen: scroll_to checks instead.
 sleep 2

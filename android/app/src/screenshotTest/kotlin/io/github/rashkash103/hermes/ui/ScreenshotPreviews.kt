@@ -1237,7 +1237,45 @@ private val sampleUsage = io.github.rashkash103.hermes.data.HermesUsage(
 fun AdminUsage() = HermesTheme(dynamicColor = false) {
   io.github.rashkash103.hermes.ui.admin.UsageScreen(
     io.github.rashkash103.hermes.ui.admin.Loadable.Ready(sampleUsage), 30, {}, {}, today = java.time.LocalDate.parse("2026-12-20"),
+    zone = java.time.ZoneOffset.UTC,
   )
+}
+
+/** Usage's conversation sections: counts, when (in UTC here), where, notable threads. */
+@PreviewTest
+@Preview(name = "light", device = "spec:width=411dp,height=2400dp")
+@Preview(name = "dark", device = "spec:width=411dp,height=2400dp", uiMode = UI_MODE_NIGHT_YES)
+@Composable
+fun AdminUsageInsights() = HermesTheme(dynamicColor = false) {
+  val today = java.time.LocalDate.parse("2026-12-20")
+  // Threads over the last two weeks, mostly mornings and evenings, more on weekdays.
+  val starts = (0 until 14).flatMap { d ->
+    val day = today.minusDays(d.toLong())
+    val hours = if (day.dayOfWeek.value >= 6) listOf(11) else listOf(8, 13, 21).take(1 + d % 3)
+    hours.map { h -> day.atTime(h, 15).toEpochSecond(java.time.ZoneOffset.UTC).toDouble() }
+  }.filter { (java.time.LocalDate.ofEpochDay((it / 86400).toLong()).dayOfMonth) != 15 }
+  val usage = sampleUsage.copy(
+    insights = io.github.rashkash103.hermes.data.HermesUsage.Insights(
+      threads = starts.size, messages = 412, yours = 198, hermes = 214, toolCalls = 389, hours = 31.5, avgMinutes = 54.0,
+      avgMessages = 14.2, unknownCost = 3, unpriced = listOf("deepseek-chat"),
+      platforms = listOf(
+        io.github.rashkash103.hermes.data.HermesUsage.Platform("gui", 21, 300, 1.0e6, 250),
+        io.github.rashkash103.hermes.data.HermesUsage.Platform("matrix", 6, 90, 2.0e5, 100),
+        io.github.rashkash103.hermes.data.HermesUsage.Platform("cron", 2, 22, 5.0e4, 39),
+      ),
+      notable = listOf(
+        io.github.rashkash103.hermes.data.HermesUsage.Notable("Longest session", "3h 12m", "Dec 14"),
+        io.github.rashkash103.hermes.data.HermesUsage.Notable("Most tool calls", "88 calls", "Dec 18"),
+      ),
+      starts = starts,
+    ),
+  ).copy(days = 14)
+  androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.surface) {
+    io.github.rashkash103.hermes.ui.artifacts.DashboardView(
+      io.github.rashkash103.hermes.ui.artifacts.Dashboard("Usage", null, usage.insightSections(usage.insights!!, today, java.time.ZoneOffset.UTC)),
+      today = today,
+    )
+  }
 }
 
 private val sampleLearning = io.github.rashkash103.hermes.data.Learning(
