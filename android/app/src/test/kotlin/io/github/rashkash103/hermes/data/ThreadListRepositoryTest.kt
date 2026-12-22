@@ -1,5 +1,6 @@
 package io.github.rashkash103.hermes.data
 
+import io.github.rashkash103.hermes.core.rpc.RpcException
 import io.github.rashkash103.hermes.core.rpc.GatewayJson
 import io.github.rashkash103.hermes.core.rpc.string
 import io.github.rashkash103.hermes.ui.threads.relativeTime
@@ -91,6 +92,21 @@ class ThreadListRepositoryTest {
     // One that isn't hidden is the tree's to list; one listed already isn't listed twice.
     assertFalse(result.threads.any { it.id == "open" })
     assertEquals(1, result.threads.count { it.id == "s1" })
+  }
+
+  @Test
+  fun aFailedFlagsLookupKeepsTheLastAnswer() = runTest {
+    var fail = false
+    val g = gateway().apply {
+      handlers[ThreadListRepository.FLAGS_METHOD] = {
+        if (fail) throw RpcException(-32000, "timed out", null)
+        GatewayJson.parseToJsonElement("""{"flags":{"s1":{"hidden":true,"unread":false}}}""")
+      }
+    }
+    val repo = ThreadListRepository(g) { "dm" }
+    assertTrue(repo.load().threads.single { it.id == "s1" }.hidden)
+    fail = true
+    assertTrue(repo.load().threads.single { it.id == "s1" }.hidden)
   }
 
   @Test

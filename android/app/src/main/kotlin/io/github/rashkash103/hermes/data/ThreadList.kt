@@ -204,7 +204,10 @@ class ThreadListRepository(
     val all = if (!withHidden) {
       merged
     } else {
-      val flags = flags(merged.map { it.id } + live.map { it.id })
+      // A lookup that fails once (a slow plugin, a dropped call) keeps the last answer: without it
+      // the Hidden section would empty for one refresh and its threads show in Recent.
+      val flags = flags(merged.map { it.id } + live.map { it.id })?.also { lastFlags = lastFlags + it }
+        ?: lastFlags.takeIf { it.isNotEmpty() && !flagsMissing }
       if (flags == null && cursor == null) {
         // Nothing says which are hidden: list again without them (for good, with no plugin to ask).
         if (flagsMissing) flagsWork = false
@@ -249,6 +252,9 @@ class ThreadListRepository(
       null
     }
   }
+
+  /** What [flags] last said of each thread, for when a lookup fails. */
+  @Volatile private var lastFlags: Map<String, Pair<Boolean, Boolean>> = emptyMap()
 
   /** The last [flags] call failed because Hermes has no such method: no plugin. */
   @Volatile private var flagsMissing = false
