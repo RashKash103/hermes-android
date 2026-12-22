@@ -1088,6 +1088,51 @@ private fun ScheduledJobs(oneOffsOpen: Boolean, open: Set<String> = emptySet()) 
   )
 }
 
+/** A message's pictures full screen: the second of three, with the controls showing. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ImageViewerPages() = HermesTheme(dynamicColor = false) {
+  fun picture(top: Long, bottom: Long) = android.graphics.Bitmap.createBitmap(800, 600, android.graphics.Bitmap.Config.ARGB_8888).apply {
+    android.graphics.Canvas(this).drawPaint(
+      android.graphics.Paint().apply { shader = android.graphics.LinearGradient(0f, 0f, 0f, 600f, top.toInt(), bottom.toInt(), android.graphics.Shader.TileMode.CLAMP) },
+    )
+  }.asImageBitmap()
+  val pages = listOf(picture(0xFF8C9EFF, 0xFF1A237E), picture(0xFFFFCC80, 0xFFBF360C), picture(0xFFA5D6A7, 0xFF1B5E20))
+  io.github.rashkash103.hermes.ui.components.ImageViewerContent(3, 1, { "Picture ${it + 1} of 3" }, { pages[it] }, onDismiss = {})
+}
+
+/** Watching Hermes' desktop: a window open on it, live, and nothing the phone can click. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun DesktopWatching() = HermesTheme(dynamicColor = false) {
+  val screen = android.graphics.Bitmap.createBitmap(960, 600, android.graphics.Bitmap.Config.ARGB_8888).apply {
+    val c = android.graphics.Canvas(this)
+    val p = android.graphics.Paint()
+    fun rect(l: Int, t: Int, r: Int, b: Int, color: Long) = c.drawRect(l.toFloat(), t.toFloat(), r.toFloat(), b.toFloat(), p.apply { this.color = color.toInt() })
+    rect(0, 0, 960, 600, 0xFF2B4C6F)
+    rect(0, 0, 960, 28, 0xFF1D1F24)
+    rect(120, 90, 840, 520, 0xFFF4F4F2)
+    rect(120, 90, 840, 122, 0xFFD8DBE0)
+    rect(150, 150, 560, 170, 0xFF9AA3AD)
+    rect(150, 190, 700, 210, 0xFF9AA3AD)
+    rect(150, 230, 480, 250, 0xFF9AA3AD)
+  }.asImageBitmap()
+  io.github.rashkash103.hermes.ui.admin.DesktopScreen(io.github.rashkash103.hermes.ui.admin.previewDesktop(screen), onBack = {})
+}
+
+/** Hermes without a desktop set up: what it would need. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun DesktopNotSetUp() = HermesTheme(dynamicColor = false) {
+  io.github.rashkash103.hermes.ui.admin.DesktopScreen(
+    io.github.rashkash103.hermes.ui.admin.DesktopUiState(io.github.rashkash103.hermes.data.DesktopStatus(true, false, false, listOf("Xvnc", "xfce4-session"), null, null, false)),
+    onBack = {},
+  )
+}
+
 /** Signing Hermes in to an OAuth MCP server: the browser is open, and the address can be pasted. */
 @PreviewTest
 @PhonePreviews

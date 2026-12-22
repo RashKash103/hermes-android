@@ -117,7 +117,7 @@ fun TranscriptRow(
     is TranscriptItem.Assistant -> AssistantMessage(
       item,
       modifier,
-      directives = DirectiveContext(actions.onSend, item.streaming, actions.turnEnds.size),
+      directives = DirectiveContext(actions.onSend, item.streaming, actions.turnEnds.size, remember(item.key) { MessageGallery() }),
       replyActions = if (item.key in actions.turnEnds) {
         ReplyActions(
           onRegenerate = actions.onRegenerate?.let { r -> { r(item.key) } },
@@ -201,7 +201,8 @@ val LocalChatImages = androidx.compose.runtime.staticCompositionLocalOf<io.githu
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SentPictures(refs: List<String>, faded: Boolean, modifier: Modifier = Modifier) {
-  var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+  var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Int?>(null) }
+  val images = LocalChatImages.current
   val size = if (refs.size == 1) 220.dp else 132.dp
   androidx.compose.foundation.layout.FlowRow(
     modifier.widthIn(max = 520.dp),
@@ -212,24 +213,20 @@ private fun SentPictures(refs: List<String>, faded: Boolean, modifier: Modifier 
       Picture(
         ref,
         Modifier.size(size).clip(RoundedCornerShape(20.dp)).alpha(if (faded) 0.7f else 1f)
-          .clickable(onClickLabel = "Open the picture") { open = ref }
+          .clickable(onClickLabel = "Open the picture") { open = i }
           .testTag("sent-picture"),
         description = if (refs.size == 1) "Picture you sent" else "Picture ${i + 1} of ${refs.size} you sent",
       )
     }
   }
-  open?.let { ref ->
-    androidx.compose.ui.window.Dialog(
-      onDismissRequest = { open = null },
-      properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-      Box(
-        Modifier.fillMaxSize().background(Color.Black).clickable(onClickLabel = "Close") { open = null },
-        contentAlignment = Alignment.Center,
-      ) {
-        Picture(ref, Modifier.fillMaxWidth(), description = "Picture you sent", fit = true, maxSide = io.github.rashkash103.hermes.data.ChatImages.FULL_SIDE)
-      }
-    }
+  open?.let { start ->
+    ImageViewer(
+      count = refs.size,
+      start = start,
+      describe = { i -> if (refs.size == 1) "Picture you sent" else "Picture ${i + 1} of ${refs.size} you sent" },
+      load = { i -> images?.load(refs[i], io.github.rashkash103.hermes.data.ChatImages.FULL_SIDE)?.asImageBitmap() },
+      onDismiss = { open = null },
+    )
   }
 }
 

@@ -411,6 +411,17 @@ PY
   wait_for "You said: 7740" 60
   wait_for 'content-desc="Picture you sent"' 30
   ! grep -qF '@image:' <<<"$(dump)" || fail "the message shows its @image line"
+  # Opened, it fills the screen in a viewer; a tap hides its controls and another brings them back.
+  # (adb's taps are too far apart for a double-tap, so zoom is left to the previews.)
+  tap "Picture you sent"
+  wait_for 'content-desc="Close"' 15
+  adb shell input tap 540 1200
+  sleep 2
+  ! grep -qF 'content-desc="Close"' <<<"$(dump)" || fail "a tap didn't hide the viewer's controls"
+  adb shell input tap 540 1200
+  wait_for 'content-desc="Close"' 15
+  tap "Close"
+  wait_for "You said: 7740" 15
 else
   echo "   (skipped: run-as needs a debuggable app)"
 fi
@@ -472,7 +483,14 @@ scroll_to "Check the parcel"
 
 echo "== A place for an arrival routine, read from where the phone is"
 adb shell pm grant "$package" android.permission.ACCESS_FINE_LOCATION
-adb emu geo fix -122.0840 37.4220 >/dev/null
+# The emulator's `geo fix` reaches GPS only while something listens; Android's test providers hold a
+# place for every provider instead (the shell may mock locations once allowed to).
+adb shell appops set com.android.shell android:mock_location allow
+for p in gps fused network; do
+  adb shell cmd location providers add-test-provider "$p" >/dev/null 2>&1 || true
+  adb shell cmd location providers set-test-provider-enabled "$p" true
+  adb shell cmd location providers set-test-provider-location "$p" --location 37.4220,-122.0840 --accuracy 10
+done
 scroll_to "Add a place"
 tap "Add a place"
 wait_for 'text="Place"' 15
@@ -482,13 +500,7 @@ tap "Hermes should"
 type_text "I%sam%shome"
 hide_keyboard
 tap "Use where I am now"
-# One fix may land before the app asks for a fresh one: keep the emulator's GPS talking.
-deadline=$((SECONDS + 60))
-until grep -qF "Got it" <<<"$(dump)"; do
-  ((SECONDS < deadline)) || fail "the phone's location didn't come"
-  adb emu geo fix -122.0840 37.4220 >/dev/null
-  sleep 2
-done
+wait_for "Got it" 30
 tap "Save"
 wait_for "Home · within 250 m" 15
 # Back to the top, for the morning brief's runs.
@@ -730,6 +742,19 @@ wait_for "Water the tomatoes" 30
 wait_for "Waiting for your answer" 15
 tap "Show done"
 wait_for "Plan the garden" 15
+adb shell input keyevent KEYCODE_BACK
+sleep 2
+
+echo "== Hermes' desktop, to watch: a picture that keeps coming, and nothing to click"
+scroll_to "Desktop"
+tap "Desktop"
+wait_for "Watching only" 30
+wait_for "desktop, as of" 30
+# The picture says when it was grabbed; a few seconds on, it's a newer one.
+first=$(dump | grep -o 'desktop, as of [0-9:]*' | head -1)
+sleep 3
+second=$(dump | grep -o 'desktop, as of [0-9:]*' | head -1)
+[ -n "$second" ] && [ "$first" != "$second" ] || fail "the desktop's picture isn't live ($first, then $second)"
 adb shell input keyevent KEYCODE_BACK
 # Settings keeps its scroll position, so its header may be off screen: scroll_to checks instead.
 sleep 2

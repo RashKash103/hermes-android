@@ -62,7 +62,34 @@ import io.github.rashkash103.hermes.ui.theme.CodeStyle
  * can't), whether its reply is still streaming, and [epoch], which moves when a turn ends, so a
  * page the agent rewrote is read again.
  */
-data class DirectiveContext(val onSend: ((String) -> Unit)? = null, val streaming: Boolean = false, val epoch: Int = 0)
+data class DirectiveContext(
+  val onSend: ((String) -> Unit)? = null,
+  val streaming: Boolean = false,
+  val epoch: Int = 0,
+  /** The message's pictures, so one opened swipes to the others. */
+  val gallery: MessageGallery? = null,
+)
+
+/** The pictures one reply shows, in the order they're drawn: the image viewer pages through them. */
+class MessageGallery {
+  private val pictures = androidx.compose.runtime.mutableStateListOf<Pair<String, androidx.compose.ui.graphics.ImageBitmap>>()
+  val size: Int get() = pictures.size
+
+  /** Adds [key]'s picture (once) and returns its page. */
+  fun add(key: String, bitmap: androidx.compose.ui.graphics.ImageBitmap): Int {
+    val at = pictures.indexOfFirst { it.first == key }
+    if (at >= 0) {
+      if (pictures[at].second !== bitmap) pictures[at] = key to bitmap
+      return at
+    }
+    pictures += key to bitmap
+    return pictures.size - 1
+  }
+
+  fun name(i: Int): String = pictures.getOrNull(i)?.first?.substringAfterLast('/').orEmpty()
+
+  fun bitmap(i: Int) = pictures.getOrNull(i)?.second
+}
 
 /**
  * Hermes' transcript directives, drawn natively: core's ::preview, and the catalog plugins'
@@ -124,12 +151,25 @@ private fun HostFile(path: String, name: String, initialHeight: Int, ctx: Direct
     null -> Box(modifier.fillMaxWidth().heightIn(min = 120.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
     is PreviewFile.Page -> InlinePage(f.html, f.name, ctx.onSend, modifier, initialHeight)
     is PreviewFile.Picture -> {
-      val bitmap = remember(f) { ArtifactImages.decode(f.bytes, 1440)?.asImageBitmap() }
+      val bitmap = remember(f) { ArtifactImages.decode(f.bytes, 2048)?.asImageBitmap() }
       if (bitmap != null) {
+        val gallery = ctx.gallery ?: remember { MessageGallery() }
+        val page = remember(gallery, path, bitmap) { gallery.add(path, bitmap) }
+        var open by rememberSaveable(path) { mutableStateOf(false) }
         Image(
           bitmap, f.name, contentScale = ContentScale.Fit,
-          modifier = modifier.fillMaxWidth().heightIn(max = 480.dp).clip(MaterialTheme.shapes.large),
+          modifier = modifier.fillMaxWidth().heightIn(max = 480.dp).clip(MaterialTheme.shapes.large)
+            .clickable(onClickLabel = "Open the picture") { open = true },
         )
+        if (open) {
+          ImageViewer(
+            count = gallery.size,
+            start = page,
+            describe = { i -> gallery.name(i).ifBlank { "Picture" } },
+            load = { i -> gallery.bitmap(i) },
+            onDismiss = { open = false },
+          )
+        }
       } else {
         PreviewCard(TranscriptItem.Preview(path, path, name, open = false), modifier)
       }
