@@ -6,7 +6,8 @@ import org.junit.Test
 
 class TurtleSpritesTest {
   private val frames = with(TurtleSprites) { mapOf("idle" to idle, "step" to step, "blink" to blink, "happy" to happy, "worried" to worried, "tucked" to tucked, "asleep" to asleep,
-    "stepIn" to stepIn, "run" to run, "yawnStart" to yawnStart, "yawn" to yawn, "glance" to glance, "worriedDry" to worriedDry, "peek" to peek) }
+    "stepIn" to stepIn, "run" to run, "yawnStart" to yawnStart, "yawn" to yawn, "glance" to glance, "worriedDry" to worriedDry, "peek" to peek,
+    "ponder" to ponder, "kickHigh" to kickHigh, "kickOut" to kickOut, "happy" to happy) }
 
   @Test
   fun everyFrameIsTheSameSizeAndUsesOnlyThePalette() {

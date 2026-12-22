@@ -46,6 +46,15 @@ enum class TurtleMood {
 
   /** Can't reach the bridge: tucked in, peeking out. */
   Offline,
+
+  /** Hermes is reasoning (Hermes' pet "review"): it looks up, thought dots rising, now and then an idea. */
+  Thinking,
+
+  /** A turn finished cleanly (Hermes' pet "wave"): it waves a flipper, smiling. */
+  Waving,
+
+  /** Every to-do done (Hermes' pet "jump"): a big jump, and confetti. */
+  Celebrating,
 }
 
 /**
@@ -131,6 +140,11 @@ internal object TurtleMoments {
       Moment("hop", happy, lift = 4, extras = listOf(Overlay(twinkle[0], 22, 1, Ink.Accent), Overlay(twinkle[1], 3, 0, Ink.Accent))),
       Moment("sweat", worriedDry, extras = listOf(Overlay(drop, 23, 10))),
       Moment("peek", peek),
+      Moment("ponder", ponder, extras = THOUGHT),
+      Moment("idea", idle, lift = 2, extras = listOf(Overlay(bulb, 21, 0))),
+      Moment("wave", happy, extras = listOf(WAVE_UP)),
+      Moment("wave out", happy, extras = listOf(WAVE_OUT)),
+      Moment("jump", happy, lift = 5, extras = listOf(Overlay(listOf("R...Y.G"), 2, 0), Overlay(listOf("J..O"), 18, 2))),
     ) + dreams.mapIndexed { i, d ->
       Moment("dream $i", asleep, extras = DREAM_DOTS + listOf(Overlay(bubble, 18, 0), Overlay(d, 19, 1)))
     }
@@ -146,6 +160,9 @@ private fun stillOverlays(mood: TurtleMood): List<Overlay> = when (mood) {
   TurtleMood.Alert -> listOf(Overlay(TurtleSprites.bang, 22, 0, Ink.Accent))
   TurtleMood.Happy -> listOf(Overlay(TurtleSprites.twinkle[0], 22, 1, Ink.Accent))
   TurtleMood.Asleep -> listOf(Overlay(TurtleSprites.zee, 18, 2))
+  TurtleMood.Thinking -> THOUGHT
+  TurtleMood.Waving -> listOf(WAVE_UP, Overlay(TurtleSprites.twinkle[0], 3, 0, Ink.Accent))
+  TurtleMood.Celebrating -> listOf(Overlay(listOf("R...Y.G"), 2, 0), Overlay(listOf("J..O"), 18, 2), Overlay(listOf("Y"), 24, 0))
   else -> emptyList()
 }
 
@@ -170,6 +187,9 @@ private class TurtleFrame(rest: List<String>) {
       TurtleMood.Worried -> worried()
       TurtleMood.Asleep -> asleep()
       TurtleMood.Offline -> offline()
+      TurtleMood.Thinking -> thinking()
+      TurtleMood.Waving -> waving()
+      TurtleMood.Celebrating -> celebrating()
     }
   }
 
@@ -359,6 +379,75 @@ private class TurtleFrame(rest: List<String>) {
     extras = emptyList()
   }
 
+  /** Eyes up, thought dots rising one by one; sometimes a bulb lights, and it hops. */
+  private suspend fun thinking() = with(TurtleSprites) {
+    sprite = ponder
+    while (true) {
+      for (n in 1..THOUGHT.size) {
+        extras = THOUGHT.take(n)
+        delay(between(320, 460))
+      }
+      delay(between(500, 900))
+      if (chance(0.3)) {
+        extras = listOf(Overlay(bulb, 21, 0))
+        sprite = idle
+        for (h in listOf(1, 2, 1, 0)) {
+          lift = h
+          delay(70)
+        }
+        delay(between(700, 1_000))
+        sprite = ponder
+      } else if (chance(0.35)) {
+        extras = emptyList()
+        blink(ponder)
+      }
+      extras = emptyList()
+      delay(between(250, 500))
+    }
+  }
+
+  /** A smile and a raised flipper, waved a few times, then a twinkle. */
+  private suspend fun waving() = with(TurtleSprites) {
+    var beat = 0
+    sprite = happy
+    while (true) {
+      repeat(random.nextInt(3, 6)) {
+        extras = listOf(WAVE_UP)
+        delay(200)
+        extras = listOf(WAVE_OUT)
+        delay(200)
+      }
+      extras = listOf(WAVE_UP)
+      delay(300)
+      val until = System.currentTimeMillis() + between(1_400, 2_600)
+      while (System.currentTimeMillis() < until) {
+        beat++
+        extras = listOf(WAVE_UP, Overlay(twinkle[beat % 2], 3, 0, Ink.Accent))
+        delay(260)
+      }
+      extras = emptyList()
+    }
+  }
+
+  /** A big jump, confetti falling all about; again, and again. */
+  private suspend fun celebrating() = with(TurtleSprites) {
+    sprite = happy
+    while (true) {
+      val pieces = List(10) { Triple(random.nextInt(GRID_W), -random.nextInt(0, 6), CONFETTI[random.nextInt(CONFETTI.size)]) }
+      for (step in 0 until GRID_H + 6) {
+        lift = BIG_JUMP.getOrElse(step) { 0 }
+        extras = pieces.mapNotNull { (col, row, ink) ->
+          val r = row + step
+          if (r in 0 until GRID_H) Overlay(listOf(ink.toString()), col, r) else null
+        }
+        delay(70)
+      }
+      extras = emptyList()
+      lift = 0
+      delay(between(300, 700))
+    }
+  }
+
   private suspend fun offline() = with(TurtleSprites) {
     while (true) {
       delay(between(1_800, 3_400))
@@ -388,6 +477,20 @@ private const val OVERHEAD = 5
 private const val GRID_W = 26
 private const val GRID_H = TurtleSprites.HEIGHT + OVERHEAD
 internal val HOP = listOf(1, 2, 3, 3, 4, 4, 4, 3, 3, 2, 1, 0)
+/** As high as the grid lets it: [OVERHEAD] rows above the turtle. */
+private val BIG_JUMP = listOf(1, 2, 3, 4, 5, 5, 5, 5, 4, 3, 2, 1, 0)
+/** Confetti, a pixel each, in the palette's brightest. */
+private val CONFETTI = listOf('R', 'Y', 'G', 'J', 'O', 'D', 'L')
+/** The waving flipper, beside the chin. */
+private val WAVE_UP = Overlay(TurtleSprites.flipperUp, 22, OVERHEAD + 5)
+private val WAVE_OUT = Overlay(TurtleSprites.flipperOut, 22, OVERHEAD + 5)
+
+/** Thought dots rising from the head, smallest first. */
+private val THOUGHT = listOf(
+  Overlay(listOf("#"), 19, 4, Ink.Accent),
+  Overlay(listOf("#"), 21, 2, Ink.Accent),
+  Overlay(listOf("##", "##"), 23, 0, Ink.Accent),
+)
 private val SHIVER = listOf(1, 0, -1, 0, 1, 0)
 
 /** The dots that lead from the shell up to a dream, clear of the shell and the bubble. */

@@ -1105,11 +1105,11 @@ fun TurtleMoods() = HermesTheme(dynamicColor = false) {
   androidx.compose.material3.Surface {
     androidx.compose.foundation.layout.Column(
       androidx.compose.ui.Modifier.padding(24.dp),
-      verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp),
+      verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
     ) {
       io.github.rashkash103.hermes.ui.mascot.TurtleMood.entries.forEach { mood ->
         androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-          io.github.rashkash103.hermes.ui.mascot.Turtle(mood, size = 120.dp)
+          io.github.rashkash103.hermes.ui.mascot.Turtle(mood, size = 88.dp)
           androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.width(24.dp))
           androidx.compose.material3.Text(mood.name, style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
         }

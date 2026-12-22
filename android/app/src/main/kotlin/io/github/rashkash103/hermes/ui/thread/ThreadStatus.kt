@@ -79,6 +79,7 @@ import io.github.rashkash103.hermes.data.TodoList
 import io.github.rashkash103.hermes.data.ThinkingPhrase
 import io.github.rashkash103.hermes.data.ThinkingStyle
 import io.github.rashkash103.hermes.data.Transcript
+import io.github.rashkash103.hermes.data.ToolStatus
 import io.github.rashkash103.hermes.data.TranscriptItem
 import io.github.rashkash103.hermes.data.Usage
 import io.github.rashkash103.hermes.ui.theme.CodeStyle
@@ -99,6 +100,31 @@ internal fun workingLabel(t: Transcript, style: ThinkingStyle = ThinkingStyle())
 }.trimEnd('.', '…', ' ')
 
 /** What Hermes is waiting for from the person, if the turn is paused on them. */
+/**
+ * The turtle's mood while a turn runs, in the order Hermes picks its own pet's (agent/pet/state.py
+ * derive_pet_state): paused on the person, then a tool running, then reasoning, else at work.
+ */
+internal fun workingMood(t: Transcript): io.github.rashkash103.hermes.ui.mascot.TurtleMood {
+  val last = t.items.lastOrNull()
+  return when {
+    waitingOnYou(t) != null -> io.github.rashkash103.hermes.ui.mascot.TurtleMood.Alert
+    last is TranscriptItem.Tool && (last.status == ToolStatus.Running || last.status == ToolStatus.Generating) -> io.github.rashkash103.hermes.ui.mascot.TurtleMood.Working
+    last is TranscriptItem.Thinking && last.streaming -> io.github.rashkash103.hermes.ui.mascot.TurtleMood.Thinking
+    else -> io.github.rashkash103.hermes.ui.mascot.TurtleMood.Working
+  }
+}
+
+/** How the turtle takes a turn's end, as Hermes' pet does: worried at a failure, a jump when every to-do is done, else a wave. */
+internal fun endingMood(t: Transcript): io.github.rashkash103.hermes.ui.mascot.TurtleMood {
+  val failed = (t.items.lastOrNull() as? TranscriptItem.Notice)?.isError == true || t.items.lastOrNull() is TranscriptItem.TurnFailure
+  val todos = t.todos?.items.orEmpty()
+  return when {
+    failed -> io.github.rashkash103.hermes.ui.mascot.TurtleMood.Worried
+    todos.isNotEmpty() && todos.all { it.status == "completed" || it.status == "cancelled" } -> io.github.rashkash103.hermes.ui.mascot.TurtleMood.Celebrating
+    else -> io.github.rashkash103.hermes.ui.mascot.TurtleMood.Waving
+  }
+}
+
 internal fun waitingOnYou(t: Transcript): String? = when (val prompt = t.openPrompt) {
   is TranscriptItem.Approval -> "Waiting for your approval"
   is TranscriptItem.Question -> "Waiting for your answer"
@@ -521,12 +547,7 @@ internal fun WorkingRow(t: Transcript, modifier: Modifier = Modifier) {
     modifier = modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
   ) {
     val waiting = waitingOnYou(t) != null
-    if (waiting) {
-      // Hermes is paused on the person: the turtle looks up at them.
-      io.github.rashkash103.hermes.ui.mascot.Turtle(io.github.rashkash103.hermes.ui.mascot.TurtleMood.Alert, size = 48.dp)
-    } else {
-      io.github.rashkash103.hermes.ui.mascot.Turtle(io.github.rashkash103.hermes.ui.mascot.TurtleMood.Working, size = 48.dp)
-    }
+    io.github.rashkash103.hermes.ui.mascot.Turtle(workingMood(t), size = 48.dp)
     val motion = MaterialTheme.motionScheme
     AnimatedContent(
       targetState = label,

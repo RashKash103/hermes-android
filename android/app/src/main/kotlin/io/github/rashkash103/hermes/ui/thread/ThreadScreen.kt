@@ -960,13 +960,13 @@ internal fun TranscriptList(transcript: Transcript, actions: TranscriptActions, 
   LaunchedEffect(listState) {
     snapshotFlow { listState.layoutInfo.viewportSize.height }.collect { if (stuck) listState.scrollToEnd() }
   }
-  // When a turn ends the turtle reacts for a moment: a hop, or a worried look if the run failed.
+  // When a turn ends the turtle reacts for a moment, as Hermes' pet does: a wave, a jump when every
+  // to-do is done, or a worried look if the run failed.
   var reaction by remember { mutableStateOf<io.github.rashkash103.hermes.ui.mascot.TurtleMood?>(null) }
   var wasRunning by remember { mutableStateOf(transcript.running) }
   LaunchedEffect(transcript.running) {
     if (wasRunning && !transcript.running) {
-      val failed = (transcript.items.lastOrNull() as? io.github.rashkash103.hermes.data.TranscriptItem.Notice)?.isError == true
-      reaction = if (failed) io.github.rashkash103.hermes.ui.mascot.TurtleMood.Worried else io.github.rashkash103.hermes.ui.mascot.TurtleMood.Happy
+      reaction = endingMood(transcript)
       kotlinx.coroutines.delay(2_400)
       reaction = null
     }

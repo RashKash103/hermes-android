@@ -248,6 +248,21 @@ object TurtleSprites {
   /** [worried] without its bead of sweat, which falls as an overlay. */
   val worriedDry = worried.map { it.replace('D', '.') }
 
+  /** Eyes turned up, thinking. */
+  val ponder = edit(
+    idle,
+    4 to "..KSSSsSSSSsSSSKBBBBWEK.",
+    5 to ".KSSSSSSSSSSSSSSKBBBEEK.",
+    6 to ".KSsSSSsssSSSsSSKBBBBBK.",
+  )
+
+  /** A front flipper raised beside the chin, and swung out: a wave, two frames. */
+  val flipperUp = listOf("..KK", ".KBK", "KBK.", "KK..")
+  val flipperOut = listOf("....", ".KKK", "KBBK", "KKK.")
+
+  /** A light bulb, lit: an idea. */
+  val bulb = listOf(".YY.", "YYYY", "YYYY", ".ll.", ".ll.")
+
   /** Head half out of the shell, looking. */
   val peek = edit(
     tucked,
@@ -298,7 +313,9 @@ object TurtleSprites {
   /** The still frame for each mood. */
   fun restFor(mood: TurtleMood): List<String> = when (mood) {
     TurtleMood.Idle, TurtleMood.Working, TurtleMood.Alert -> idle
-    TurtleMood.Happy -> happy
+    TurtleMood.Thinking -> ponder
+    TurtleMood.Happy, TurtleMood.Celebrating -> happy
+    TurtleMood.Waving -> happy
     TurtleMood.Worried -> worried
     TurtleMood.Asleep -> asleep
     TurtleMood.Offline -> tucked

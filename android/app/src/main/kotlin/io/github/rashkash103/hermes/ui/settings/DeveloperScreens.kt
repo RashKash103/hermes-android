@@ -99,6 +99,9 @@ private val moodNotes = mapOf(
   TurtleMood.Worried to "Something failed",
   TurtleMood.Asleep to "Nothing here yet",
   TurtleMood.Offline to "Can't reach the bridge",
+  TurtleMood.Thinking to "Hermes is reasoning",
+  TurtleMood.Waving to "A turn finished",
+  TurtleMood.Celebrating to "Every to-do done",
 )
 
 /** Every turtle animation at once: the moods, then the scenes, which can be replayed and finished. */
