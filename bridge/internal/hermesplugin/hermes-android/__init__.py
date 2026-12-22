@@ -1243,7 +1243,8 @@ def register(ctx) -> None:
     phone = _submodule("phone")
     for name, schema, emoji in (("location", phone.LOCATION_SCHEMA, "📍"), ("alarm", phone.ALARM_SCHEMA, "⏰"),
                                 ("calendar_events", phone.CALENDAR_EVENTS_SCHEMA, "📅"),
-                                ("add_calendar_event", phone.ADD_CALENDAR_EVENT_SCHEMA, "📅"), ("photo", phone.PHOTO_SCHEMA, "🖼️")):
+                                ("add_calendar_event", phone.ADD_CALENDAR_EVENT_SCHEMA, "📅"), ("photo", phone.PHOTO_SCHEMA, "🖼️"),
+                                ("tasker_tasks", phone.TASKER_TASKS_SCHEMA, "🤖"), ("tasker_run", phone.TASKER_RUN_SCHEMA, "🤖")):
         # Every platform: a routine's run is a cron session, and asks the phone in the background.
         ctx.register_tool(
             name=schema["name"], toolset="hermes-android-phone", schema=schema, handler=_phone_tool(name),

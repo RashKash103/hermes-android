@@ -1,5 +1,8 @@
 package io.github.rashkash103.hermes.data
 
+import io.github.rashkash103.hermes.core.rpc.GatewayJson
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.decodeFromString
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -83,6 +86,15 @@ class SettingsStore(private val store: DataStore<Preferences>) {
 
   val abilityModes: Flow<Map<Ability.Setting, DeviceMode>> =
     store.data.map { p -> Ability.Setting.entries.associateWith { s -> p[stringPreferencesKey(s.key)]?.let(DeviceMode::of) ?: DeviceMode.Ask } }
+
+  /** The Tasker tasks the user lets Hermes run (Settings > Hermes on this phone > Tasker). */
+  val taskerTasks: Flow<List<TaskerTask>> = store.data.map { p ->
+    p[TASKER_TASKS]?.let { runCatching { GatewayJson.decodeFromString<List<TaskerTask>>(it) }.getOrNull() }.orEmpty()
+  }
+
+  suspend fun setTaskerTasks(tasks: List<TaskerTask>) {
+    store.edit { it[TASKER_TASKS] = GatewayJson.encodeToString(tasks.take(MAX_TASKER_TASKS)) }
+  }
 
   suspend fun setAbilityMode(s: Ability.Setting, mode: DeviceMode) {
     store.edit { it[stringPreferencesKey(s.key)] = mode.wire }
@@ -206,6 +218,8 @@ class SettingsStore(private val store: DataStore<Preferences>) {
 
     private val BRIDGE_URL = stringPreferencesKey("bridge_url")
     private val DEVICE_MODE = stringPreferencesKey("phone_device_mode")
+    private val TASKER_TASKS = stringPreferencesKey("tasker_tasks")
+    const val MAX_TASKER_TASKS = 100
     private val PHONE_DEVICE_ID = stringPreferencesKey("phone_device_id")
     private val DEVICE_ID = stringPreferencesKey("device_id")
     private val LAST_SESSION = stringPreferencesKey("last_session_id")

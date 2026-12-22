@@ -120,16 +120,54 @@ PHOTO_SCHEMA = {
     "parameters": {"type": "object", "properties": {"why": _WHY}, "required": ["why"]},
 }
 
+TASKER_TASKS_SCHEMA = {
+    "name": "phone_tasker_tasks",
+    "description": (
+        "List the Tasker tasks the user lets you run on their phone, each with what it does and the inputs it "
+        "takes, in the user's own words. Tasker automates the phone (settings, apps, smart home, texts...), "
+        "so these can do what no other tool here can. Call it before phone_tasker_run when you don't "
+        "know the names. Works from routines too."
+    ),
+    "parameters": {"type": "object", "properties": {"why": _WHY}, "required": []},
+}
+
+TASKER_RUN_SCHEMA = {
+    "name": "phone_tasker_run",
+    "description": (
+        "Run one of the Tasker tasks the user allowed (see phone_tasker_tasks) on their phone, with inputs "
+        "if it takes any. The phone may ask the user first. Returns whether the task answered (it can end by "
+        "sending you its result as output) and that output. Works from routines too."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "task": {"type": "string", "description": "The task's name, exactly as phone_tasker_tasks gives it."},
+            "inputs": {
+                "type": "object",
+                "description": "The task's inputs by name, as text: at most 10, the names it lists.",
+                "additionalProperties": {"type": "string"},
+            },
+            "why": _WHY,
+        },
+        "required": ["task"],
+    },
+}
+
 SCHEMAS = {
     "location": LOCATION_SCHEMA,
     "alarm": ALARM_SCHEMA,
     "calendar_events": CALENDAR_EVENTS_SCHEMA,
     "add_calendar_event": ADD_CALENDAR_EVENT_SCHEMA,
     "photo": PHOTO_SCHEMA,
+    "tasker_tasks": TASKER_TASKS_SCHEMA,
+    "tasker_run": TASKER_RUN_SCHEMA,
 }
 
 # Abilities a phone can do with nobody looking at it: a photo needs the user to choose it.
-BACKGROUND = {"location", "alarm", "calendar_events", "add_calendar_event"}
+BACKGROUND = {"location", "alarm", "calendar_events", "add_calendar_event", "tasker_tasks", "tasker_run"}
+
+MAX_TASKER_INPUTS = 10
+_INPUT_NAME = re.compile(r"^[a-z](?:[a-z0-9_]{0,30}[a-z0-9])?$")
 
 
 def _text(args, key, limit):
@@ -180,6 +218,22 @@ def payload(name: str, args) -> tuple[dict | None, str]:
             if (v := _text(args, key, limit)):
                 out[key] = v
         return out, ""
+    if name == "tasker_tasks":
+        return {"why": why}, ""
+    if name == "tasker_run":
+        task = _text(args, "task", 100)
+        if not task:
+            return None, "name the task, as phone_tasker_tasks gives it"
+        raw = args.get("inputs") if isinstance(args, dict) else None
+        inputs = {}
+        if raw is not None:
+            if not isinstance(raw, dict) or len(raw) > MAX_TASKER_INPUTS:
+                return None, f"inputs is an object of at most {MAX_TASKER_INPUTS} texts"
+            for k, v in raw.items():
+                if not isinstance(k, str) or not _INPUT_NAME.match(k.lower()) or not isinstance(v, (str, int, float)) or isinstance(v, bool):
+                    return None, "each input is a name (letters, digits, _) and a text"
+                inputs[k.lower()] = str(v)[:1000]
+        return {"task": task, "inputs": inputs, "why": why}, ""
     return None, "no such phone ability"
 
 
@@ -250,6 +304,26 @@ def result(name: str, value, photos_dir: str | None = None) -> dict | None:
         with open(path, "wb") as f:
             f.write(raw)
         return {"path": path, "mime": mime, "bytes": len(raw), "next": "Call vision_analyze on path to see it."}
+    if name == "tasker_tasks":
+        tasks = value.get("tasks")
+        if not isinstance(tasks, list):
+            return None
+        out = []
+        for t in tasks[:100]:
+            if isinstance(t, dict) and (n := _str(t.get("name"), 100)):
+                out.append({"name": n, "about": _str(t.get("about"), 500) or ""})
+        if not out:
+            return {"tasks": [], "note": "The user hasn't allowed any Tasker tasks yet (Settings > Hermes on this phone > Tasker)."}
+        return {"tasks": out}
+    if name == "tasker_run":
+        if not (task := _str(value.get("task"), 100)) or not isinstance(value.get("finished"), bool):
+            return None
+        out = {"task": task, "finished": value["finished"]}
+        if (o := _str(value.get("output"), 4000)):
+            out["output"] = o
+        if not value["finished"]:
+            out["note"] = "Tasker started the task; it didn't send a result back (it has no Answer Hermes action, or it took over a minute)."
+        return out
     return None
 
 

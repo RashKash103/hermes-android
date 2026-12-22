@@ -67,7 +67,7 @@ class PhoneTools(
     when (mode(ability.setting)) {
       DeviceMode.Off -> gateway.respond(r, ToolAnswer.failed(offText(ability)))
       DeviceMode.Always -> if (ability == Ability.Photo) queue(r, ability, payload) else gateway.respond(r, run(ability, payload))
-      DeviceMode.Ask -> queue(r, ability, payload)
+      DeviceMode.Ask -> if (ability.asks) queue(r, ability, payload) else gateway.respond(r, run(ability, payload))
     }
   }
 
@@ -118,6 +118,7 @@ class PhoneTools(
       Ability.Setting.Alarm -> "alarms from Hermes"
       Ability.Setting.Calendar -> "calendar access"
       Ability.Setting.Photo -> "photos for Hermes"
+      Ability.Setting.Tasker -> "Tasker tasks"
     }
 
     private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content

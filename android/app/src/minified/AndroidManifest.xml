@@ -7,4 +7,8 @@
             android:exported="true"
             android:permission="android.permission.DUMP" />
     </application>
+    <!-- The e2e's stand-in for Tasker (android/faketasker). -->
+    <queries>
+        <package android:name="io.github.rashkash103.faketasker" />
+    </queries>
 </manifest>

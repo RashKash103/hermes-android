@@ -74,12 +74,15 @@ android {
     debug {
       applicationIdSuffix = ".debug"
       enableUnitTestCoverage = true
+      // The e2e's stand-in for Tasker (android/faketasker), which only these builds will talk to.
+      buildConfigField("String", "FAKE_TASKER", "\"io.github.rashkash103.faketasker\"")
     }
     release {
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       if (releaseKeystore != null) signingConfig = signingConfigs.getByName("release")
+      buildConfigField("String", "FAKE_TASKER", "\"\"")
     }
     // The release build as R8 and resource shrinking leave it, debug-signed and allowed plain HTTP
     // to the emulator's host, so the end-to-end test can run against what ships.
@@ -87,6 +90,7 @@ android {
       initWith(getByName("release"))
       applicationIdSuffix = ".minified"
       signingConfig = signingConfigs.getByName("debug")
+      buildConfigField("String", "FAKE_TASKER", "\"io.github.rashkash103.faketasker\"")
       matchingFallbacks += "release"
     }
   }

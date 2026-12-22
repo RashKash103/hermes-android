@@ -155,7 +155,8 @@ func (s *Server) askTurn(ctx context.Context, sess *session, args string, viewer
 }
 
 // shortAsk turns the e2e's short triggers into a phone tool's call: "/alarm 7 45 Wake up",
-// "/calendar", "/addevent Dentist", "/photo Your plant", each followed by the rest of the message.
+// "/calendar", "/addevent Dentist", "/photo Your plant", "/taskertasks", "/tasker Lights room=hall",
+// each followed by the rest of the message.
 // With "/later" before it, the ask skips the app's open threads, as a routine's does, and the
 // thread says its id first (stream) so the test can hand the app its push.
 func (s *Server) shortAsk(ctx context.Context, sess *session, text string, stream func(string) bool) (string, bool) {
@@ -164,7 +165,7 @@ func (s *Server) shortAsk(ctx context.Context, sess *session, text string, strea
 	if !viewers {
 		noted = append(noted, func(id string) { stream("Left for the phone: ask " + id + ". ") })
 	}
-	for _, t := range []string{"/alarm ", "/calendar", "/addevent ", "/photo "} {
+	for _, t := range []string{"/alarm ", "/calendar", "/addevent ", "/photo ", "/taskertasks", "/tasker "} {
 		i := strings.Index(text, t)
 		if i < 0 {
 			continue
@@ -192,6 +193,21 @@ func (s *Server) shortAsk(ctx context.Context, sess *session, text string, strea
 			name, payload = "add_calendar_event", map[string]any{"title": rest, "start": at + "T09:00", "end": at + "T10:00", "all_day": false, "why": "You asked me to book it in"}
 		case "/photo ":
 			name, payload = "photo", map[string]any{"why": rest}
+		case "/taskertasks":
+			name, payload = "tasker_tasks", map[string]any{"why": "To see what I can run"}
+		case "/tasker ":
+			// "/tasker Lights room=kitchen level=3": the task, then its inputs.
+			fields := strings.Fields(rest)
+			if len(fields) == 0 {
+				return "Which task?", true
+			}
+			inputs := map[string]any{}
+			for _, f := range fields[1:] {
+				if k, v, ok := strings.Cut(f, "="); ok {
+					inputs[k] = v
+				}
+			}
+			name, payload = "tasker_run", map[string]any{"task": fields[0], "inputs": inputs, "why": "You asked me to"}
 		}
 		return phoneReply(name, s.askPhone(ctx, sess, name, payload, viewers, noted...)), true
 	}

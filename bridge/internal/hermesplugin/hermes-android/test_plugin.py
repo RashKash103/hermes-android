@@ -86,7 +86,7 @@ class PluginTest(unittest.TestCase):
         self.assertEqual(schema["name"], "show_artifact")
         # Only on the surface that can show it, never on messaging platforms.
         self.assertEqual(tuple(kw["default_platforms"]), ("cli",))
-        self.assertEqual(set(self.ctx.tools), {"show_artifact", "show_progress", "phone_location", "phone_set_alarm", "phone_calendar_events", "phone_add_calendar_event", "phone_photo"})
+        self.assertEqual(set(self.ctx.tools), {"show_artifact", "show_progress", "phone_location", "phone_set_alarm", "phone_calendar_events", "phone_add_calendar_event", "phone_photo", "phone_tasker_tasks", "phone_tasker_run"})
 
     def test_about_says_which_hermes_runs(self):
         info = types.ModuleType("hermes_cli.version_info")

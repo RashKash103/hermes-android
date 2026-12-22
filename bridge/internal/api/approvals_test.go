@@ -277,3 +277,37 @@ func TestSecretSkippedWithTheDeviceKey(t *testing.T) {
 		t.Fatalf("audit: %+v", log)
 	}
 }
+
+// Tasker's "Ask Hermes": a message that waits for the reply, and a wait that picks up after it.
+func TestAskAndWaitForTheReply(t *testing.T) {
+	e := newEnv(t)
+	d := e.pair("phone")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	ws, _, err := d.dialWS(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	c := &rpc{t: t, ws: ws}
+	c.read(ctx)
+	sid := c.call(ctx, "session.create", map[string]any{"source": "gui"})["result"].(map[string]any)["session_id"].(string)
+
+	resp, b := d.do("POST", "/v1/sessions/"+sid+"/messages", map[string]any{"text": "what's up", "wait_s": 20})
+	var r struct{ Status, Reply string }
+	if resp.StatusCode != 200 || json.Unmarshal(b, &r) != nil || r.Status != "complete" || r.Reply == "" {
+		t.Fatalf("ask: %d %s", resp.StatusCode, b)
+	}
+	// No turn running: the last reply, at once.
+	resp, b = d.do("GET", "/v1/sessions/"+sid+"/reply?wait_s=5", nil)
+	var again struct{ Status, Reply string }
+	if resp.StatusCode != 200 || json.Unmarshal(b, &again) != nil || again != r {
+		t.Fatalf("reply: %d %s, want %+v", resp.StatusCode, b, r)
+	}
+	if resp, b := d.do("POST", "/v1/sessions/"+sid+"/messages", map[string]any{"text": "x", "wait_s": 51}); resp.StatusCode != 400 {
+		t.Fatalf("too long a wait: %d %s", resp.StatusCode, b)
+	}
+	if resp, b := d.do("GET", "/v1/sessions/"+sid+"/reply?wait_s=0", nil); resp.StatusCode != 400 {
+		t.Fatalf("no wait: %d %s", resp.StatusCode, b)
+	}
+}

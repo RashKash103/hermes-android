@@ -59,7 +59,7 @@ jobs:
         working-directory: android
         env:
           TASK: ${{ matrix.task }}
-        run: ./gradlew --console=plain "$TASK"
+        run: ./gradlew --console=plain "$TASK" :faketasker:assembleDebug
 
       # Hardware acceleration for the emulator.
       - name: Enable KVM

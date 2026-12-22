@@ -169,6 +169,10 @@ data class RecentThread(
   val running: Boolean = false,
 )
 
+/** Where a turn stands for a caller waiting on it (POST …/messages with wait_s, GET …/reply). */
+@Serializable
+data class ThreadReplyWait(val status: String, val reply: String = "")
+
 @Serializable
 data class RecentThreads(val sessions: List<RecentThread> = emptyList())
 
@@ -368,6 +372,23 @@ class BridgeApi(
       submissionId?.let { put("submission_id", it) }
     })
   }
+
+  /**
+   * Sends [text] as [sendMessage] does, then waits up to [waitS] seconds for Hermes' reply (Tasker's
+   * "Ask Hermes"); status "working" when it isn't done yet: [waitReply] goes on waiting.
+   */
+  suspend fun askThread(creds: BridgeCredentials, sessionId: String, text: String, submissionId: String, waitS: Int): ThreadReplyWait =
+    GatewayJson.decodeFromString(
+      signed(creds, "POST", "/v1/sessions/${enc(sessionId)}/messages", buildJsonObject {
+        put("text", text)
+        put("submission_id", submissionId)
+        put("wait_s", waitS)
+      }),
+    )
+
+  /** Waits up to [waitS] seconds for the thread's turn to end; with none running, its last reply. */
+  suspend fun waitReply(creds: BridgeCredentials, sessionId: String, waitS: Int): ThreadReplyWait =
+    GatewayJson.decodeFromString(signed(creds, "GET", "/v1/sessions/${enc(sessionId)}/reply?wait_s=$waitS", null))
 
   /** Stops a thread's running turn. */
   suspend fun interrupt(creds: BridgeCredentials, sessionId: String) {

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Voice notes, recorded only while the mic is held down, and calls with Hermes. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -20,6 +21,8 @@
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Hermes' phone_tasker_run runs the tasks the user allowed, by Tasker's own permission. -->
+    <uses-permission android:name="net.dinglisch.android.tasker.PERMISSION_RUN_TASKS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- A run in progress as a Live Update (Android 16). -->
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
@@ -41,6 +44,9 @@
         <intent>
             <action android:name="android.intent.action.SET_ALARM" />
         </intent>
+        <!-- Tasker, from the Play Store or its own site, to run its tasks (docs/tasker.md). -->
+        <package android:name="net.dinglisch.android.taskerm" />
+        <package android:name="net.dinglisch.android.tasker" />
     </queries>
 
     <application
@@ -61,6 +67,44 @@
             android:noHistory="true"
             android:taskAffinity=""
             android:theme="@style/Theme.Hermes.Prompt" />
+        <!--
+          This app's Tasker actions (docs/tasker.md), in the Locale plugin API: Tasker lists each
+          alias, opens it to set the action up, and fires the receiver to run it. The receiver must
+          be exported for Tasker; it checks what it's sent (TaskerFireReceiver).
+        -->
+        <activity
+            android:name=".tasker.TaskerEditActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:label="Hermes" />
+        <activity-alias
+            android:name=".tasker.MessageHermes"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="Message Hermes"
+            android:targetActivity=".tasker.TaskerEditActivity">
+            <intent-filter>
+                <action android:name="com.twofortyfouram.locale.intent.action.EDIT_SETTING" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".tasker.AnswerHermes"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="Answer Hermes"
+            android:targetActivity=".tasker.TaskerEditActivity">
+            <intent-filter>
+                <action android:name="com.twofortyfouram.locale.intent.action.EDIT_SETTING" />
+            </intent-filter>
+        </activity-alias>
+        <receiver
+            android:name=".tasker.TaskerFireReceiver"
+            android:exported="true"
+            tools:ignore="ExportedReceiver">
+            <intent-filter>
+                <action android:name="com.twofortyfouram.locale.intent.action.FIRE_SETTING" />
+            </intent-filter>
+        </receiver>
         <!-- Allow or Don't allow on a routine's ask of this phone. -->
         <receiver
             android:name=".push.PhoneAskReceiver"

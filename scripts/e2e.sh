@@ -14,6 +14,8 @@ set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 apk=${1:-$root/android/app/build/outputs/apk/foss/debug/app-foss-debug.apk}
+# The stand-in for Tasker (android/faketasker), for the Tasker steps.
+tasker_apk=${E2E_TASKER_APK:-$root/android/faketasker/build/outputs/apk/debug/faketasker-debug.apk}
 out=${E2E_OUT:-$(mktemp -d)}
 work=$(mktemp -d)
 port=${E2E_PORT:-18090}
@@ -247,6 +249,9 @@ grep -q '"connected"' <<<"$(curl -sf "http://127.0.0.1:$port/healthz")" || fail 
 
 echo "== Installing the app"
 adb uninstall "$package" >/dev/null 2>&1 || true
+# The stand-in for Tasker first: it declares the permission to run tasks, which -g then grants.
+[ -f "$tasker_apk" ] || fail "no stand-in for Tasker at $tasker_apk (gradlew :faketasker:assembleDebug)"
+adb install -r "$tasker_apk" >/dev/null
 adb install -r -g "$apk" >/dev/null
 adb reverse --remove-all >/dev/null 2>&1 || true
 unlock
@@ -1298,6 +1303,78 @@ grep -qF "clock" <<<"$(dump)" || fail "the routine's alarm wasn't set in the Clo
 return 0
 }
 
+STEPS+=("Hermes runs a Tasker task you allowed, and gets its answer")
+step_46() {
+sleep 2
+for _ in 1 2 3 4; do adb shell input swipe 540 700 540 1900 150; done
+scroll_to "Hermes on this phone"
+tap "Hermes on this phone"
+wait_for "What only the phone has" 15
+scroll_until "Task name, exactly as in Tasker"
+tap "Task name, exactly as in Tasker"
+type_text "Lights"
+hide_keyboard
+scroll_until "What it does, and its inputs"
+tap "What it does, and its inputs"
+type_text "Lights%sin%sa%sroom.%sInput:%sroom"
+hide_keyboard
+scroll_until "Let Hermes run it"
+tap "Let Hermes run it"
+wait_for 'text="Lights"' 15
+wait_for 'text="Lights in a room. Input: room"' 15
+adb shell input keyevent KEYCODE_BACK
+sleep 2
+tap "Threads"
+wait_for 'text="Search threads"' 30
+tap "Plan the garden"
+wait_for "Message Hermes" 30
+# Listing the allowed tasks doesn't ask.
+tap "Message Hermes"
+type_text "7806%s/taskertasks"
+hide_keyboard
+tap "Send"
+wait_for "Lights in a room" 60
+tap "Message Hermes"
+type_text "7807%s/tasker%sLights%sroom=hall"
+hide_keyboard
+tap "Send"
+wait_for "in Tasker" 60
+wait_for "room: hall" 15
+tap "Run it"
+# The stand-in runs it as a task ending in Answer Hermes would.
+confirm_until "Lights ran with" 60
+return 0
+}
+
+STEPS+=("Tasker's Message Hermes sends a message and hands the task Hermes' reply")
+step_47() {
+adb logcat -c
+adb shell am start -n io.github.rashkash103.faketasker/.Host --es edit Message >/dev/null
+wait_for "Wait for the reply" 30
+tap "Message"
+type_text "7808%sfrom%sTasker%s%fake"
+hide_keyboard
+wait_for 'text="Plan the garden"' 30
+tap "Plan the garden"
+tap "Save"
+local deadline=$((SECONDS + 15))
+until grep -q "faketasker: set up: Plan the garden" <<<"$(adb logcat -d -s faketasker)"; do
+  ((SECONDS < deadline)) || fail "Tasker didn't get the action's setup"
+  sleep 1
+done
+adb shell am start -n io.github.rashkash103.faketasker/.Host --es fire 1 --es with hello >/dev/null
+deadline=$((SECONDS + 90))
+until grep -q "faketasker: done -1 .*%hermes_status=complete" <<<"$(adb logcat -d -s faketasker)"; do
+  ((SECONDS < deadline)) || { adb logcat -d -s faketasker | tail -5 >&2; fail "Tasker didn't get Hermes' reply"; }
+  sleep 2
+done
+grep -q "%hermes_reply=." <<<"$(adb logcat -d -s faketasker)" || fail "the reply was empty"
+# The message is in the thread, Tasker's variable filled in.
+adb shell monkey -p "$package" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+wait_for "7808 from Tasker hello" 30
+return 0
+}
+
 # Where a step starts when run without the one before it (E2E_ONLY): the thread list, the "Plan
 # the garden" thread, the Library or Settings tab, the Plugins & MCP page; or "prev", when it
 # needs what the step before did, which then runs too.
@@ -1311,7 +1388,8 @@ start_of() {
     "A picture made"*) echo library ;;
     "Sign Hermes in to an OAuth"* | "An MCP server, added"*) echo extensions ;;
     "Hermes' usage"* | "Hermes' kanban"* | "Hermes' desktop"* | "Hermes' soul"* | "An API key"* | "Voice settings"* | \
-      "Seven taps"* | "Unpairing asks"* | "Activity:"* | "Hermes on this phone"* | "Memory to review"*) echo settings ;;
+      "Seven taps"* | "Unpairing asks"* | "Activity:"* | "Hermes on this phone"* | "Memory to review"* | \
+      "Hermes runs a Tasker task"*) echo settings ;;
     *) echo thread ;;
   esac
 }

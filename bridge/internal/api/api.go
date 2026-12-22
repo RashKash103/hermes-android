@@ -161,6 +161,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /v1/about", authed(http.HandlerFunc(s.about)))
 	mux.Handle("GET /v1/sessions/{id}/summary", authed(http.HandlerFunc(s.threadSummary)))
 	mux.Handle("POST /v1/sessions/{id}/messages", authed(http.HandlerFunc(s.threadSend)))
+	mux.Handle("GET /v1/sessions/{id}/reply", authed(http.HandlerFunc(s.threadReply)))
 	mux.Handle("POST /v1/sessions/{id}/interrupt", authed(http.HandlerFunc(s.threadInterrupt)))
 	mux.Handle("POST /v1/sessions/{id}/rollback", authed(http.HandlerFunc(s.threadRestore)))
 

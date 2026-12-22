@@ -141,7 +141,12 @@ object AppModule {
 
   @Provides
   @Singleton
-  fun phoneAbilities(@ApplicationContext context: Context, location: io.github.rashkash103.hermes.data.PhoneLocation, arrivals: io.github.rashkash103.hermes.data.ArrivalStore) =
+  fun phoneAbilities(
+    @ApplicationContext context: Context,
+    location: io.github.rashkash103.hermes.data.PhoneLocation,
+    arrivals: io.github.rashkash103.hermes.data.ArrivalStore,
+    tasker: io.github.rashkash103.hermes.data.TaskerRunner,
+  ) =
     io.github.rashkash103.hermes.data.PhoneAbilities(
       context, location, places = { arrivals.items.value },
       appVisible = {
@@ -149,7 +154,26 @@ object AppModule {
         android.app.ActivityManager.getMyMemoryState(info)
         info.importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
       },
+      tasker = tasker,
     )
+
+  @Provides
+  @Singleton
+  fun taskerRunner(@ApplicationContext context: Context, settings: SettingsStore) =
+    io.github.rashkash103.hermes.data.TaskerRunner(context) { settings.taskerTasks.first() }
+
+  /** The key "Message Hermes" actions are signed with: 32 random bytes in the app's own storage. */
+  @Provides
+  @Singleton
+  fun taskerSigner(@ApplicationContext context: Context) = io.github.rashkash103.hermes.data.TaskerSigner {
+    val file = java.io.File(context.noBackupFilesDir, "tasker-signing.key")
+    synchronized(this) {
+      if (file.length() != 32L) {
+        file.writeBytes(ByteArray(32).also(java.security.SecureRandom()::nextBytes))
+      }
+      file.readBytes()
+    }
+  }
 
   @Provides
   @Singleton

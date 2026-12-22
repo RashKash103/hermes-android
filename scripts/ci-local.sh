@@ -71,7 +71,7 @@ android() {
 e2e_apps() {
   cd "$root/android"
   step "e2e: building the debug and minified apps"
-  ./gradlew --console=plain assembleFossDebug assembleFossMinified
+  ./gradlew --console=plain assembleFossDebug assembleFossMinified :faketasker:assembleDebug
 }
 
 # The CI AVD's twin, for the second emulator: the same device and image, none of its data.

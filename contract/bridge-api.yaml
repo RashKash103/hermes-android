@@ -423,13 +423,41 @@ paths:
               required: [text]
               properties:
                 text: { type: string, minLength: 1, maxLength: 16384 }
+                submission_id: { type: string, pattern: "^[A-Za-z0-9_-]{8,64}$" }
+                wait_s:
+                  type: integer
+                  minimum: 0
+                  maximum: 50
+                  description: >-
+                    Wait this many seconds for the turn's end (Tasker's "Message Hermes" with its
+                    reply): 200 with it, or status `working` when it isn't done; GET …/reply goes on.
       responses:
+        "200":
+          description: With wait_s, where the turn stands
+          content: { application/json: { schema: { $ref: "#/components/schemas/ThreadReplyWait" } } }
         "202": { description: Hermes took it; the run's end comes as a push }
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409":
           description: Refused (`commands_not_allowed`, `approval_requires_signature`) or Hermes refused it
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "503": { $ref: "#/components/responses/Error" }
+  /v1/sessions/{id}/reply:
+    get:
+      summary: Wait for the thread's turn to end, and its reply
+      description: >-
+        Attaches to the thread and waits up to wait_s for `message.complete`. With no turn running
+        (session.active_list), Hermes' last reply at once, so a turn that ended between two waits
+        isn't missed.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, maxLength: 256 } }
+        - { name: wait_s, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 50 } }
+      responses:
+        "200":
+          description: Where the turn stands
+          content: { application/json: { schema: { $ref: "#/components/schemas/ThreadReplyWait" } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
   /v1/sessions/{id}/interrupt:
     post:
@@ -970,6 +998,12 @@ components:
       name: Hermes-Signature
       description: See "Request signing" above.
   schemas:
+    ThreadReplyWait:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, description: "complete, interrupted, error (Hermes'), or working when the wait ran out" }
+        reply: { type: string, maxLength: 16384 }
     UserState:
       type: object
       required: [revision, state]

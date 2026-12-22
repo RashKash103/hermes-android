@@ -21,6 +21,8 @@ var phoneToolResults = map[string]shape{
 	}, 200}},
 	"add_calendar_event": {"title": str, "start": str, "end": str, "calendar": str},
 	"photo":              {"mime": str, "name": str, "data_base64": str},
+	"tasker_tasks":       {"tasks": list{shape{"name": str, "about": str}, 100}},
+	"tasker_run":         {"task": str, "finished": boolean, "output": str},
 }
 
 // maxPhotoBase64 bounds a photo's bytes in its answer: 12 MB of picture as base64.

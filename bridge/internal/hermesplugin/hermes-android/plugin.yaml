@@ -10,6 +10,8 @@ provides_tools:
   - phone_calendar_events
   - phone_add_calendar_event
   - phone_photo
+  - phone_tasker_tasks
+  - phone_tasker_run
 provides_hooks:
   - on_session_prompt
   - on_session_prompt_settled

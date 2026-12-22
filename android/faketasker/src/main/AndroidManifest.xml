@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Tasker's permission to run its tasks, by its name: the app asks for that one. Only on the e2e's emulator, which has no Tasker. -->
+    <permission
+        android:name="net.dinglisch.android.tasker.PERMISSION_RUN_TASKS"
+        android:protectionLevel="dangerous" />
+
+    <queries>
+        <intent>
+            <action android:name="com.twofortyfouram.locale.intent.action.FIRE_SETTING" />
+        </intent>
+        <intent>
+            <action android:name="com.twofortyfouram.locale.intent.action.EDIT_SETTING" />
+        </intent>
+    </queries>
+
+    <application android:label="Fake Tasker">
+        <!-- Tasker's preferences, as TaskerIntent.testStatus reads them: on, with external access. -->
+        <provider
+            android:name=".Prefs"
+            android:authorities="io.github.rashkash103.faketasker"
+            android:exported="true" />
+        <!-- Runs a task by name, for apps holding the permission. -->
+        <receiver
+            android:name=".RunTask"
+            android:exported="true"
+            android:permission="net.dinglisch.android.tasker.PERMISSION_RUN_TASKS">
+            <intent-filter>
+                <action android:name="io.github.rashkash103.faketasker.ACTION_TASK" />
+                <data android:scheme="id" />
+            </intent-filter>
+        </receiver>
+        <!-- The e2e's hands: set up a plugin action, then fire it, as Tasker's UI would. -->
+        <activity
+            android:name=".Host"
+            android:exported="true" />
+        <receiver
+            android:name=".Done"
+            android:exported="true" />
+    </application>
+</manifest>

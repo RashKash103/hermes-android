@@ -74,7 +74,7 @@ class PhoneAskWorker(context: Context, params: WorkerParameters) : CoroutineWork
         else -> when (deps.settings().abilityMode(ability.setting).first()) {
           DeviceMode.Off -> ToolAnswer.failed(PhoneTools.offText(ability))
           DeviceMode.Always -> deps.abilities().run(ability, payload, background = true)
-          DeviceMode.Ask -> {
+          DeviceMode.Ask -> if (!ability.asks) deps.abilities().run(ability, payload, background = true) else {
             notifyAsk(applicationContext, id, ability, payload, (ask["expires_in_s"] as? JsonPrimitive)?.longOrNull ?: 600)
             null
           }
@@ -121,6 +121,8 @@ class PhoneAskWorker(context: Context, params: WorkerParameters) : CoroutineWork
       Ability.CalendarEvents -> "Hermes wants to read your calendar"
       Ability.AddCalendarEvent -> "Hermes wants to add “${p.str("title").orEmpty().take(60)}” to your calendar"
       Ability.Photo -> "Hermes wants a photo"
+      Ability.TaskerTasks -> "Hermes wants your Tasker tasks"
+      Ability.TaskerRun -> "Hermes wants to run “${p.str("task").orEmpty().take(60)}” in Tasker"
     }
 
     private fun notifyAsk(context: Context, id: String, a: Ability, p: JsonObject, expiresS: Long) {
@@ -137,6 +139,7 @@ class PhoneAskWorker(context: Context, params: WorkerParameters) : CoroutineWork
         Ability.Alarm -> p.str("label").orEmpty()
         Ability.AddCalendarEvent -> "${p.str("start").orEmpty().replace('T', ' ')} – ${p.str("end").orEmpty().replace('T', ' ')}"
         Ability.CalendarEvents -> "${p.str("start").orEmpty().take(10)} to ${p.str("end").orEmpty().take(10)}"
+        Ability.TaskerRun -> PhoneAbilities.inputsText(p)
         else -> ""
       }
       val text = listOf(why, detail).filter { it.isNotBlank() }.joinToString("\n").ifBlank { "For a routine" }

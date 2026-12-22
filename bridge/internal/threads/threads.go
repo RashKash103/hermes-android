@@ -11,6 +11,7 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/coder/websocket"
@@ -98,9 +99,19 @@ func (c *Client) Summary(ctx context.Context, sessionID string) (*Summary, error
 	if err != nil {
 		return nil, err
 	}
-	raw, err := gateway.Call(ctx, conn.WS, 2, "session.transcript", map[string]any{"session_id": sessionID, "order": "latest", "limit": 8})
+	reply, err := lastReply(ctx, conn.WS, 2, sessionID)
 	if err != nil {
-		return nil, refused(err)
+		return nil, err
+	}
+	out := &Summary{SessionID: sessionID, Title: snap.Title, Preview: clip(reply, MaxPreview)}
+	return out, nil
+}
+
+// lastReply is the text of Hermes's newest reply in the thread, "" when it has none.
+func lastReply(ctx context.Context, ws *websocket.Conn, id int, sessionID string) (string, error) {
+	raw, err := gateway.Call(ctx, ws, id, "session.transcript", map[string]any{"session_id": sessionID, "order": "latest", "limit": 8})
+	if err != nil {
+		return "", refused(err)
 	}
 	var page struct {
 		Rows []struct {
@@ -110,9 +121,8 @@ func (c *Client) Summary(ctx context.Context, sessionID string) (*Summary, error
 		} `json:"rows"`
 	}
 	if err := json.Unmarshal(raw, &page); err != nil {
-		return nil, err
+		return "", err
 	}
-	out := &Summary{SessionID: sessionID, Title: snap.Title}
 	// Rows are oldest first: the last assistant row with text is the reply.
 	for i := len(page.Rows) - 1; i >= 0; i-- {
 		r := page.Rows[i]
@@ -126,11 +136,10 @@ func (c *Client) Summary(ctx context.Context, sessionID string) (*Summary, error
 			_ = json.Unmarshal(r.Content, &text)
 		}
 		if text = strings.TrimSpace(text); text != "" {
-			out.Preview = clip(text, MaxPreview)
-			break
+			return text, nil
 		}
 	}
-	return out, nil
+	return "", nil
 }
 
 // Recent is one row of the phone's widget: a thread and the start of Hermes's last reply.
@@ -222,24 +231,42 @@ func ValidSubmission(id string) bool { return submissionPattern.MatchString(id) 
 // keys its turn on it, so sending it again (a retry after a lost reply) is the same message, not a
 // second one.
 func (c *Client) Send(ctx context.Context, sessionID, text, submission string) error {
+	_, err := c.SendAndWait(ctx, sessionID, text, submission, 0)
+	return err
+}
+
+// MaxWait bounds how long a caller may wait on a reply in one request: under the minute that proxies
+// in front of the bridge commonly allow.
+const MaxWait = 50 * time.Second
+
+// Reply is where a turn stands for a caller waiting on it: Status is Hermes's (complete,
+// interrupted, error), or "working" when the wait ran out first.
+type Reply struct {
+	Status string `json:"status"`
+	Text   string `json:"reply,omitempty"`
+}
+
+// SendAndWait is Send that then waits up to wait (at most MaxWait) for the turn's end, for a
+// caller that wants the reply (Tasker's "Ask Hermes"). A zero wait returns at once with nil.
+func (c *Client) SendAndWait(ctx context.Context, sessionID, text, submission string, wait time.Duration) (*Reply, error) {
 	if submission != "" && !ValidSubmission(submission) {
-		return &RefusedError{"invalid_request", "submission_id is 8 to 64 letters, digits, _ or -"}
+		return nil, &RefusedError{"invalid_request", "submission_id is 8 to 64 letters, digits, _ or -"}
 	}
 	if strings.TrimSpace(text) == "" || len(text) > MaxMessage || !utf8.ValidString(text) {
-		return &RefusedError{"invalid_request", "text is required, at most 16 KiB"}
+		return nil, &RefusedError{"invalid_request", "text is required, at most 16 KiB"}
 	}
 	conn, err := c.Dialer.Dial(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer conn.WS.Close(websocket.StatusNormalClosure, "sent")
 	snap, err := attach(ctx, conn.WS, sessionID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	open := snap.Approval || (c.ApprovalOpen != nil && c.ApprovalOpen(sessionID))
 	if code, msg := proxy.MessageRefusal(text, open); code != "" {
-		return &RefusedError{code, msg}
+		return nil, &RefusedError{code, msg}
 	}
 	if submission == "" {
 		id := make([]byte, 8)
@@ -249,7 +276,79 @@ func (c *Client) Send(ctx context.Context, sessionID, text, submission string) e
 	_, err = gateway.Call(ctx, conn.WS, 2, "prompt.submit", map[string]any{
 		"session_id": sessionID, "text": text, "submission_id": "bridge-" + submission,
 	})
-	return refused(err)
+	if err != nil || wait <= 0 {
+		return nil, refused(err)
+	}
+	return awaitEnd(ctx, conn.WS, sessionID, min(wait, MaxWait)), nil
+}
+
+// Wait waits up to wait (at most MaxWait) for the thread's turn to end. With none running it
+// returns Hermes's last reply at once: a turn that ended between a caller's two waits isn't missed.
+func (c *Client) Wait(ctx context.Context, sessionID string, wait time.Duration) (*Reply, error) {
+	conn, err := c.Dialer.Dial(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.WS.Close(websocket.StatusNormalClosure, "waited")
+	// Attached first, so a turn that ends after the check below still reaches this connection.
+	if _, err := attach(ctx, conn.WS, sessionID); err != nil {
+		return nil, err
+	}
+	raw, err := gateway.Call(ctx, conn.WS, 2, "session.active_list", map[string]any{})
+	if err != nil {
+		return nil, refused(err)
+	}
+	var live struct {
+		Sessions []struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+		} `json:"sessions"`
+	}
+	if err := json.Unmarshal(raw, &live); err != nil {
+		return nil, err
+	}
+	for _, s := range live.Sessions {
+		if s.ID == sessionID && (s.Status == "working" || s.Status == "starting" || s.Status == "waiting") {
+			return awaitEnd(ctx, conn.WS, sessionID, min(wait, MaxWait)), nil
+		}
+	}
+	text, err := lastReply(ctx, conn.WS, 3, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	return &Reply{Status: "complete", Text: clip(text, MaxMessage)}, nil
+}
+
+// awaitEnd reads ws for the thread's message.complete, until wait passes ("working").
+func awaitEnd(ctx context.Context, ws *websocket.Conn, sessionID string, wait time.Duration) *Reply {
+	ctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	for {
+		_, msg, err := ws.Read(ctx)
+		if err != nil {
+			return &Reply{Status: "working"}
+		}
+		var f struct {
+			Method string `json:"method"`
+			Params struct {
+				Type      string `json:"type"`
+				SessionID string `json:"session_id"`
+				Payload   struct {
+					Text   string `json:"text"`
+					Status string `json:"status"`
+				} `json:"payload"`
+			} `json:"params"`
+		}
+		if json.Unmarshal(msg, &f) != nil || f.Method != "event" || f.Params.Type != "message.complete" ||
+			(f.Params.SessionID != "" && f.Params.SessionID != sessionID) {
+			continue
+		}
+		status := f.Params.Payload.Status
+		if status == "" {
+			status = "complete"
+		}
+		return &Reply{Status: status, Text: clip(strings.TrimSpace(f.Params.Payload.Text), MaxMessage)}
+	}
 }
 
 var checkpointHash = regexp.MustCompile(`^[0-9a-fA-F]{4,64}$`)

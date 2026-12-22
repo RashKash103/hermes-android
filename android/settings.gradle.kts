@@ -33,3 +33,5 @@ plugins {
 rootProject.name = "Hermes"
 
 include(":app")
+// The e2e's stand-in for Tasker: a test double, never shipped (docs/tasker.md).
+include(":faketasker")

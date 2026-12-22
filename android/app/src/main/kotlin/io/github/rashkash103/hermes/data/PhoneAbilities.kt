@@ -49,7 +49,12 @@ enum class Ability(val wire: String, val background: Boolean) {
   CalendarEvents("calendar_events", true),
   AddCalendarEvent("add_calendar_event", true),
   Photo("photo", false),
+  TaskerTasks("tasker_tasks", true),
+  TaskerRun("tasker_run", true),
   ;
+
+  /** Whether "Ask each time" asks: listing the tasks the user allowed doesn't need to. */
+  val asks: Boolean get() = this != TaskerTasks
 
   /** The setting that governs it: both calendar abilities share one. */
   val setting: Setting get() = when (this) {
@@ -57,6 +62,7 @@ enum class Ability(val wire: String, val background: Boolean) {
     Alarm -> Setting.Alarm
     CalendarEvents, AddCalendarEvent -> Setting.Calendar
     Photo -> Setting.Photo
+    TaskerTasks, TaskerRun -> Setting.Tasker
   }
 
   /** Android permissions it needs at run time. */
@@ -64,10 +70,11 @@ enum class Ability(val wire: String, val background: Boolean) {
     Location -> listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
     CalendarEvents -> listOf(Manifest.permission.READ_CALENDAR)
     AddCalendarEvent -> listOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
-    Alarm, Photo -> emptyList()
+    TaskerRun -> listOf(TaskerProtocol.RUN_PERMISSION)
+    Alarm, Photo, TaskerTasks -> emptyList()
   }
 
-  enum class Setting(val key: String) { Location("phone_location_mode"), Alarm("phone_alarm_mode"), Calendar("phone_calendar_mode"), Photo("phone_photo_mode") }
+  enum class Setting(val key: String) { Location("phone_location_mode"), Alarm("phone_alarm_mode"), Calendar("phone_calendar_mode"), Photo("phone_photo_mode"), Tasker("phone_tasker_mode") }
 
   companion object {
     fun of(wire: String?) = entries.firstOrNull { it.wire == wire }
@@ -97,6 +104,7 @@ class PhoneAbilities(
   private val location: PhoneLocation,
   private val places: suspend () -> List<Arrival>,
   private val appVisible: () -> Boolean,
+  private val tasker: TaskerRunner,
 ) {
   fun granted(a: Ability): Boolean = when (a) {
     Ability.Location -> location.allowed()
@@ -118,6 +126,8 @@ class PhoneAbilities(
         Ability.CalendarEvents -> events(payload)
         Ability.AddCalendarEvent -> addEvent(payload)
         Ability.Photo -> ToolAnswer.failed("A photo needs the user to pick it in the app.")
+        Ability.TaskerTasks -> tasker.tasks()
+        Ability.TaskerRun -> tasker.run(payload)
       }
     }
   } catch (e: SecurityException) {
@@ -127,6 +137,7 @@ class PhoneAbilities(
   private fun permissionName(a: Ability) = when (a) {
     Ability.Location -> "location"
     Ability.CalendarEvents, Ability.AddCalendarEvent -> "calendar"
+    Ability.TaskerRun -> "Tasker \"run tasks\""
     else -> "needed"
   }
 
@@ -299,6 +310,10 @@ class PhoneAbilities(
   }
 
   companion object {
+    /** A Tasker run's inputs as a person reads them: "unit: percent, room: kitchen". */
+    fun inputsText(p: JsonObject): String = (p["inputs"] as? JsonObject).orEmpty().entries
+      .joinToString(", ") { (k, v) -> "$k: ${(v as? JsonPrimitive)?.contentOrNull.orEmpty().take(60)}" }
+
     const val CHANNEL_ASKS = "phone_asks"
 
     /** A time as the tool gives it (ISO 8601, local without an offset; a date is its midnight). */

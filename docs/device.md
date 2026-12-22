@@ -64,6 +64,7 @@ tool, which reads it as data for the model: it can't answer or switch off an app
 | `phone_calendar_events` | `calendar_events` | `{events: [{title, start, end, all_day, location, calendar}]}`, at most 62 days and 200 events |
 | `phone_add_calendar_event` | `add_calendar_event` | `{title, start, end, calendar}`, added to the primary writable calendar |
 | `phone_photo` | `photo` | `{mime, name, data_base64}`: a JPEG of at most 2048 px the user picked; the plugin saves it under Hermes' home and tells the model to call `vision_analyze` on the path |
+| `phone_tasker_tasks`, `phone_tasker_run` | `tasker_tasks`, `tasker_run` | see [tasker.md](tasker.md) |
 
 Settings → Hermes on this phone → What only the phone has: per ability (location, alarms, calendar,
 photos), Off (refused), Ask each time (the default: a sheet with the tool's `why` and what it would

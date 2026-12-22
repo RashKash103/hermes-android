@@ -80,8 +80,22 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 @HiltViewModel
-class PhoneDeviceViewModel @Inject constructor(private val settings: SettingsStore) : ViewModel() {
+class PhoneDeviceViewModel @Inject constructor(
+  private val settings: SettingsStore,
+  private val tasker: io.github.rashkash103.hermes.data.TaskerRunner,
+) : ViewModel() {
   val mode = settings.deviceMode.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+  val taskerTasks = settings.taskerTasks.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+  fun taskerStatus() = tasker.status()
+
+  fun addTask(t: io.github.rashkash103.hermes.data.TaskerTask) {
+    viewModelScope.launch { settings.setTaskerTasks(taskerTasks.value.filterNot { it.name == t.name } + t) }
+  }
+
+  fun removeTask(name: String) {
+    viewModelScope.launch { settings.setTaskerTasks(taskerTasks.value.filterNot { it.name == name }) }
+  }
   val abilities = settings.abilityModes.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
   fun set(mode: DeviceMode) {
@@ -106,12 +120,28 @@ fun PhoneDeviceRoute(onBack: () -> Unit, viewModel: PhoneDeviceViewModel = hiltV
     android.provider.Settings.canDrawOverlays(context),
   )
   var access by remember { mutableStateOf(read()) }
+  var taskerStatus by remember { mutableStateOf(viewModel.taskerStatus()) }
+  val tasks by viewModel.taskerTasks.collectAsStateWithLifecycle()
   LifecycleResumeEffect(Unit) {
     access = read()
+    taskerStatus = viewModel.taskerStatus()
     onPauseOrDispose {}
+  }
+  val runPermission = androidx.activity.compose.rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+    taskerStatus = viewModel.taskerStatus()
   }
   PhoneDeviceScreen(
     mode, abilities, access, viewModel::set, viewModel::setAbility,
+    tasker = TaskerSettings(taskerStatus, tasks),
+    taskerActions = TaskerActions(
+      onAllowRun = { runPermission.launch(io.github.rashkash103.hermes.data.TaskerProtocol.RUN_PERMISSION) },
+      onOpenTasker = {
+        io.github.rashkash103.hermes.data.TaskerProtocol.packages.firstNotNullOfOrNull { context.packageManager.getLaunchIntentForPackage(it) }
+          ?.let { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+      },
+      onAdd = viewModel::addTask,
+      onRemove = viewModel::removeTask,
+    ),
     onAllowLocationAlways = {
       context.startActivity(
         Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -140,6 +170,7 @@ private val abilityRows = listOf(
   AbilityRow(Ability.Setting.Location, "Your location", "Where you are, when it matters to what you asked: one place each time, never a trail.", R.drawable.ic_location, "location"),
   AbilityRow(Ability.Setting.Alarm, "Alarms", "Alarms in your Clock app, at the time Hermes gives.", R.drawable.ic_alarm, "alarm"),
   AbilityRow(Ability.Setting.Calendar, "Calendar", "Reading the calendars on this phone, and adding events to your main one.", R.drawable.ic_calendar_month, "calendar"),
+  AbilityRow(Ability.Setting.Tasker, "Tasker", "Running the Tasker tasks you add below.", R.drawable.ic_bolt, "tasker"),
   AbilityRow(Ability.Setting.Photo, "Photos", "A photo you pick for Hermes, only while the app is open.", R.drawable.ic_image, "photo", canAlways = false),
 )
 
@@ -170,6 +201,8 @@ fun PhoneDeviceScreen(
   onAbility: (Ability.Setting, DeviceMode) -> Unit,
   onAllowLocationAlways: () -> Unit = {},
   onAllowOverlay: () -> Unit = {},
+  tasker: TaskerSettings = TaskerSettings(io.github.rashkash103.hermes.data.TaskerStatus.NotInstalled, emptyList()),
+  taskerActions: TaskerActions = TaskerActions(),
   onBack: () -> Unit,
 ) {
   AdminScaffold("Hermes on this phone", "What Hermes can use here", "phone-device", onBack, false, {}) {
@@ -208,6 +241,7 @@ fun PhoneDeviceScreen(
           "phone-overlay-allow", onAllowOverlay,
         )
       }
+      if (modes[Ability.Setting.Tasker] != DeviceMode.Off) TaskerSection(tasker, taskerActions)
     }
   }
 }
@@ -303,11 +337,11 @@ private fun AbilityChoice(row: AbilityRow, mode: DeviceMode?, onAbility: (Abilit
 }
 
 @Composable
-private fun AccessNote(text: String, tag: String, onAllow: () -> Unit) {
+internal fun AccessNote(text: String, tag: String, onAllow: () -> Unit, button: String = "Allow") {
   Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)) {
       Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.weight(1f))
-      TextButton(onClick = onAllow, modifier = Modifier.testTag(tag)) { Text("Allow") }
+      TextButton(onClick = onAllow, modifier = Modifier.testTag(tag)) { Text(button) }
     }
   }
 }
@@ -360,6 +394,8 @@ private fun confirmTitle(a: Ability) = when (a) {
   Ability.CalendarEvents -> "Let Hermes read your calendar"
   Ability.AddCalendarEvent -> "Let Hermes add to your calendar"
   Ability.Photo -> "Send Hermes a photo"
+  Ability.TaskerTasks -> "Show Hermes your Tasker tasks"
+  Ability.TaskerRun -> "Let Hermes run a Tasker task"
 }
 
 private fun headline(ask: ToolAsk) = PhoneAskWorker.headline(ask.ability, ask.payload)
@@ -383,6 +419,7 @@ fun ToolAskCard(ask: ToolAsk, waiting: Int, onAllow: () -> Unit, onDeny: () -> U
     Ability.Alarm -> R.drawable.ic_alarm
     Ability.CalendarEvents, Ability.AddCalendarEvent -> R.drawable.ic_calendar_month
     Ability.Photo -> R.drawable.ic_image
+    Ability.TaskerTasks, Ability.TaskerRun -> R.drawable.ic_bolt
   }
   val (yes, no) = when (ask.ability) {
     Ability.Location -> "Share my location" to "Don't share"
@@ -390,6 +427,8 @@ fun ToolAskCard(ask: ToolAsk, waiting: Int, onAllow: () -> Unit, onDeny: () -> U
     Ability.CalendarEvents -> "Let Hermes read it" to "Don't allow"
     Ability.AddCalendarEvent -> "Add it" to "Don't add it"
     Ability.Photo -> "Choose a photo" to "Don't send one"
+    Ability.TaskerTasks -> "Show them" to "Don't allow"
+    Ability.TaskerRun -> "Run it" to "Don't run it"
   }
   val note = when (ask.ability) {
     Ability.Location -> "The phone sends Hermes this one location, with a street address when it can tell, and the name of your saved place if you're at one."
@@ -403,6 +442,8 @@ fun ToolAskCard(ask: ToolAsk, waiting: Int, onAllow: () -> Unit, onDeny: () -> U
       p.text("location").takeIf { it.isNotBlank() }?.let { append("\n").append(it) }
     }
     Ability.Photo -> "You pick one, and only that one goes to Hermes."
+    Ability.TaskerTasks -> "The names of the tasks you allowed, and what you wrote they do."
+    Ability.TaskerRun -> PhoneAbilities.inputsText(p).let { if (it.isBlank()) "In Tasker, with no inputs." else "In Tasker, with $it." }
   }
   Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 16.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {

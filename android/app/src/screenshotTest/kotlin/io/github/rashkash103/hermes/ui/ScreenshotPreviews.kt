@@ -1899,6 +1899,40 @@ fun AlarmAsking() = HermesTheme(dynamicColor = false) {
   }
 }
 
+/** Hermes asks to run one of the Tasker tasks the user allowed, with its inputs. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun TaskerAsking() = HermesTheme(dynamicColor = false) {
+  androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow) {
+    io.github.rashkash103.hermes.ui.device.ToolAskCard(
+      toolAsk(io.github.rashkash103.hermes.data.Ability.TaskerRun, """{"task":"Porch light","inputs":{"minutes":"10"},"why":"It's getting dark and you're nearly home"}"""),
+      waiting = 0, onAllow = {}, onDeny = {},
+    )
+  }
+}
+
+/** The Tasker tasks Hermes may run, with Tasker still to allow it. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun TaskerTasksSetting() = HermesTheme(dynamicColor = false) {
+  androidx.compose.material3.Surface {
+    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.padding(16.dp)) {
+      io.github.rashkash103.hermes.ui.device.TaskerSection(
+        io.github.rashkash103.hermes.ui.device.TaskerSettings(
+          io.github.rashkash103.hermes.data.TaskerStatus.NoExternalAccess,
+          listOf(
+            io.github.rashkash103.hermes.data.TaskerTask("Porch light", "Turns the porch light on. Input: minutes"),
+            io.github.rashkash103.hermes.data.TaskerTask("Battery", "Answers with the battery level"),
+          ),
+        ),
+        io.github.rashkash103.hermes.ui.device.TaskerActions(),
+      )
+    }
+  }
+}
+
 /** Hermes asks to add an event to the calendar. */
 @PreviewTest
 @PhonePreviews

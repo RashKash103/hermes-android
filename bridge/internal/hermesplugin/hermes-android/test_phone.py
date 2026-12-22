@@ -78,6 +78,29 @@ class ForegroundTest(unittest.TestCase):
             self.assertEqual(len(os.listdir(d)), 1)
 
 
+class TaskerTest(unittest.TestCase):
+    def test_the_allowed_tasks(self):
+        out = call(Ctx({"tasks": [{"name": "Lights off", "about": "Turns the living room lights off"}, {"about": "no name"}]}), "tasker_tasks", {})
+        self.assertEqual(out, {"tasks": [{"name": "Lights off", "about": "Turns the living room lights off"}]})
+        self.assertIn("note", call(Ctx({"tasks": []}), "tasker_tasks", {}))
+
+    def test_running_one(self):
+        ctx = Ctx({"task": "Battery", "finished": True, "output": "81%"})
+        out = call(ctx, "tasker_run", {"task": "Battery", "inputs": {"Unit": "percent", "n": 2}, "why": "x"})
+        self.assertEqual(out, {"task": "Battery", "finished": True, "output": "81%"})
+        self.assertEqual(ctx.asked[0][2], {"task": "Battery", "inputs": {"unit": "percent", "n": "2"}, "why": "x"})
+        started = call(Ctx({"task": "Lights off", "finished": False}), "tasker_run", {"task": "Lights off"})
+        self.assertIn("didn't send a result", started["note"])
+
+    def test_wrong_runs_ask_nobody(self):
+        ctx = Ctx({})
+        for args in ({}, {"task": " "}, {"task": "x", "inputs": "a=b"}, {"task": "x", "inputs": {"bad name": "v"}}, {"task": "x", "inputs": {"trailing_": "v"}},
+                     {"task": "x", "inputs": {"a": True}}, {"task": "x", "inputs": {f"k{i}": "v" for i in range(11)}}):
+            self.assertIn("error", call(ctx, "tasker_run", args), args)
+        self.assertEqual(ctx.asked, [])
+        self.assertIn("error", call(Ctx({"task": "x"}), "tasker_run", {"task": "x"}))
+
+
 class BackgroundTest(unittest.TestCase):
     def test_no_app_on_the_thread_asks_a_phone_through_the_bridge(self):
         announced = []

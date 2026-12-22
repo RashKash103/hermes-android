@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/RashKash103/hermes-android/bridge/internal/auth"
 	"github.com/RashKash103/hermes-android/bridge/internal/threads"
@@ -15,6 +16,8 @@ import (
 type ThreadClient interface {
 	Summary(ctx context.Context, sessionID string) (*threads.Summary, error)
 	Send(ctx context.Context, sessionID, text, submission string) error
+	SendAndWait(ctx context.Context, sessionID, text, submission string, wait time.Duration) (*threads.Reply, error)
+	Wait(ctx context.Context, sessionID string, wait time.Duration) (*threads.Reply, error)
 	Interrupt(ctx context.Context, sessionID string) error
 	Recent(ctx context.Context, limit int) ([]threads.Recent, error)
 	Restore(ctx context.Context, sessionID, hash, filePath string) (json.RawMessage, error)
@@ -82,18 +85,53 @@ func (s *Server) threadSend(w http.ResponseWriter, r *http.Request) {
 		Text string `json:"text"`
 		// SubmissionID makes a retry the same message (the app's outbox).
 		SubmissionID string `json:"submission_id"`
+		// WaitS, 1 to 50, waits that many seconds for the reply (Tasker's "Ask Hermes"): 200 with it.
+		WaitS int `json:"wait_s"`
 	}
 	if err := decodeStrict(r.Body, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
-	if err := s.Threads.Send(r.Context(), id, req.Text, req.SubmissionID); err != nil {
+	if req.WaitS < 0 || time.Duration(req.WaitS)*time.Second > threads.MaxWait {
+		writeError(w, http.StatusBadRequest, "invalid_request", "wait_s is 0 to 50")
+		return
+	}
+	reply, err := s.Threads.SendAndWait(r.Context(), id, req.Text, req.SubmissionID, time.Duration(req.WaitS)*time.Second)
+	if err != nil {
 		s.threadError(w, "send", err)
 		return
 	}
 	dev, _ := auth.FromContext(r.Context())
 	s.log().Info("message sent", "device", dev.Device.ID, "session", id)
+	if reply != nil {
+		writeJSON(w, http.StatusOK, reply)
+		return
+	}
 	w.WriteHeader(http.StatusAccepted)
+}
+
+// threadReply waits for the thread's turn to end (?wait_s=1..50, default 50): the reply then, or
+// status "working". With no turn running it's Hermes's last reply.
+func (s *Server) threadReply(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.threadID(w, r)
+	if !ok {
+		return
+	}
+	wait := threads.MaxWait
+	if v := r.URL.Query().Get("wait_s"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || time.Duration(n)*time.Second > threads.MaxWait {
+			writeError(w, http.StatusBadRequest, "invalid_request", "wait_s is 1 to 50")
+			return
+		}
+		wait = time.Duration(n) * time.Second
+	}
+	reply, err := s.Threads.Wait(r.Context(), id, wait)
+	if err != nil {
+		s.threadError(w, "reply", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, reply)
 }
 
 // threadInterrupt is Stop on a run in progress.

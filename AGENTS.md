@@ -46,6 +46,9 @@ Before pushing, `scripts/ci-local.sh` runs all of CI here, the e2e on an emulato
   alone too. Never add an address (`*_URL`), a switch, `AUXILIARY_*` (the approval judge),
   `HERMES_*`, a GitHub or Google account credential, a messaging token or Hermes' own access to it,
   and add any other name only when the user asks.
+- Tasker's plugin receiver (`TaskerFireReceiver`) is exported, as Tasker needs: it sends a message
+  only for an action carrying this app's signature (`TaskerSigner`), and answers only a run waiting
+  on its random id (docs/tasker.md). Hermes runs only the Tasker tasks the user listed by name.
 - Never commit `google-services.json`, keystores, or `HANDOFF.md`.
 - Hermes protocol facts come from the source at the pinned version. When the deployed version
   changes, re-check `docs/spikes` and the vendored contract before relying on them.
