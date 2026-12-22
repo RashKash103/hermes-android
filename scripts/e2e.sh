@@ -1118,6 +1118,8 @@ return 0
 STEPS+=("Hermes on this phone: it asks, biometrics allow it, and the bundled bash runs the command")
 step_40() {
 sleep 2
+# This phone's section sits near the top of Settings; Activity left it scrolled to the end.
+for _ in 1 2 3 4; do adb shell input swipe 540 700 540 1900 150; done
 scroll_to "Hermes on this phone"
 tap "Hermes on this phone"
 wait_for "Ask each time" 15
