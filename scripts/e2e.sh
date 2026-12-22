@@ -129,8 +129,13 @@ type_text() {
 
 # Scrolls down until something called $1 is on screen (a list longer than the phone).
 scroll_to() {
-  for _ in 1 2 3 4 5; do
-    grep -q "\(text\|content-desc\)=\"$1\"" <<<"$(dump)" && return
+  local screen last=
+  for _ in $(seq 12); do
+    screen=$(dump)
+    grep -q "\(text\|content-desc\)=\"$1\"" <<<"$screen" && return
+    # The same screen after a swipe: the bottom of the page.
+    [ "$screen" = "$last" ] && break
+    last=$screen
     adb shell input swipe 540 1600 540 800 300
     sleep 1
   done
@@ -139,8 +144,13 @@ scroll_to() {
 
 # Scrolls down until some node's text holds $1 (scroll_to wants the whole text).
 scroll_until() {
-  for _ in 1 2 3 4 5; do
-    grep -qF -- "$1" <<<"$(dump)" && return
+  local screen last=
+  for _ in $(seq 12); do
+    screen=$(dump)
+    grep -qF -- "$1" <<<"$screen" && return
+    # The same screen after a swipe: the bottom of the page.
+    [ "$screen" = "$last" ] && break
+    last=$screen
     adb shell input swipe 540 1600 540 800 300
     sleep 1
   done
@@ -524,14 +534,14 @@ wait_for 'text="In messages"' 30
 wait_for "Plan the garden · Hermes" 15
 tap "Clear search"
 wait_for 'text="Search threads"' 15
-# Routines is a tab of its own.
-tap "Routines"
-wait_for "Morning brief" 30
 return 0
 }
 
 STEPS+=("A routine's whole instruction, and one-offs kept apart")
 step_13() {
+# Routines is a tab of its own.
+tap "Routines"
+wait_for "Morning brief" 30
 # Hermes' list sends only 100 characters; the plugin's cron_jobs gives the rest. Closed, the card
 # draws only its first lines (screen readers still get it all), with Show all under them.
 wait_for "stay silent if there" 15
@@ -568,7 +578,9 @@ hide_keyboard
 tap "Use where I am now"
 wait_for "Got it" 30
 tap "Save"
-wait_for "Home · within 250 m" 15
+# Saved, it's listed under When you arrive, which may sit below the screen's edge.
+sleep 2
+scroll_until "Home · within 250 m"
 # Back to the top, for the morning brief's runs.
 for _ in 1 2 3 4 5 6; do adb shell input swipe 540 700 540 1900 300; done
 wait_for "Morning brief" 15
@@ -1138,10 +1150,10 @@ return 0
 # needs what the step before did, which then runs too.
 start_of() {
   case $1 in
-    "A message and its streamed reply"* | "A picture shared in"* | "Ask Hermes about"* | "A routine's runs as"* | \
+    "A message and its streamed reply"* | "A picture shared in"* | "Ask Hermes about"* | "A routine's runs as"* | "A routine's whole"* | \
       "Search finds"* | "Archive a thread"* | "Hide a thread"* | "Rename a thread"* | "Mark a thread unread"* | \
       "The Library tab: a dashboard Hermes kept"*) echo list ;;
-    "A thread opened again"* | "A dashboard in the Library"* | "A routine's whole"* | "A place for an arrival"* | "Runs stay out"* | \
+    "A thread opened again"* | "A dashboard in the Library"* | "A place for an arrival"* | "Runs stay out"* | \
       "A plugin from Hermes' catalog"* | "Searching what's installed"* | "A plugin's key"*) echo prev ;;
     "A picture made"*) echo library ;;
     "Sign Hermes in to an OAuth"* | "An MCP server, added"*) echo extensions ;;
@@ -1156,6 +1168,7 @@ needs_of() {
   case $1 in
     "The Library tab: a dashboard Hermes kept"*) echo "^A live dashboard" ;;
     "Activity:"*) echo "^An MCP server, added|^Hermes' soul" ;;
+    "Search finds"*) echo "^A thread opened again" ;;
   esac
 }
 
