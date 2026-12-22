@@ -79,9 +79,20 @@ class DashboardForms(
     run(
       key,
       channelFlow {
-        if (!working(sessionId)) return@channelFlow
+        // Listening first, so a turn that ends while the check below runs isn't missed.
+        val ended = CompletableDeferred<Unit>()
+        val watcher = launch(start = CoroutineStart.UNDISPATCHED) {
+          gateway.events.first { it.type == TURN_ENDED && (it.payload.string("session_id") ?: it.sessionId) == sessionId }
+          ended.complete(Unit)
+        }
+        if (!working(sessionId)) {
+          watcher.cancel()
+          return@channelFlow
+        }
         send(FormStatus.Working())
-        send(follow(sessionId))
+        val finished = withTimeoutOrNull(MAX_WAIT_MILLIS) { ended.await() } != null
+        watcher.cancel()
+        send(FormStatus.Done(if (finished) lastReply(sessionId) else null))
       },
     )
   }
@@ -107,14 +118,6 @@ class DashboardForms(
     throw e
   } catch (_: Exception) {
     false
-  }
-
-  /** Waits for [sessionId]'s turn to end, then Done with Hermes' reply. */
-  private suspend fun follow(sessionId: String): FormStatus {
-    val finished = withTimeoutOrNull(MAX_WAIT_MILLIS) {
-      gateway.events.first { it.type == TURN_ENDED && (it.payload.string("session_id") ?: it.sessionId) == sessionId }
-    } != null
-    return FormStatus.Done(if (finished) lastReply(sessionId) else null)
   }
 
   fun submit(sessionId: String, text: String): Flow<FormStatus> = channelFlow {
