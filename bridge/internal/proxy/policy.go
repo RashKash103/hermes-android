@@ -147,6 +147,12 @@ var allowed = map[string]check{
 	"mcp.servers.list":   noParams("mcp.servers.list"),
 	"mcp.servers.status": noParams("mcp.servers.status"),
 	"plugins.manage":     pluginsListRule,
+	// Hermes' desktop, to watch only (tui_gateway/methods_display.py): its status, and one JPEG grab
+	// of the screen, which never changes who drives it and is held back while a person does. Not
+	// observe (the screen-sharing stream takes keys and clicks), the lease (take over), start, stop
+	// or install: a desktop driven from the phone could open a terminal and switch approvals off.
+	"display.status":    noParams("display.status"),
+	"display.thumbnail": noParams("display.thumbnail"),
 	// Signing in to an OAuth MCP server, the redirect caught by the phone (mcpoauth.go).
 	mcpOAuthStartMethod:    mcpOAuthStartRule,
 	mcpOAuthPollMethod:     mcpOAuthFlowRule(mcpOAuthPollMethod),

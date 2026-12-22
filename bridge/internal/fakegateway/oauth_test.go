@@ -51,3 +51,17 @@ func TestOAuthSignInChecksTheStateAndSignsIn(t *testing.T) {
 		t.Errorf("a replayed callback was taken: %v", again)
 	}
 }
+
+func TestDesktopThumbnailIsAJPEGThatMoves(t *testing.T) {
+	a, b := desktopFrame(time.Unix(0, 0)), desktopFrame(time.Unix(1, 0))
+	if len(a) < 100 || a[0] != 0xff || a[1] != 0xd8 {
+		t.Fatalf("not a JPEG: % x", a[:4])
+	}
+	if string(a) == string(b) {
+		t.Error("the screen doesn't change from one second to the next")
+	}
+	st := (&Server{}).displayCall("display.status")
+	if st["running"] != true || st["lease"].(map[string]any)["holder"] != "agent" {
+		t.Errorf("status: %v", st)
+	}
+}

@@ -174,6 +174,14 @@ func TestPolicy(t *testing.T) {
 		{`{"jsonrpc":"2.0","id":81,"method":"plugin.hermes-android.pictures","params":{}}`, ""},
 		{`{"jsonrpc":"2.0","id":81,"method":"plugin.hermes-android.picture","params":{"id":"p_0123456789abcdef"}}`, ""},
 		{`{"jsonrpc":"2.0","id":81,"method":"plugin.hermes-android.delete_picture","params":{"id":"../p_0123456789abcdef"}}`, "invalid_params"},
+		{`{"jsonrpc":"2.0","id":85,"method":"display.status","params":{}}`, ""},
+		{`{"jsonrpc":"2.0","id":85,"method":"display.thumbnail"}`, ""},
+		{`{"jsonrpc":"2.0","id":85,"method":"display.thumbnail","params":{"profile":"other"}}`, "invalid_params"},
+		// Watching only: nothing that drives, starts or installs the desktop.
+		{`{"jsonrpc":"2.0","id":85,"method":"display.observe","params":{}}`, "method_not_allowed"},
+		{`{"jsonrpc":"2.0","id":85,"method":"display.lease.acquire","params":{}}`, "method_not_allowed"},
+		{`{"jsonrpc":"2.0","id":85,"method":"display.start","params":{}}`, "method_not_allowed"},
+		{`{"jsonrpc":"2.0","id":85,"method":"display.install","params":{}}`, "method_not_allowed"},
 		{`{"jsonrpc":"2.0","id":82,"method":"mcp.servers.oauth.start","params":{"name":"calendar","client_redirect_uri":"http://127.0.0.1:27890/callback"}}`, ""},
 		// The redirect comes back to the phone alone: never an address elsewhere.
 		{`{"jsonrpc":"2.0","id":82,"method":"mcp.servers.oauth.start","params":{"name":"calendar","client_redirect_uri":"https://evil.example/callback"}}`, "invalid_params"},

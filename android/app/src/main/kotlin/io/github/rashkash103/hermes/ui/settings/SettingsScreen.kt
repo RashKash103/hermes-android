@@ -101,6 +101,7 @@ class SettingsActions(
   val onApiKeys: () -> Unit = {},
   val onVoice: () -> Unit = {},
   val onBoard: () -> Unit = {},
+  val onDesktop: () -> Unit = {},
   /** Opens Android's default apps, where the assistant is picked: an app can't ask for that role. */
   val onAssistant: () -> Unit = {},
   /** A tap on the app's version: seven turn developer options on. */
@@ -203,6 +204,7 @@ fun SettingsRoute(
   onApiKeys: () -> Unit = {},
   onVoice: () -> Unit = {},
   onBoard: () -> Unit = {},
+  onDesktop: () -> Unit = {},
   viewModel: SettingsViewModel = hiltViewModel(),
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
@@ -228,7 +230,7 @@ fun SettingsRoute(
     state,
     onBack,
     SettingsActions(viewModel::setUseHermesColors, viewModel::setThinkingWords, viewModel::setThinkingFaces, viewModel::setAutoFile, onUnpair, onDevices, onMemory, onUsage, onLearning, onSoul, onExtensions, onActivity,
-      onApiKeys = onApiKeys, onVoice = onVoice, onBoard = onBoard, onAssistant = openAssistant, onVersionTap = { viewModel.tapVersion(say) }, onDeveloper = onDeveloper,
+      onApiKeys = onApiKeys, onVoice = onVoice, onBoard = onBoard, onDesktop = onDesktop, onAssistant = openAssistant, onVersionTap = { viewModel.tapVersion(say) }, onDeveloper = onDeveloper,
     ),
     certificate = { ClientCertificateSection(Modifier.padding(bottom = 16.dp)) },
     assistant = assistant,
@@ -348,6 +350,7 @@ fun SettingsScreen(
         HermesRow("Soul", "Hermes' personality and standing instructions.", R.drawable.ic_neurology, "settings-soul", actions.onSoul),
         HermesRow("Usage", "What Hermes spent, and on what.", R.drawable.ic_bar_chart, "settings-usage", actions.onUsage),
         HermesRow("Board", "The tasks Hermes is working through.", R.drawable.ic_checklist, "settings-board", actions.onBoard),
+        HermesRow("Desktop", "Watch Hermes' screen as it works.", R.drawable.ic_desktop, "settings-desktop", actions.onDesktop),
         HermesRow("Plugins & MCP", "What Hermes has installed and connected.", R.drawable.ic_extension, "settings-extensions", actions.onExtensions),
         HermesRow("Voice", "How calls run, Hermes' voice, and how it hears you.", R.drawable.ic_mic, "settings-voice", actions.onVoice),
         HermesRow("API keys", "Providers' keys for voice, models and tools.", R.drawable.ic_key, "settings-api-keys", actions.onApiKeys),

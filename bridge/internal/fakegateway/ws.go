@@ -606,6 +606,8 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 			return nil, unknownMethod(method)
 		}
 		return s.memoryVerdict(params)
+	case "display.status", "display.thumbnail":
+		return s.displayCall(method), nil
 	case "session.archive", "session.delete":
 		// Hermes v1.0.8's serve mode, as deployed: both refused as unknown (serve_handler_ledger.json).
 		return nil, unknownMethod(method)

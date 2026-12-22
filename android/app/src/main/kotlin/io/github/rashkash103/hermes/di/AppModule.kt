@@ -137,6 +137,10 @@ object AppModule {
 
   @Provides
   @Singleton
+  fun desktop(gateway: Gateway) = io.github.rashkash103.hermes.data.DesktopRepository(gateway)
+
+  @Provides
+  @Singleton
   fun globalEvents(gateway: Gateway, @AppScope scope: CoroutineScope, settings: SettingsStore) = GlobalEvents(gateway, scope, settings)
 
   @Provides
