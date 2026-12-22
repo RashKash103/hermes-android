@@ -1862,8 +1862,16 @@ fun DeviceAsking() = HermesTheme(dynamicColor = false) {
 @PhonePreviews
 @Composable
 fun PhoneDeviceSetting() = HermesTheme(dynamicColor = false) {
-  io.github.rashkash103.hermes.ui.device.PhoneDeviceScreen(io.github.rashkash103.hermes.data.DeviceMode.Ask, io.github.rashkash103.hermes.data.DeviceMode.Ask, {}, {}, {})
+  io.github.rashkash103.hermes.ui.device.PhoneDeviceScreen(
+    io.github.rashkash103.hermes.data.DeviceMode.Ask,
+    io.github.rashkash103.hermes.data.Ability.Setting.entries.associateWith { io.github.rashkash103.hermes.data.DeviceMode.Ask },
+    io.github.rashkash103.hermes.ui.device.BackgroundAccess(locationAlways = false, overlay = false),
+    {}, { _, _ -> }, onBack = {},
+  )
 }
+
+private fun toolAsk(ability: io.github.rashkash103.hermes.data.Ability, payload: String) =
+  io.github.rashkash103.hermes.data.ToolAsk("r1", "s1", ability, io.github.rashkash103.hermes.core.rpc.GatewayJson.parseToJsonElement(payload) as kotlinx.serialization.json.JsonObject)
 
 /** Hermes asks where the phone is, saying why: Share, after biometrics, or not. */
 @PreviewTest
@@ -1871,9 +1879,35 @@ fun PhoneDeviceSetting() = HermesTheme(dynamicColor = false) {
 @Composable
 fun LocationAsking() = HermesTheme(dynamicColor = false) {
   androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow) {
-    io.github.rashkash103.hermes.ui.device.LocationAskCard(
-      io.github.rashkash103.hermes.data.ToolAsk("r1", "s1", "location", "To find coffee open now near you"),
-      waiting = 0, onShare = {}, onDeny = {},
+    io.github.rashkash103.hermes.ui.device.ToolAskCard(
+      toolAsk(io.github.rashkash103.hermes.data.Ability.Location, """{"why":"To find coffee open now near you"}"""),
+      waiting = 0, onAllow = {}, onDeny = {},
+    )
+  }
+}
+
+/** Hermes asks to set an alarm: the time and what for. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun AlarmAsking() = HermesTheme(dynamicColor = false) {
+  androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow) {
+    io.github.rashkash103.hermes.ui.device.ToolAskCard(
+      toolAsk(io.github.rashkash103.hermes.data.Ability.Alarm, """{"hour":9,"minute":25,"label":"Design review","why":"Five minutes before your 9:30 meeting"}"""),
+      waiting = 1, onAllow = {}, onDeny = {},
+    )
+  }
+}
+
+/** Hermes asks to add an event to the calendar. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun CalendarAsking() = HermesTheme(dynamicColor = false) {
+  androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow) {
+    io.github.rashkash103.hermes.ui.device.ToolAskCard(
+      toolAsk(io.github.rashkash103.hermes.data.Ability.AddCalendarEvent, """{"title":"Dentist","start":"2026-12-24T09:00","end":"2026-12-24T10:00","location":"12 High St","why":"You asked me to book it in"}"""),
+      waiting = 0, onAllow = {}, onDeny = {},
     )
   }
 }

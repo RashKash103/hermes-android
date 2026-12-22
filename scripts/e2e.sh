@@ -127,6 +127,16 @@ type_text() {
   fail "couldn't type \"$want\""
 }
 
+# Waits for $1, touching the emulator's fingerprint sensor meanwhile, for a biometrics prompt.
+confirm_until() {
+  local deadline=$((SECONDS + ${2:-60}))
+  until grep -qF -- "$1" <<<"$(dump)"; do
+    ((SECONDS < deadline)) || fail "\"$1\" didn't show within ${2:-60}s"
+    adb emu finger touch 1 >/dev/null 2>&1 || true
+    sleep 2
+  done
+}
+
 # Lets the app read the phone's location, and puts the phone at 37.4220,-122.0840. The emulator's
 # `geo fix` reaches GPS only while something listens; Android's test providers hold a place for
 # every provider instead (the shell may mock locations once allowed to).
@@ -1178,6 +1188,113 @@ tap "Send"
 wait_for "Hermes wants to know where you are" 60
 tap "Don't share"
 wait_for "Your phone didn't share it: The user didn't share their location." 30
+return 0
+}
+
+STEPS+=("Hermes sets an alarm in the Clock app, after biometrics")
+step_42() {
+hide_keyboard
+wait_for "Message Hermes" 30
+tap "Message Hermes"
+type_text "7801%s/alarm%s7%s45%sWake%sup"
+hide_keyboard
+tap "Send"
+wait_for "Hermes wants to set an alarm for 07:45" 60
+tap "Set the alarm"
+confirm_until "Phone alarm:" 60
+grep -qF "clock" <<<"$(dump)" || fail "the alarm wasn't set in the Clock app"
+return 0
+}
+
+STEPS+=("Hermes reads the calendar and adds an event to it")
+step_43() {
+adb shell pm grant "$package" android.permission.READ_CALENDAR
+adb shell pm grant "$package" android.permission.WRITE_CALENDAR
+# The emulator has no calendar: a local one, as a sync adapter may make it.
+if ! grep -q "_id=" <<<"$(adb shell content query --uri content://com.android.calendar/calendars --projection _id)"; then
+  adb shell "content insert --uri 'content://com.android.calendar/calendars?caller_is_syncadapter=true&account_name=e2e&account_type=LOCAL' --bind account_name:s:e2e --bind account_type:s:LOCAL --bind name:s:E2E --bind calendar_displayName:s:E2E --bind calendar_access_level:i:700 --bind ownerAccount:s:e2e --bind visible:i:1 --bind sync_events:i:1 --bind isPrimary:i:1"
+fi
+local cal at
+cal=$(adb shell content query --uri content://com.android.calendar/calendars --projection _id | grep -o "_id=[0-9]*" | head -1 | cut -d= -f2)
+# 20 hours from now on the phone's clock: inside the two days /calendar reads.
+at=$(( ($(adb shell date +%s | tr -d '\r') + 72000) * 1000 ))
+adb shell content insert --uri content://com.android.calendar/events --bind calendar_id:i:"$cal" --bind title:s:Standup7802 \
+  --bind dtstart:l:"$at" --bind dtend:l:$((at + 1800000)) --bind eventTimezone:s:UTC
+hide_keyboard
+wait_for "Message Hermes" 30
+tap "Message Hermes"
+type_text "7802%s/calendar"
+hide_keyboard
+tap "Send"
+wait_for "Hermes wants to read your calendar" 60
+tap "Let Hermes read it"
+confirm_until "Standup7802" 60
+tap "Message Hermes"
+type_text "7803%s/addevent%sDentist7803"
+hide_keyboard
+tap "Send"
+wait_for "to your calendar" 60
+tap "Add it"
+confirm_until "Phone add_calendar_event:" 60
+grep -q "title=Dentist7803" <<<"$(adb shell content query --uri content://com.android.calendar/events --projection title)" ||
+  fail "the event isn't in the calendar"
+return 0
+}
+
+STEPS+=("Hermes asks for a photo, and gets the one picked")
+step_44() {
+# A picture in the gallery: the screen as it is.
+adb shell screencap -p /sdcard/Pictures/e2e-photo.png
+adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/e2e-photo.png >/dev/null
+sleep 2
+hide_keyboard
+wait_for "Message Hermes" 30
+tap "Message Hermes"
+type_text "7804%s/photo%sYour%splant"
+hide_keyboard
+tap "Send"
+wait_for "Hermes wants a photo" 60
+tap "Choose a photo"
+# The system's photo picker: the newest picture is first.
+local deadline=$((SECONDS + 30)) bounds
+until bounds=$(dump | grep -o '<node[^>]*content-desc="Photo[^"]*"[^>]*>' | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' ') && [ -n "$bounds" ]; do
+  ((SECONDS < deadline)) || fail "the photo picker showed no photo"
+  sleep 1
+done
+# shellcheck disable=SC2086 # split into the four coordinates
+set -- $bounds
+adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2))
+wait_for "Got a photo: image/jpeg" 60
+return 0
+}
+
+STEPS+=("A routine's ask reaches the phone with the app closed")
+step_45() {
+adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
+# Allowed to display over other apps, a routine's alarm opens the Clock app as Tasker does.
+adb shell appops set "$package" SYSTEM_ALERT_WINDOW allow
+hide_keyboard
+wait_for "Message Hermes" 30
+tap "Message Hermes"
+type_text "7805%s/later%s/alarm%s6%s30%sLater7805"
+hide_keyboard
+tap "Send"
+wait_for "Left for the phone: ask" 60
+local id
+id=$(dump | grep -o "Left for the phone: ask [0-9a-f]\{16\}" | head -1 | grep -o "[0-9a-f]\{16\}$")
+[ -n "$id" ] || fail "no ask id in the thread"
+adb shell input keyevent KEYCODE_HOME
+sleep 2
+# What the bridge pushes; the emulator has no push service to bring it.
+adb shell am broadcast -n "$package/io.github.rashkash103.hermes.e2e.TestPushReceiver" \
+  --es payload "'{\"v\":1,\"kind\":\"phone\",\"id\":\"phone:$id\",\"request_id\":\"$id\"}'" >/dev/null
+adb shell cmd statusbar expand-notifications
+wait_for "Hermes wants to set an alarm for 06:30" 60
+tap "Allow"
+adb shell cmd statusbar collapse
+adb shell monkey -p "$package" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+wait_for "Phone alarm:" 90
+grep -qF "clock" <<<"$(dump)" || fail "the routine's alarm wasn't set in the Clock app"
 return 0
 }
 

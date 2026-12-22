@@ -14,6 +14,12 @@
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Hermes' phone tools (docs/device.md): the calendar, Clock alarms, and opening the Clock app
+         from a routine in the background, which "Display over other apps" allows, as for Tasker. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- A run in progress as a Live Update (Android 16). -->
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
@@ -30,6 +36,10 @@
         <!-- Read aloud uses the phone's own text-to-speech engine. -->
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <!-- Hermes' phone_set_alarm goes to the Clock app. -->
+        <intent>
+            <action android:name="android.intent.action.SET_ALARM" />
         </intent>
     </queries>
 
@@ -51,6 +61,10 @@
             android:noHistory="true"
             android:taskAffinity=""
             android:theme="@style/Theme.Hermes.Prompt" />
+        <!-- Allow or Don't allow on a routine's ask of this phone. -->
+        <receiver
+            android:name=".push.PhoneAskReceiver"
+            android:exported="false" />
         <!-- A question's answer from a notification: a reply or one of its choices. -->
         <receiver
             android:name=".push.AnswerReceiver"

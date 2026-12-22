@@ -141,8 +141,20 @@ object AppModule {
 
   @Provides
   @Singleton
-  fun phoneTools(gateway: Gateway, settings: SettingsStore, location: io.github.rashkash103.hermes.data.PhoneLocation, @AppScope scope: CoroutineScope) =
-    io.github.rashkash103.hermes.data.PhoneTools(gateway, scope, settings.locationMode) { location.here(address = true) }
+  fun phoneAbilities(@ApplicationContext context: Context, location: io.github.rashkash103.hermes.data.PhoneLocation, arrivals: io.github.rashkash103.hermes.data.ArrivalStore) =
+    io.github.rashkash103.hermes.data.PhoneAbilities(
+      context, location, places = { arrivals.items.value },
+      appVisible = {
+        val info = android.app.ActivityManager.RunningAppProcessInfo()
+        android.app.ActivityManager.getMyMemoryState(info)
+        info.importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+      },
+    )
+
+  @Provides
+  @Singleton
+  fun phoneTools(gateway: Gateway, settings: SettingsStore, abilities: io.github.rashkash103.hermes.data.PhoneAbilities, @AppScope scope: CoroutineScope) =
+    io.github.rashkash103.hermes.data.PhoneTools(gateway, scope, { s -> settings.abilityMode(s).first() }) { a, p -> abilities.run(a, p, background = false) }
 
   @Provides
   @Singleton
@@ -215,6 +227,7 @@ object AppModule {
       afterPush = { io.github.rashkash103.hermes.widget.WidgetRefresh.now(context) },
       onScreen = foreground::isShown,
       mainSessionId = { settings.mainSessionId.first() },
+      phoneAsk = { id -> io.github.rashkash103.hermes.push.PhoneAskWorker.enqueue(context, id) },
     )
 
   @Provides

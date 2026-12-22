@@ -78,12 +78,17 @@ class SettingsStore(private val store: DataStore<Preferences>) {
     store.edit { it[DEVICE_MODE] = mode.wire }
   }
 
-  /** Whether Hermes may ask where the phone is (PhoneTools): asks each time unless the user changes it. */
-  val locationMode: Flow<DeviceMode> = store.data.map { it[LOCATION_MODE]?.let(DeviceMode::of) ?: DeviceMode.Ask }
+  /** Whether Hermes may use each of the phone's abilities (PhoneTools): asks each time unless the user changes it. */
+  fun abilityMode(s: Ability.Setting): Flow<DeviceMode> = store.data.map { it[stringPreferencesKey(s.key)]?.let(DeviceMode::of) ?: DeviceMode.Ask }
 
-  suspend fun setLocationMode(mode: DeviceMode) {
-    store.edit { it[LOCATION_MODE] = mode.wire }
+  val abilityModes: Flow<Map<Ability.Setting, DeviceMode>> =
+    store.data.map { p -> Ability.Setting.entries.associateWith { s -> p[stringPreferencesKey(s.key)]?.let(DeviceMode::of) ?: DeviceMode.Ask } }
+
+  suspend fun setAbilityMode(s: Ability.Setting, mode: DeviceMode) {
+    store.edit { it[stringPreferencesKey(s.key)] = mode.wire }
   }
+
+  val locationMode: Flow<DeviceMode> get() = abilityMode(Ability.Setting.Location)
 
   /** This install's id as Hermes' device, made the first time it's asked for. */
   suspend fun phoneDeviceId(): String {
@@ -201,7 +206,6 @@ class SettingsStore(private val store: DataStore<Preferences>) {
 
     private val BRIDGE_URL = stringPreferencesKey("bridge_url")
     private val DEVICE_MODE = stringPreferencesKey("phone_device_mode")
-    private val LOCATION_MODE = stringPreferencesKey("phone_location_mode")
     private val PHONE_DEVICE_ID = stringPreferencesKey("phone_device_id")
     private val DEVICE_ID = stringPreferencesKey("device_id")
     private val LAST_SESSION = stringPreferencesKey("last_session_id")

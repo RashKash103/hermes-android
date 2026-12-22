@@ -23,7 +23,8 @@ type phoneAsk struct {
 }
 
 // askPhone asks for ability name, and returns the answer ({ok, value|error}) or nil.
-func (s *Server) askPhone(ctx context.Context, sess *session, name string, payload map[string]any, viewers bool) json.RawMessage {
+// noted, when set, hears the id of an ask left for the phone to pick up (the e2e reads it).
+func (s *Server) askPhone(ctx context.Context, sess *session, name string, payload map[string]any, viewers bool, noted ...func(string)) json.RawMessage {
 	if viewers {
 		s.mu.Lock()
 		list := make([]*conn, 0, len(sess.subs))
@@ -48,6 +49,9 @@ func (s *Server) askPhone(ctx context.Context, sess *session, name string, paylo
 	s.phoneAsks[id] = a
 	s.pluginEventLocked("phone.ask", map[string]any{"id": id})
 	s.mu.Unlock()
+	for _, n := range noted {
+		n(id)
+	}
 	defer func() {
 		s.mu.Lock()
 		delete(s.phoneAsks, id)
@@ -141,11 +145,55 @@ func (s *Server) whereTurn(ctx context.Context, sess *session, why string) strin
 }
 
 // askTurn runs "<name> <json payload>" as a phone tool's call.
-func (s *Server) askTurn(ctx context.Context, sess *session, args string, viewers bool) string {
+func (s *Server) askTurn(ctx context.Context, sess *session, args string, viewers bool, noted ...func(string)) string {
 	name, raw, _ := strings.Cut(strings.TrimSpace(args), " ")
 	payload := map[string]any{}
 	if strings.TrimSpace(raw) != "" && json.Unmarshal([]byte(raw), &payload) != nil {
 		return "That ask's payload isn't JSON."
 	}
-	return phoneReply(name, s.askPhone(ctx, sess, name, payload, viewers))
+	return phoneReply(name, s.askPhone(ctx, sess, name, payload, viewers, noted...))
+}
+
+// shortAsk turns the e2e's short triggers into a phone tool's call: "/alarm 7 45 Wake up",
+// "/calendar", "/addevent Dentist", "/photo Your plant", each followed by the rest of the message.
+// With "/later" before it, the ask skips the app's open threads, as a routine's does, and the
+// thread says its id first (stream) so the test can hand the app its push.
+func (s *Server) shortAsk(ctx context.Context, sess *session, text string, stream func(string) bool) (string, bool) {
+	viewers := !strings.Contains(text, "/later ")
+	var noted []func(string)
+	if !viewers {
+		noted = append(noted, func(id string) { stream("Left for the phone: ask " + id + ". ") })
+	}
+	for _, t := range []string{"/alarm ", "/calendar", "/addevent ", "/photo "} {
+		i := strings.Index(text, t)
+		if i < 0 {
+			continue
+		}
+		rest := strings.TrimSpace(text[i+len(t):])
+		var name string
+		payload := map[string]any{}
+		switch t {
+		case "/alarm ":
+			var h, m int
+			var label string
+			if n, _ := fmt.Sscanf(rest, "%d %d", &h, &m); n != 2 {
+				return "That alarm needs an hour and a minute.", true
+			}
+			if parts := strings.SplitN(rest, " ", 3); len(parts) == 3 {
+				label = parts[2]
+			}
+			name, payload = "alarm", map[string]any{"hour": h, "minute": m, "label": label, "why": "You asked for it"}
+		case "/calendar":
+			day := time.Now().Format("2006-01-02")
+			next := time.Now().AddDate(0, 0, 2).Format("2006-01-02")
+			name, payload = "calendar_events", map[string]any{"start": day + "T00:00", "end": next + "T00:00", "why": "To see what's on"}
+		case "/addevent ":
+			at := time.Now().AddDate(0, 0, 1).Format("2006-01-02")
+			name, payload = "add_calendar_event", map[string]any{"title": rest, "start": at + "T09:00", "end": at + "T10:00", "all_day": false, "why": "You asked me to book it in"}
+		case "/photo ":
+			name, payload = "photo", map[string]any{"why": rest}
+		}
+		return phoneReply(name, s.askPhone(ctx, sess, name, payload, viewers, noted...)), true
+	}
+	return "", false
 }

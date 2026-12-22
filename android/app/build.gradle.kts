@@ -91,6 +91,12 @@ android {
     }
   }
 
+  // The end-to-end test's own hooks (src/e2e), in the two builds it runs: never in release.
+  sourceSets {
+    getByName("debug").kotlin.srcDir("src/e2e/kotlin")
+    getByName("minified").kotlin.srcDir("src/e2e/kotlin")
+  }
+
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_21
     targetCompatibility = JavaVersion.VERSION_21

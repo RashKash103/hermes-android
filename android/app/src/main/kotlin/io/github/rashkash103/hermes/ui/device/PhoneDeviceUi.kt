@@ -50,6 +50,22 @@ import io.github.rashkash103.hermes.data.DeviceDecision
 import io.github.rashkash103.hermes.data.DeviceMode
 import io.github.rashkash103.hermes.data.PhoneDevice
 import io.github.rashkash103.hermes.data.PhoneTools
+import io.github.rashkash103.hermes.data.Ability
+import io.github.rashkash103.hermes.data.PhoneAbilities
+import io.github.rashkash103.hermes.push.PhoneAskWorker
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import io.github.rashkash103.hermes.data.ToolAsk
 import android.Manifest
 import android.content.pm.PackageManager
@@ -66,22 +82,48 @@ import kotlinx.coroutines.launch
 @HiltViewModel
 class PhoneDeviceViewModel @Inject constructor(private val settings: SettingsStore) : ViewModel() {
   val mode = settings.deviceMode.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-  val location = settings.locationMode.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+  val abilities = settings.abilityModes.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
   fun set(mode: DeviceMode) {
     viewModelScope.launch { settings.setDeviceMode(mode) }
   }
 
-  fun setLocation(mode: DeviceMode) {
-    viewModelScope.launch { settings.setLocationMode(mode) }
+  fun setAbility(s: Ability.Setting, mode: DeviceMode) {
+    viewModelScope.launch { settings.setAbilityMode(s, mode) }
   }
 }
+
+/** What Android lets a routine do with the app closed: read the location, and open the Clock app. */
+data class BackgroundAccess(val locationAlways: Boolean, val overlay: Boolean)
 
 @Composable
 fun PhoneDeviceRoute(onBack: () -> Unit, viewModel: PhoneDeviceViewModel = hiltViewModel()) {
   val mode by viewModel.mode.collectAsStateWithLifecycle()
-  val location by viewModel.location.collectAsStateWithLifecycle()
-  PhoneDeviceScreen(mode, location, viewModel::set, viewModel::setLocation, onBack)
+  val abilities by viewModel.abilities.collectAsStateWithLifecycle()
+  val context = LocalContext.current
+  fun read() = BackgroundAccess(
+    context.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED,
+    android.provider.Settings.canDrawOverlays(context),
+  )
+  var access by remember { mutableStateOf(read()) }
+  LifecycleResumeEffect(Unit) {
+    access = read()
+    onPauseOrDispose {}
+  }
+  PhoneDeviceScreen(
+    mode, abilities, access, viewModel::set, viewModel::setAbility,
+    onAllowLocationAlways = {
+      context.startActivity(
+        Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+      )
+    },
+    onAllowOverlay = {
+      context.startActivity(
+        Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.fromParts("package", context.packageName, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+      )
+    },
+    onBack = onBack,
+  )
 }
 
 private data class ModeRow(val mode: DeviceMode, val title: String, val text: String, val tag: String)
@@ -92,10 +134,13 @@ private val modeRows = listOf(
   ModeRow(DeviceMode.Always, "Don't ask", "Hermes runs commands here as it needs to. Its own approvals still apply.", "phone-device-always"),
 )
 
-private val locationRows = listOf(
-  ModeRow(DeviceMode.Off, "Off", "Hermes can't ask where you are.", "phone-location-off"),
-  ModeRow(DeviceMode.Ask, "Ask each time", "Hermes says why it wants to know. Share takes biometrics.", "phone-location-ask"),
-  ModeRow(DeviceMode.Always, "Don't ask", "The phone tells Hermes where it is whenever Hermes asks.", "phone-location-always"),
+private data class AbilityRow(val setting: Ability.Setting, val title: String, val text: String, val icon: Int, val tag: String, val canAlways: Boolean = true)
+
+private val abilityRows = listOf(
+  AbilityRow(Ability.Setting.Location, "Your location", "Where you are, when it matters to what you asked: one place each time, never a trail.", R.drawable.ic_location, "location"),
+  AbilityRow(Ability.Setting.Alarm, "Alarms", "Alarms in your Clock app, at the time Hermes gives.", R.drawable.ic_alarm, "alarm"),
+  AbilityRow(Ability.Setting.Calendar, "Calendar", "Reading the calendars on this phone, and adding events to your main one.", R.drawable.ic_calendar_month, "calendar"),
+  AbilityRow(Ability.Setting.Photo, "Photos", "A photo you pick for Hermes, only while the app is open.", R.drawable.ic_image, "photo", canAlways = false),
 )
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -117,7 +162,16 @@ private fun ModeChoice(rows: List<ModeRow>, mode: DeviceMode?, onMode: (DeviceMo
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun PhoneDeviceScreen(mode: DeviceMode?, location: DeviceMode?, onMode: (DeviceMode) -> Unit, onLocation: (DeviceMode) -> Unit, onBack: () -> Unit) {
+fun PhoneDeviceScreen(
+  mode: DeviceMode?,
+  abilities: Map<Ability.Setting, DeviceMode>?,
+  access: BackgroundAccess,
+  onMode: (DeviceMode) -> Unit,
+  onAbility: (Ability.Setting, DeviceMode) -> Unit,
+  onAllowLocationAlways: () -> Unit = {},
+  onAllowOverlay: () -> Unit = {},
+  onBack: () -> Unit,
+) {
   AdminScaffold("Hermes on this phone", "What Hermes can use here", "phone-device", onBack, false, {}) {
     Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
       Text("Commands", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
@@ -134,13 +188,26 @@ fun PhoneDeviceScreen(mode: DeviceMode?, location: DeviceMode?, onMode: (DeviceM
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.testTag("phone-device-bash"),
       )
-      Text("Your location", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+      Text("What only the phone has", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
       Text(
-        "Hermes can ask where you are when it matters to what you asked, such as what's nearby or the weather there, " +
-          "while this app is open on the thread. It gets one location each time, never a trail.",
+        "Hermes can ask for these in your threads and routines, and from other chats. Asking each time, the app shows what " +
+          "Hermes wants, or, with the app closed, a notification; Allow takes biometrics or an unlocked phone.",
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
-      ModeChoice(locationRows, location, onLocation)
+      abilityRows.forEach { row -> AbilityChoice(row, abilities?.get(row.setting), onAbility) }
+      val modes = abilities.orEmpty()
+      if (modes[Ability.Setting.Location] != DeviceMode.Off && !access.locationAlways) {
+        AccessNote(
+          "Routines can't read your location with the app closed until Android's location permission for Hermes is \"Allow all the time\".",
+          "phone-location-always-allow", onAllowLocationAlways,
+        )
+      }
+      if (modes[Ability.Setting.Alarm] != DeviceMode.Off && !access.overlay) {
+        AccessNote(
+          "With the app closed, a routine's alarm waits in a notification you tap, unless Hermes may display over other apps. That's how it opens the Clock app, as Tasker does.",
+          "phone-overlay-allow", onAllowOverlay,
+        )
+      }
     }
   }
 }
@@ -206,65 +273,159 @@ fun DeviceAskCard(ask: DeviceAsk, waiting: Int, onAllow: (DeviceDecision) -> Uni
   }
 }
 
-/** Hermes' waiting asks for something only the phone has, one sheet at a time; Share takes biometrics. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun AbilityChoice(row: AbilityRow, mode: DeviceMode?, onAbility: (Ability.Setting, DeviceMode) -> Unit) {
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+      Icon(painterResource(row.icon), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+      Column(Modifier.weight(1f)) {
+        Text(row.title, style = MaterialTheme.typography.titleSmall)
+        Text(row.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+      }
+    }
+    val options = buildList {
+      add(DeviceMode.Off to "Off")
+      add(DeviceMode.Ask to "Ask each time")
+      if (row.canAlways) add(DeviceMode.Always to "Don't ask")
+    }
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+      options.forEachIndexed { i, (m, label) ->
+        SegmentedButton(
+          selected = mode == m,
+          onClick = { onAbility(row.setting, m) },
+          shape = SegmentedButtonDefaults.itemShape(i, options.size),
+          modifier = Modifier.testTag("ability-${row.tag}-${m.wire}"),
+        ) { Text(label, maxLines = 1) }
+      }
+    }
+  }
+}
+
+@Composable
+private fun AccessNote(text: String, tag: String, onAllow: () -> Unit) {
+  Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)) {
+      Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.weight(1f))
+      TextButton(onClick = onAllow, modifier = Modifier.testTag(tag)) { Text("Allow") }
+    }
+  }
+}
+
+/** Hermes' waiting asks for something only the phone has, one sheet at a time; Allow takes biometrics. */
 @Composable
 fun PhoneToolAsks(tools: PhoneTools, gate: BiometricGate) {
   val asks by tools.asks.collectAsStateWithLifecycle()
   val ask = asks.firstOrNull() ?: return
   val scope = rememberCoroutineScope()
   val context = LocalContext.current
-  val share = {
-    scope.launch { if (gate.confirm("Share your location with Hermes", ask.why.ifEmpty { "Hermes asked where you are" })) tools.decide(ask, true) }
+  val allow = {
+    scope.launch { if (gate.confirm(confirmTitle(ask.ability), ask.why.ifEmpty { headline(ask) })) tools.decide(ask, true) }
     Unit
   }
   val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
-    if (granted.values.any { it }) share() else tools.noPermission(ask)
+    val needed = ask.ability.permissions
+    val ok = if (ask.ability == Ability.Location) granted.values.any { it } else needed.all { granted[it] == true }
+    if (ok) allow() else tools.noPermission(ask)
   }
-  val allowed = {
-    context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
-      context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+  val photo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+    if (uri == null) tools.decide(ask, false) else scope.launch { tools.answer(ask, PhoneAbilities.photo(context, uri)) }
+  }
+  val granted = {
+    val needed = ask.ability.permissions
+    if (ask.ability == Ability.Location) needed.any { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+    else needed.all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
   }
   @OptIn(ExperimentalMaterial3Api::class)
   val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { it != SheetValue.Hidden })
   @OptIn(ExperimentalMaterial3Api::class)
   ModalBottomSheet(onDismissRequest = {}, sheetState = sheet, modifier = Modifier.testTag("tool-ask")) {
-    LocationAskCard(
+    ToolAskCard(
       ask, waiting = asks.size - 1,
-      onShare = { if (allowed()) share() else permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) },
+      onAllow = {
+        when {
+          ask.ability == Ability.Photo -> photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+          granted() -> allow()
+          else -> permission.launch(ask.ability.permissions.toTypedArray())
+        }
+      },
       onDeny = { tools.decide(ask, false) },
     )
   }
 }
 
+private fun confirmTitle(a: Ability) = when (a) {
+  Ability.Location -> "Share your location with Hermes"
+  Ability.Alarm -> "Let Hermes set an alarm"
+  Ability.CalendarEvents -> "Let Hermes read your calendar"
+  Ability.AddCalendarEvent -> "Let Hermes add to your calendar"
+  Ability.Photo -> "Send Hermes a photo"
+}
+
+private fun headline(ask: ToolAsk) = PhoneAskWorker.headline(ask.ability, ask.payload)
+
+private fun JsonObject.text(key: String) = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+
+/** An ISO time as a person reads it: "Wed 24 Dec, 09:00". */
+private fun readable(iso: String, allDay: Boolean = false): String {
+  val ms = PhoneAbilities.instant(iso) ?: return iso
+  val z = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault())
+  val f = if (allDay || iso.length <= 10) "EEE d MMM" else "EEE d MMM, HH:mm"
+  return z.format(java.time.format.DateTimeFormatter.ofPattern(f, java.util.Locale.getDefault()))
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun LocationAskCard(ask: ToolAsk, waiting: Int, onShare: () -> Unit, onDeny: () -> Unit) {
+fun ToolAskCard(ask: ToolAsk, waiting: Int, onAllow: () -> Unit, onDeny: () -> Unit) {
+  val p = ask.payload
+  val icon = when (ask.ability) {
+    Ability.Location -> R.drawable.ic_location
+    Ability.Alarm -> R.drawable.ic_alarm
+    Ability.CalendarEvents, Ability.AddCalendarEvent -> R.drawable.ic_calendar_month
+    Ability.Photo -> R.drawable.ic_image
+  }
+  val (yes, no) = when (ask.ability) {
+    Ability.Location -> "Share my location" to "Don't share"
+    Ability.Alarm -> "Set the alarm" to "Don't set it"
+    Ability.CalendarEvents -> "Let Hermes read it" to "Don't allow"
+    Ability.AddCalendarEvent -> "Add it" to "Don't add it"
+    Ability.Photo -> "Choose a photo" to "Don't send one"
+  }
+  val note = when (ask.ability) {
+    Ability.Location -> "The phone sends Hermes this one location, with a street address when it can tell, and the name of your saved place if you're at one."
+    Ability.Alarm -> p.text("label").takeIf { it.isNotBlank() }?.let { "Labelled “$it”, i" }.orEmpty().ifEmpty { "I" } +
+      "n your Clock app, the next time the clock shows it."
+    Ability.CalendarEvents -> "Every event from ${readable(p.text("start"))} to ${readable(p.text("end"))}, in all the calendars on this phone."
+    Ability.AddCalendarEvent -> buildString {
+      val allDay = (p["all_day"] as? JsonPrimitive)?.content == "true"
+      append(readable(p.text("start"), allDay))
+      if (!allDay) append(" – ").append(readable(p.text("end")).substringAfter(", "))
+      p.text("location").takeIf { it.isNotBlank() }?.let { append("\n").append(it) }
+    }
+    Ability.Photo -> "You pick one, and only that one goes to Hermes."
+  }
   Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 16.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
       Box(
         Modifier.size(48.dp).clip(MaterialShapes.Pill.toShape()).background(MaterialTheme.colorScheme.secondaryContainer),
         contentAlignment = Alignment.Center,
       ) {
-        Icon(painterResource(R.drawable.ic_location), null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+        Icon(painterResource(icon), null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
       }
       Column(Modifier.weight(1f)) {
-        Text("Hermes wants to know where you are", style = MaterialTheme.typography.titleLarge)
+        Text(headline(ask), style = MaterialTheme.typography.titleLarge)
         if (ask.why.isNotEmpty()) {
           Text(ask.why, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("tool-ask-why"))
         }
       }
     }
-    Text(
-      "The phone sends Hermes this one location, with a street address when it can tell. Hermes keeps it in this thread.",
-      style = MaterialTheme.typography.bodyMedium,
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    Text(note, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("tool-ask-detail"))
     if (waiting > 0) {
       Text(if (waiting == 1) "1 more is waiting." else "$waiting more are waiting.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      Button(onClick = onShare, Modifier.fillMaxWidth().testTag("tool-share")) { Text("Share my location") }
-      TextButton(onClick = onDeny, Modifier.fillMaxWidth().testTag("tool-deny")) { Text("Don't share") }
+      Button(onClick = onAllow, Modifier.fillMaxWidth().testTag("tool-share")) { Text(yes) }
+      TextButton(onClick = onDeny, Modifier.fillMaxWidth().testTag("tool-deny")) { Text(no) }
     }
   }
 }

@@ -404,8 +404,15 @@ func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen in
 			return
 		}
 	}
+	if reply, ok := s.shortAsk(ctx, sess, text, stream); ok {
+		if !stream(reply) {
+			cancelled()
+			return
+		}
+	}
 	if i := strings.Index(text, "/ask-later "); i >= 0 {
-		if !stream(s.askTurn(ctx, sess, text[i+len("/ask-later "):], false)) {
+		reply := s.askTurn(ctx, sess, text[i+len("/ask-later "):], false, func(id string) { stream("Left for the phone: ask " + id + ". ") })
+		if !stream(reply) {
 			cancelled()
 			return
 		}

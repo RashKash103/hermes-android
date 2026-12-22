@@ -59,10 +59,36 @@ tool, which reads it as data for the model: it can't answer or switch off an app
 
 | Tool | Name | The phone answers |
 | --- | --- | --- |
-| `phone_location` | `location` | `{latitude, longitude, accuracy_m, age_s, address?}` |
+| `phone_location` | `location` | `{latitude, longitude, accuracy_m, age_s, address?, place?}`; `place` is a saved arrival place it's within |
+| `phone_set_alarm` | `alarm` | `{time, label, set_in}`: `clock` (the Clock app, `AlarmClock.ACTION_SET_ALARM` with `EXTRA_SKIP_UI`) or `notification` |
+| `phone_calendar_events` | `calendar_events` | `{events: [{title, start, end, all_day, location, calendar}]}`, at most 62 days and 200 events |
+| `phone_add_calendar_event` | `add_calendar_event` | `{title, start, end, calendar}`, added to the primary writable calendar |
+| `phone_photo` | `photo` | `{mime, name, data_base64}`: a JPEG of at most 2048 px the user picked; the plugin saves it under Hermes' home and tells the model to call `vision_analyze` on the path |
 
-Settings → Hermes on this phone → Your location: Off (refused), Ask each time (the default: a
-sheet with the tool's `why`, Share after biometrics; Android's permission prompt first if the app
-lacks it), or Don't ask. Only a viewer of the thread is asked, so the app must be open on it; with
-none, the tool tells the model to ask the user instead. The fake gateway's `/where <why>` stands in
-for the model's call in the e2e.
+Settings → Hermes on this phone → What only the phone has: per ability (location, alarms, calendar,
+photos), Off (refused), Ask each time (the default: a sheet with the tool's `why` and what it would
+do; Allow after biometrics, Android's permission prompt first if the app lacks it), or Don't ask.
+A photo is always picked by hand, so it has no Don't ask. The fake gateway's `/where <why>`,
+`/alarm H M label`, `/calendar`, `/addevent title` and `/photo why` stand in for the model's calls in
+the e2e.
+
+### With the app closed: routines and other chats
+
+A routine (cron) or a chat elsewhere has no viewer in the app. When `request_client` fails within
+5 s as unanswered, the tool takes the background route instead (all but `photo`):
+
+1. The plugin keeps the ask (`Waiting`, at most 32, 10 minutes each) and broadcasts `phone.ask {id}`.
+2. The bridge's inbox pushes kind `phone` with `request_id` (IDs only, like every push).
+3. The app's `PhoneAskWorker` reads the ask (`GET /v1/phone/asks/{id}`, the plugin's `phone_ask`)
+   and goes by the ability's setting: Off refuses, Don't ask runs it, Ask each time posts a
+   notification whose Allow needs the phone unlocked (`setAuthenticationRequired`).
+4. The answer goes back by `POST /v1/phone/asks/{id}/answer` (the plugin's `phone_answer`), which
+   the tool was waiting on. Unanswered after 10 minutes, the tool tells the model so.
+
+Both endpoints are the bridge's signed REST, never the app socket (`proxy_test.go`). With the app
+closed Android allows less: location needs "Allow all the time", and the Clock app opens only if
+Hermes may display over other apps (as Tasker does; Android 15 and later also want an overlay on
+screen, so the app shows a 1×1 one for the moment it starts the Clock). Without it, the alarm waits
+in a notification the user taps. The settings page offers both permissions. The e2e's `/later`
+(e.g. `/later /alarm 6 30 x`) skips the open thread, and `TestPushReceiver` (debug and minified
+builds only, sent by the shell) hands the app the push the emulator can't receive.

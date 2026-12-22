@@ -16,7 +16,7 @@ data class PushPayload(
   /** A progress tracker's ref, for [Kind.Progress]. */
   val ref: String? = null,
 ) {
-  enum class Kind(val wire: String) { Question("question"), Approval("approval"), Done("done"), Error("error"), Delivery("delivery"), Resolved("resolved"), Progress("progress") }
+  enum class Kind(val wire: String) { Question("question"), Approval("approval"), Done("done"), Error("error"), Delivery("delivery"), Resolved("resolved"), Progress("progress"), Phone("phone") }
 
   companion object {
     private const val VERSION = 1
@@ -44,6 +44,7 @@ data class PushPayload(
         Kind.Question, Kind.Approval, Kind.Resolved -> request?.let { PushPayload(k, id, it, session) }
         Kind.Done, Kind.Error, Kind.Delivery -> session?.let { PushPayload(k, id, request, it) }
         Kind.Progress -> ref?.takeIf { REF.matches(it) }?.let { PushPayload(k, id, sessionId = session, ref = it) }
+        Kind.Phone -> request?.takeIf { REF.matches(it) }?.let { PushPayload(k, id, it) }
       }
     }
   }

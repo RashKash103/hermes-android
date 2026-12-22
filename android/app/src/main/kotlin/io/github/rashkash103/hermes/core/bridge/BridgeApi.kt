@@ -334,6 +334,21 @@ class BridgeApi(
     if (e.status == 404) null else throw e
   }
 
+  /** What a routine asks this phone (GET /v1/phone/asks/{id}), by the id its push carried. Null once it's gone. */
+  suspend fun phoneAsk(creds: BridgeCredentials, id: String): JsonObject? = try {
+    GatewayJson.parseToJsonElement(signed(creds, "GET", "/v1/phone/asks/${enc(id)}", null)) as? JsonObject
+  } catch (e: BridgeException) {
+    if (e.status == 404) null else throw e
+  }
+
+  /** The phone's answer to a routine's ask ({ok, value} or {ok: false, error}); false if it isn't waiting any more. */
+  suspend fun answerPhoneAsk(creds: BridgeCredentials, id: String, answer: JsonObject): Boolean = try {
+    signed(creds, "POST", "/v1/phone/asks/${enc(id)}/answer", answer)
+    true
+  } catch (e: BridgeException) {
+    if (e.status == 404) false else throw e
+  }
+
   /** The bridge's own version (GET /v1/about); null from a bridge too old to say. */
   suspend fun about(creds: BridgeCredentials): String? = try {
     (GatewayJson.parseToJsonElement(signed(creds, "GET", "/v1/about", null)) as? JsonObject)

@@ -91,6 +91,8 @@ class PushHandler(
   private val onScreen: (String) -> Boolean = { false },
   /** The Main thread's session id, as last known: its notifications call it Main, as the app does. */
   private val mainSessionId: suspend () -> String? = { null },
+  /** A routine asks this phone for something: the ask's id (push/PhoneAskWork.kt). */
+  private val phoneAsk: (String) -> Unit = {},
 ) {
   suspend fun handle(p: PushPayload) {
     try {
@@ -141,6 +143,7 @@ class PushHandler(
         )
       }
       PushPayload.Kind.Delivery -> board.runEnded(RunNotice(p.id, p.sessionId ?: return, "New in Main", "Tap to read it."))
+      PushPayload.Kind.Phone -> phoneAsk(p.requestId ?: return)
       PushPayload.Kind.Progress -> {
         val ref = p.ref ?: return
         val creds = credentials() ?: return

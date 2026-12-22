@@ -20,7 +20,7 @@ class PhoneLocation(private val context: Context) {
   /** A fix, with a street address when [address] and Android can tell one. */
   @SuppressLint("MissingPermission") // allowed() first, and a permission taken away meanwhile throws into runCatching
   suspend fun here(address: Boolean = false): Located {
-    if (!allowed()) return Located.Failed(PhoneTools.NO_PERMISSION)
+    if (!allowed()) return Located.Failed("The Hermes app doesn't have Android's location permission.")
     val manager = context.getSystemService(LocationManager::class.java) ?: return Located.Failed("This phone has no location service.")
     val provider = listOf(LocationManager.FUSED_PROVIDER, LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
       .firstOrNull { manager.isProviderEnabled(it) } ?: return Located.Failed("Location is off on the phone.")
