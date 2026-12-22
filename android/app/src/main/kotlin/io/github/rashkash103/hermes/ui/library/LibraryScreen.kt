@@ -324,12 +324,16 @@ fun LibraryScreen(
     shareContext.startActivity(android.content.Intent.createChooser(send, "Share picture"))
   }
   if (makingPicture) MakePictureSheet(state.making, pictureActions.onMake, onDismiss = { makingPicture = false })
+  // The viewer is a window of its own, over this screen's snackbar: what it did is said in it.
+  val viewerSnackbar = remember { SnackbarHostState() }
   state.shelf?.pictures?.firstOrNull { it.id == openPicture }?.let { p ->
-    PictureViewer(p, state.pictureImages[p.id], pictureActions, onDismiss = { openPicture = null })
+    PictureViewer(p, state.pictureImages[p.id], pictureActions, onDismiss = { openPicture = null }, snackbar = viewerSnackbar)
   }
   val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
   val snackbar = remember { SnackbarHostState() }
-  io.github.rashkash103.hermes.ui.components.ShowOnce(state.notice, onNoticeShown) { snackbar.showSnackbar(it) }
+  io.github.rashkash103.hermes.ui.components.ShowOnce(state.notice, onNoticeShown) {
+    (if (openPicture != null) viewerSnackbar else snackbar).showSnackbar(it)
+  }
   var kind by rememberSaveable { mutableStateOf<ArtifactKind?>(null) }
   io.github.rashkash103.hermes.ui.components.ShowOnce(state.justArchived, actions.onArchivedShown) { a ->
     val result = snackbar.showSnackbar("Archived “${a.title}”", actionLabel = "Undo", duration = SnackbarDuration.Long)

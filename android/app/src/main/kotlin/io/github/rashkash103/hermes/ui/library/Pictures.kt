@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -166,7 +167,13 @@ internal fun MakePictureForm(making: Boolean, onMake: (String, PictureShape) -> 
 
 /** One picture, full screen: what it was made from, and save, share or delete. */
 @Composable
-internal fun PictureViewer(picture: Picture, image: ImageBitmap?, actions: PictureActions, onDismiss: () -> Unit) {
+internal fun PictureViewer(
+  picture: Picture,
+  image: ImageBitmap?,
+  actions: PictureActions,
+  onDismiss: () -> Unit,
+  snackbar: androidx.compose.material3.SnackbarHostState? = null,
+) {
   var deleting by rememberSaveable { mutableStateOf(false) }
   if (deleting) {
     AlertDialog(
@@ -182,6 +189,7 @@ internal fun PictureViewer(picture: Picture, image: ImageBitmap?, actions: Pictu
   }
   Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
     Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize().testTag("picture-viewer")) {
+      Box(Modifier.fillMaxSize()) {
       Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
           IconButton(onClick = onDismiss) { Icon(painterResource(R.drawable.ic_close), "Close") }
@@ -202,6 +210,10 @@ internal fun PictureViewer(picture: Picture, image: ImageBitmap?, actions: Pictu
             Text("Share", Modifier.padding(start = 8.dp))
           }
         }
+      }
+      snackbar?.let {
+        androidx.compose.material3.SnackbarHost(it, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp))
+      }
       }
     }
   }
