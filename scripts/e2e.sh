@@ -684,12 +684,14 @@ while grep -qF "City air" <<<"$(dump)"; do
   sleep 1
 done
 tap "Settings"
-wait_for 'text="Memory to review"' 15
+# The Hermes section sits below This phone's: on a small screen, below the fold.
+wait_for 'text="Appearance"' 15
+scroll_to "Memory to review"
 tap "Memory to review"
 # The Memory screen's own count, which Settings doesn't show.
 wait_for "to review" 15
 adb shell input keyevent KEYCODE_BACK
-wait_for 'text="Hermes"' 15
+sleep 2
 
 echo "== Hermes' usage, what it learned, and its plugins"
 scroll_to "Memory &amp; learning"
@@ -712,6 +714,16 @@ scroll_to "Cost by model"
 # Hermes' insights: when you talk to it, in the phone's time, and where.
 scroll_to "Longest streak"
 scroll_to "Where you talk to Hermes"
+adb shell input keyevent KEYCODE_BACK
+sleep 2
+
+echo "== Hermes' kanban board, read-only"
+scroll_to "Board"
+tap "Board"
+wait_for "Water the tomatoes" 30
+wait_for "Waiting for your answer" 15
+tap "Show done"
+wait_for "Plan the garden" 15
 adb shell input keyevent KEYCODE_BACK
 # Settings keeps its scroll position, so its header may be off screen: scroll_to checks instead.
 sleep 2
