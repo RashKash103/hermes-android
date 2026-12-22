@@ -361,8 +361,8 @@ object AppModule {
 
   @Provides
   @Singleton
-  fun dashboardForms(gateway: Gateway, bridge: BridgeApi, settings: SettingsStore) =
-    io.github.rashkash103.hermes.data.DashboardForms(gateway) { sessionId, text, submissionId ->
+  fun dashboardForms(gateway: Gateway, bridge: BridgeApi, settings: SettingsStore, @AppScope scope: CoroutineScope) =
+    io.github.rashkash103.hermes.data.DashboardForms(gateway, scope) { sessionId, text, submissionId ->
       val creds = settings.currentCredentials() ?: throw java.io.IOException("Not paired.")
       bridge.sendMessage(creds, sessionId, text, submissionId)
     }

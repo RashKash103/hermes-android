@@ -67,6 +67,33 @@ class ThreadListRepositoryTest {
   }
 
   @Test
+  fun aHiddenThreadHermesIsWorkingOnStaysInTheHiddenSection() = runTest {
+    // Open, it's out of the stored listing; hidden, it's out of the tree. The live list has it.
+    val g = gateway().apply {
+      handlers["projects.tree"] = { GatewayJson.parseToJsonElement("""{"projects":[]}""") }
+      handlers["session.active_list"] = {
+        GatewayJson.parseToJsonElement(
+          """{"sessions":[
+          {"id":"rel","title":"Releases","preview":"track new movies","status":"working","message_count":12,"last_active":400.0,"source":"gui","current":false,"model":"m","session_key":"k","started_at":1.0},
+          {"id":"open","title":"Shown","preview":"","status":"idle","message_count":3,"last_active":390.0,"source":"gui","current":false,"model":"m","session_key":"k2","started_at":1.0},
+          {"id":"s1","title":"Garden","preview":"","status":"idle","message_count":4,"last_active":200.0,"source":"gui","current":false,"model":"m","session_key":"k3","started_at":1.0}]}""",
+        )
+      }
+      handlers[ThreadListRepository.FLAGS_METHOD] = {
+        GatewayJson.parseToJsonElement("""{"flags":{"rel":{"hidden":true,"unread":false},"open":{"hidden":false,"unread":false}}}""")
+      }
+    }
+    val result = ThreadListRepository(g) { "dm" }.load()
+    val rel = result.threads.single { it.id == "rel" }
+    assertTrue(rel.hidden)
+    assertTrue(rel.running)
+    assertEquals("Releases", rel.title)
+    // One that isn't hidden is the tree's to list; one listed already isn't listed twice.
+    assertFalse(result.threads.any { it.id == "open" })
+    assertEquals(1, result.threads.count { it.id == "s1" })
+  }
+
+  @Test
   fun withoutThePluginHermesLeavesHiddenThreadsOut() = runTest {
     val g = gateway() // no thread_flags: Hermes answers "unknown method"
     val repo = ThreadListRepository(g) { "dm" }

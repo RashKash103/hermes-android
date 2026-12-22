@@ -2,6 +2,8 @@ package io.github.rashkash103.hermes.data
 
 import io.github.rashkash103.hermes.core.rpc.GatewayEvent
 import java.io.IOException
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.buildJsonArray
@@ -56,5 +58,38 @@ class DashboardFormsTest {
       listOf(FormStatus.Sending, FormStatus.Failed("Slash commands can't be sent from here.")),
       forms.submit("s1", "/yolo").toList(),
     )
+  }
+
+  @Test
+  fun aSubmissionOutlivesItsFormAndCanBeDismissed() = runBlocking {
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default)
+    val go = kotlinx.coroutines.CompletableDeferred<Unit>()
+    val forms = DashboardForms(gateway, scope) { _, _, _ -> go.await() }
+    forms.start("k", "s1", "hello")
+    // The form scrolled away and came back: it reads the same status, not a blank form.
+    kotlinx.coroutines.withTimeout(5_000) { forms.status("k").first { it == FormStatus.Sending } }
+    go.complete(Unit)
+    kotlinx.coroutines.withTimeout(5_000) { forms.status("k").first { it == FormStatus.Working() } }
+    gateway.events.emit(broadcast("turn.ended", "s1"))
+    assertEquals(FormStatus.Done("Added Mickey 17."), kotlinx.coroutines.withTimeout(5_000) { forms.status("k").first { it is FormStatus.Done } })
+    forms.dismiss("k")
+    assertEquals(null, forms.status("k").first())
+    scope.cancel()
+  }
+
+  @Test
+  fun aFormWithNothingOnRecordShowsHermesWorkingInItsThread() = runBlocking {
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default)
+    gateway.handlers["session.active_list"] = {
+      kotlinx.serialization.json.Json.parseToJsonElement("""{"sessions":[{"id":"s1","status":"working"},{"id":"s2","status":"idle"}]}""")
+    }
+    val forms = DashboardForms(gateway, scope) { _, _, _ -> }
+    forms.followIfWorking("idle", "s2")
+    forms.followIfWorking("k", "s1")
+    kotlinx.coroutines.withTimeout(5_000) { forms.status("k").first { it == FormStatus.Working() } }
+    gateway.events.emit(broadcast("turn.ended", "s1"))
+    kotlinx.coroutines.withTimeout(5_000) { forms.status("k").first { it is FormStatus.Done } }
+    assertEquals(null, forms.status("idle").first())
+    scope.cancel()
   }
 }

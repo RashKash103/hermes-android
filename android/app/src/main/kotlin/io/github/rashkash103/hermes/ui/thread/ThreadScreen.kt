@@ -972,28 +972,57 @@ internal fun TranscriptList(transcript: Transcript, actions: TranscriptActions, 
     }
     wasRunning = transcript.running
   }
-  LazyColumn(
-    state = listState,
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp),
-    modifier = Modifier.fillMaxSize().testTag("transcript"),
-  ) {
-    // Runs of tool calls fold into one "N steps" card; the run still working stays open.
-    val entries = groupSteps(transcript.items, transcript.running)
-    items(entries, key = { it.key }, contentType = { if (it is TranscriptEntry.Single) it.item::class else TranscriptEntry.Steps::class }) { entry ->
-      when (entry) {
-        is TranscriptEntry.Single -> TranscriptRow(entry.item, actions, Modifier.animateItem().foundHighlight(entry.item.key == found))
-        is TranscriptEntry.Steps -> StepsGroup(entry, actions, forceOpen = found != null && entry.items.any { it.key == found }, Modifier.animateItem())
+  Box(Modifier.fillMaxSize()) {
+    LazyColumn(
+      state = listState,
+      contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+      modifier = Modifier.fillMaxSize().testTag("transcript"),
+    ) {
+      // Runs of tool calls fold into one "N steps" card; the run still working stays open.
+      val entries = groupSteps(transcript.items, transcript.running)
+      items(entries, key = { it.key }, contentType = { if (it is TranscriptEntry.Single) it.item::class else TranscriptEntry.Steps::class }) { entry ->
+        when (entry) {
+          is TranscriptEntry.Single -> TranscriptRow(entry.item, actions, Modifier.animateItem().foundHighlight(entry.item.key == found))
+          is TranscriptEntry.Steps -> StepsGroup(entry, actions, forceOpen = found != null && entry.items.any { it.key == found }, Modifier.animateItem())
+        }
+      }
+      if (transcript.running) {
+        item(key = "working") {
+          WorkingRow(transcript, Modifier.animateItem().testTag("awaiting-reply"))
+        }
+      }
+      reaction?.takeIf { !transcript.running }?.let { mood ->
+        item(key = "reaction") {
+          io.github.rashkash103.hermes.ui.mascot.Turtle(mood, Modifier.animateItem().testTag("turn-reaction"), size = 48.dp)
+        }
       }
     }
-    if (transcript.running) {
-      item(key = "working") {
-        WorkingRow(transcript, Modifier.animateItem().testTag("awaiting-reply"))
-      }
-    }
-    reaction?.takeIf { !transcript.running }?.let { mood ->
-      item(key = "reaction") {
-        io.github.rashkash103.hermes.ui.mascot.Turtle(mood, Modifier.animateItem().testTag("turn-reaction"), size = 48.dp)
+    // Scrolled up while Hermes works, the working line is off screen: say so here, and come back down.
+    androidx.compose.animation.AnimatedVisibility(
+      visible = !stuck && listState.canScrollForward,
+      enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.scaleIn(),
+      exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.scaleOut(),
+      modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
+    ) {
+      androidx.compose.material3.Surface(
+        onClick = { stuck = true },
+        shape = androidx.compose.foundation.shape.CircleShape,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        shadowElevation = 3.dp,
+        modifier = Modifier.testTag("jump-latest"),
+      ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+          if (transcript.running) {
+            androidx.compose.material3.LoadingIndicator(Modifier.size(20.dp))
+            Spacer(Modifier.size(8.dp))
+            Text("${workingLabel(transcript)}…", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+          } else {
+            Icon(painterResource(R.drawable.ic_expand_more), null, Modifier.size(18.dp))
+            Spacer(Modifier.size(8.dp))
+            Text("Latest", style = MaterialTheme.typography.labelLarge)
+          }
+        }
       }
     }
   }

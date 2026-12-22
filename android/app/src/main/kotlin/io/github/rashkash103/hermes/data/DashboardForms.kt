@@ -5,6 +5,13 @@ import io.github.rashkash103.hermes.core.rpc.string
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
@@ -37,8 +44,79 @@ sealed interface FormStatus {
  */
 class DashboardForms(
   private val gateway: Gateway,
+  /** Where submissions run, so one outlives its form scrolling away or its dashboard closing. */
+  private val scope: CoroutineScope? = null,
   private val send: suspend (sessionId: String, text: String, submissionId: String) -> Unit,
 ) {
+  private val statuses = MutableStateFlow<Map<String, FormStatus>>(emptyMap())
+  private val jobs = HashMap<String, Job>()
+  private val texts = HashMap<String, Pair<String, String>>()
+
+  /** Where the form [key] (a thread's dashboard's form) stands: null when nothing was sent from it. */
+  fun status(key: String): Flow<FormStatus?> = statuses.map { it[key] }.distinctUntilChanged()
+
+  /** Sends [text] to [sessionId] for the form [key], and follows it, whatever happens to the form. */
+  @Synchronized
+  fun start(key: String, sessionId: String, text: String) {
+    texts[key] = sessionId to text
+    run(key, submit(sessionId, text))
+  }
+
+  /** Sends the form [key]'s last message again. */
+  @Synchronized
+  fun retry(key: String) {
+    val (sessionId, text) = texts[key] ?: return
+    run(key, submit(sessionId, text))
+  }
+
+  /**
+   * With nothing sent from the form [key] on record (the app started again, or the ask came from the
+   * thread), shows Hermes working in [sessionId] while it is, and its reply when it's done.
+   */
+  @Synchronized
+  fun followIfWorking(key: String, sessionId: String) {
+    if (key in statuses.value || jobs[key]?.isActive == true) return
+    run(
+      key,
+      channelFlow {
+        if (!working(sessionId)) return@channelFlow
+        send(FormStatus.Working())
+        send(follow(sessionId))
+      },
+    )
+  }
+
+  @Synchronized
+  fun dismiss(key: String) {
+    jobs.remove(key)?.cancel()
+    texts.remove(key)
+    statuses.update { it - key }
+  }
+
+  private fun run(key: String, flow: Flow<FormStatus>) {
+    val scope = scope ?: return
+    jobs.remove(key)?.cancel()
+    jobs[key] = scope.launch { flow.collect { s -> statuses.update { it + (key to s) } } }
+  }
+
+  /** Whether a turn is running in [sessionId] now (session.active_list). */
+  private suspend fun working(sessionId: String): Boolean = try {
+    (gateway.call("session.active_list", buildJsonObject {}) as? JsonObject)?.objects("sessions")
+      ?.any { it.string("id") == sessionId && it.string("status") in setOf("working", "starting", "waiting") } == true
+  } catch (e: CancellationException) {
+    throw e
+  } catch (_: Exception) {
+    false
+  }
+
+  /** Waits for [sessionId]'s turn to end, then Done with Hermes' reply. */
+  private suspend fun follow(sessionId: String): FormStatus {
+    val finished = withTimeoutOrNull(MAX_WAIT_MILLIS) {
+      gateway.events.first { it.type == TURN_ENDED && (it.payload.string("session_id") ?: it.sessionId) == sessionId }
+    } != null
+    return FormStatus.Done(if (finished) lastReply(sessionId) else null)
+  }
+
   fun submit(sessionId: String, text: String): Flow<FormStatus> = channelFlow {
     send(FormStatus.Sending)
     val ended = CompletableDeferred<Unit>()

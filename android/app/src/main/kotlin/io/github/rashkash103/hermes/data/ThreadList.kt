@@ -129,6 +129,22 @@ class ThreadListRepository(
     return page
   }
 
+  /** The threads open in Hermes now (session.active_list), as list rows; empty when it doesn't answer. */
+  private suspend fun liveRows(): List<ThreadSummary> = try {
+    gateway.call("session.active_list", buildJsonObject {}).jsonObject.objects("sessions").mapNotNull { row ->
+      val id = row.string("id") ?: return@mapNotNull null
+      if ((row["message_count"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() == 0) return@mapNotNull null
+      ThreadSummary(
+        id, row.string("title")?.takeIf { it.isNotBlank() }, row.string("preview").orEmpty(), "",
+        (row["last_active"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull(),
+        running = row.string("status") in setOf("working", "starting", "waiting"),
+        source = row.string("source"),
+      )
+    }
+  } catch (e: RpcException) {
+    emptyList()
+  }
+
   /**
    * What each open thread is doing, by session id. session.list can't say: its stored scope leaves
    * out open threads, the working ones among them, and the tree they come from has no such field.
@@ -181,16 +197,20 @@ class ThreadListRepository(
     if (replies.size > MAX_REPLIES) replies.clear()
     val treeRows = if (q != null || cursor != null) null else tree ?: withReplies(treeRows())
     val merged = if (treeRows == null) listed else merge(listed, treeRows)
+    // A hidden thread Hermes is working on is in neither: the stored listing leaves out open threads,
+    // and the tree leaves out hidden ones. The live list has it; it joins if Hermes says it's hidden.
+    val known = merged.mapTo(HashSet()) { it.id }
+    val live = if (withHidden && treeRows != null) liveRows().filterNot { it.id in known } else emptyList()
     val all = if (!withHidden) {
       merged
     } else {
-      val flags = flags(merged.map { it.id })
+      val flags = flags(merged.map { it.id } + live.map { it.id })
       if (flags == null && cursor == null) {
         // Nothing says which are hidden: list again without them (for good, with no plugin to ask).
         if (flagsMissing) flagsWork = false
         return loadPage(q, null, withHidden = false, tree = treeRows)
       }
-      withFlags(merged, flags.orEmpty())
+      withFlags(merged + live.filter { flags.orEmpty()[it.id]?.first == true }, flags.orEmpty())
     }
     if (q != null) return ThreadPage(null, all.filterNot { it.silentRun }, next)
     val rows = all.filterNot { it.source == ROUTINE_SOURCE || it.silentRun }

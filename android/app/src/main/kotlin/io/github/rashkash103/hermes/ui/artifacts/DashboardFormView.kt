@@ -33,6 +33,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import kotlinx.coroutines.flow.flowOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -77,23 +79,13 @@ internal fun FormView(form: Dashboard.Form, origin: FormOrigin?, startOpen: Bool
   val thread = LocalArtifactThread.current
   var open by rememberSaveable { mutableStateOf(startOpen) }
   val values = remember { mutableStateMapOf<String, String>() }
-  var sent by remember { mutableStateOf<String?>(null) }
-  var attempt by remember { mutableIntStateOf(0) }
-  var status by remember { mutableStateOf<FormStatus?>(null) }
   val canSend = thread != null && origin != null
-
-  if (sent != null && thread != null) {
-    LaunchedEffect(attempt) {
-      if (forms == null) {
-        status = FormStatus.Failed("not connected to Hermes.")
-        return@LaunchedEffect
-      }
-      forms.submit(thread.id, sent!!).collect { s ->
-        status = s
-        if (s is FormStatus.Done) origin?.refresh?.invoke()
-      }
-    }
-  }
+  // What was sent lives in DashboardForms, not here: the dashboard is a lazy list, so this form
+  // leaves composition when it scrolls away, and the dashboard may close while Hermes works.
+  val key = thread?.let { "${it.id}|${origin?.artifactId}|${form.title}|${form.submit}" }
+  val status by remember(forms, key) { if (forms == null || key == null) flowOf(null) else forms.status(key) }.collectAsState(null)
+  LaunchedEffect(forms, key) { if (forms != null && key != null) forms.followIfWorking(key, thread.id) }
+  LaunchedEffect(status is FormStatus.Done) { if (status is FormStatus.Done) origin?.refresh?.invoke() }
 
   Column(Modifier.testTag("dashboard-form"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
     AnimatedVisibility(!open) {
@@ -112,13 +104,12 @@ internal fun FormView(form: Dashboard.Form, origin: FormOrigin?, startOpen: Bool
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           Button(
             onClick = {
-              sent = Dashboard.formMessage(form, origin!!.title, origin.artifactId, values.toMap())
-              attempt++
-              status = FormStatus.Sending
+              val text = Dashboard.formMessage(form, origin!!.title, origin.artifactId, values.toMap())
+              forms?.start(key!!, thread!!.id, text)
               open = false
               values.clear()
             },
-            enabled = canSend && !missing && values.values.any { it.isNotBlank() },
+            enabled = canSend && forms != null && !missing && values.values.any { it.isNotBlank() },
             modifier = Modifier.testTag("form-send"),
           ) { Text(form.submit) }
           TextButton(onClick = { open = false }) { Text("Cancel") }
@@ -134,11 +125,8 @@ internal fun FormView(form: Dashboard.Form, origin: FormOrigin?, startOpen: Bool
       StatusPanel(
         s,
         onOpenThread = thread?.open,
-        onRetry = { attempt++ },
-        onDismiss = {
-          status = null
-          sent = null
-        },
+        onRetry = { key?.let { forms?.retry(it) } },
+        onDismiss = { key?.let { forms?.dismiss(it) } },
       )
     }
   }
