@@ -256,6 +256,11 @@ class AdminViewModel @Inject constructor(private val repo: AdminRepository, priv
 
   fun loadSoul() = load(_soul) { repo.soul() }
 
+  private val _board = MutableStateFlow<Loadable<io.github.rashkash103.hermes.data.KanbanBoard>>(Loadable.Loading)
+  val board: StateFlow<Loadable<io.github.rashkash103.hermes.data.KanbanBoard>> = _board.asStateFlow()
+
+  fun loadBoard(slug: String?) = load(_board) { repo.kanban(slug) }
+
   private val _activity = MutableStateFlow<Loadable<List<AuditEntry>>>(Loadable.Loading)
   val activity: StateFlow<Loadable<List<AuditEntry>>> = _activity.asStateFlow()
 

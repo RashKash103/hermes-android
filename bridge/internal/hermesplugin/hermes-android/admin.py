@@ -7,6 +7,7 @@ and the curator's state file. Nothing here writes, runs a model or reaches the n
 """
 from __future__ import annotations
 
+import re
 import logging
 import time
 
@@ -371,3 +372,48 @@ def search_messages(params=None, **_ignored) -> dict:
         logger.debug("hermes-android: search failed: %s", exc)
         return {"error": "Hermes' session store can't be searched right now"}
     return {"hits": out}
+
+
+MAX_TASKS = 300
+_SLUG = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+
+
+def kanban(params=None, **_ignored) -> dict:
+    """``plugin.hermes-android.kanban``: ``{board?}`` → ``{boards: [{slug, name, icon}], board, columns: [{key,
+    label}], tasks: [...]}``. Hermes' kanban boards (hermes_cli/kanban_db), read-only: the board's file is
+    opened read-only, never created or migrated, and nothing claims, moves or runs a task."""
+    p = params if isinstance(params, dict) else {}
+    slug = p.get("board", "default")
+    if not isinstance(slug, str) or not _SLUG.match(slug) or set(p) - {"board"}:
+        return {"error": "kanban takes an optional board slug"}
+    try:
+        import sqlite3
+        from hermes_cli import kanban_db as kb
+        from hermes_cli.kanban_db_boards import list_boards
+        from hermes_cli.kanban_workflow import DEFAULT_WORKFLOW
+        boards = [{"slug": str(b.get("slug") or ""), "name": str(b.get("name") or b.get("slug") or ""),
+                   "icon": str(b.get("icon") or "")} for b in list_boards(include_archived=False)][:50]
+        if slug not in {b["slug"] for b in boards}:
+            return {"error": f"there's no board {slug!r}"}
+        columns = [{"key": c.key, "label": c.label} for c in DEFAULT_WORKFLOW.columns]
+        path = kb.kanban_db_path(board=slug)
+        tasks = []
+        if path.is_file():
+            conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
+            try:
+                conn.row_factory = sqlite3.Row
+                conn.text_factory = kb._lossy_text
+                for t in kb.list_tasks(conn, limit=MAX_TASKS, order_by="priority"):
+                    tasks.append({
+                        "id": str(t.id), "title": str(t.title or "")[:300], "body": str(t.body or "")[:4000],
+                        "status": str(t.status), "assignee": str(t.assignee or ""), "priority": int(t.priority or 0),
+                        "created_at": t.created_at, "started_at": t.started_at, "completed_at": t.completed_at,
+                        "result": str(t.result or "")[:4000], "error": str(t.last_failure_error or "")[:1000],
+                        "block_kind": str(t.block_kind or ""), "session_id": str(t.session_id or ""),
+                    })
+            finally:
+                conn.close()
+    except Exception as exc:
+        logger.debug("hermes-android: kanban failed: %s", exc)
+        return {"error": "Hermes' kanban board can't be read right now"}
+    return {"boards": boards, "board": slug, "columns": columns, "tasks": tasks}

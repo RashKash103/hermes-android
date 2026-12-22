@@ -391,6 +391,10 @@ class AdminRepository(private val gateway: Gateway) {
 
   suspend fun usage(days: Int): HermesUsage = HermesUsage.parse(plugin("usage", buildJsonObject { put("days", days) })) ?: throw RpcException(-1, "Hermes sent no usage", null)
 
+  /** One of Hermes' kanban boards, read-only; [board] null for the default. */
+  suspend fun kanban(board: String?): KanbanBoard =
+    KanbanBoard.parse(plugin("kanban", buildJsonObject { board?.let { put("board", it) } }))
+
   suspend fun memoryStatus(): MemoryStatus = MemoryStatus.parse(plugin("memory_status"))
 
   suspend fun learning(): Learning = Learning.parse(plugin("learning"))

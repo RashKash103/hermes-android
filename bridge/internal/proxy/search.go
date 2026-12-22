@@ -1,6 +1,9 @@
 package proxy
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"regexp"
+)
 
 // searchMethod is the hermes-android plugin's full-text search of what you and Hermes said
 // (internal/hermesplugin/hermes-android admin.py search_messages), through Hermes' read-only store
@@ -30,6 +33,27 @@ func searchRule(_ *connState, params json.RawMessage) *refusal {
 				return deny
 			}
 		default:
+			return deny
+		}
+	}
+	return nil
+}
+
+// kanbanMethod reads one of Hermes' kanban boards (admin.py kanban): it opens the board's file
+// read-only, and nothing claims, moves or runs a task.
+const kanbanMethod = "plugin.hermes-android.kanban"
+
+var boardSlug = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
+
+func kanbanRule(_ *connState, params json.RawMessage) *refusal {
+	deny := &refusal{"invalid_params", kanbanMethod + " takes an optional board slug"}
+	var p map[string]json.RawMessage
+	if len(params) > 0 && string(params) != "null" && json.Unmarshal(params, &p) != nil {
+		return deny
+	}
+	for k, v := range p {
+		var slug string
+		if k != "board" || json.Unmarshal(v, &slug) != nil || !boardSlug.MatchString(slug) {
 			return deny
 		}
 	}

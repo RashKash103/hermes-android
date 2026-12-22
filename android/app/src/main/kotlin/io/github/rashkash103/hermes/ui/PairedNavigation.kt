@@ -98,6 +98,9 @@ data object ApiKeysKey : NavKey
 @Serializable
 data object VoiceKey : NavKey
 
+@Serializable
+data object BoardKey : NavKey
+
 /** Developer options, and the turtle gallery in them. */
 @Serializable
 data object DeveloperKey : NavKey
@@ -360,6 +363,7 @@ private fun PairedDisplay(
           onDeveloper = { push(DeveloperKey) },
           onApiKeys = { push(ApiKeysKey) },
           onVoice = { push(VoiceKey) },
+          onBoard = { push(BoardKey) },
         )
       }
       entry<ArchivedKey>(metadata = ListDetailSceneStrategy.listPane(detailPlaceholder = { NoThreadOpen() })) {
@@ -379,6 +383,9 @@ private fun PairedDisplay(
       }
       entry<SoulKey>(metadata = ListDetailSceneStrategy.detailPane()) {
         io.github.rashkash103.hermes.ui.admin.SoulRoute(onBack = pop)
+      }
+      entry<BoardKey>(metadata = ListDetailSceneStrategy.detailPane()) {
+        io.github.rashkash103.hermes.ui.admin.BoardRoute(onBack = pop)
       }
       entry<VoiceKey>(metadata = ListDetailSceneStrategy.detailPane()) {
         io.github.rashkash103.hermes.ui.admin.VoiceSettingsRoute(onBack = pop)

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"sort"
 	"strings"
+	"time"
 )
 
 // archiveOrDelete is Hermes v1.0.7's session.archive (set or clear the archived flag; the session
@@ -186,4 +187,40 @@ func (s *Server) searchMessages(params []byte) (any, *rpcError) {
 		hits = hits[:p.Limit]
 	}
 	return map[string]any{"hits": hits}, nil
+}
+
+// kanbanBoard is the hermes-android plugin's kanban: one board, its columns and tasks, as Hermes'
+// kanban_db lists them. The fake keeps a fixed board.
+func kanbanBoard(params []byte) (any, *rpcError) {
+	var p struct {
+		Board string `json:"board"`
+	}
+	if e := decode(params, []string{"board"}, &p); e != nil {
+		return nil, e
+	}
+	if p.Board != "" && p.Board != "default" {
+		return map[string]any{"error": "there's no board '" + p.Board + "'"}, nil
+	}
+	cols := []map[string]any{}
+	for _, c := range [][2]string{{"triage", "Triage"}, {"todo", "Todo"}, {"scheduled", "Scheduled"}, {"ready", "Ready"},
+		{"running", "Running"}, {"blocked", "Blocked"}, {"review", "Review"}, {"done", "Done"}} {
+		cols = append(cols, map[string]any{"key": c[0], "label": c[1]})
+	}
+	now := time.Now().Unix()
+	task := func(id, title, body, status string, priority int, ago int64, result string) map[string]any {
+		return map[string]any{"id": id, "title": title, "body": body, "status": status, "assignee": "default", "priority": priority,
+			"created_at": now - ago, "result": result, "error": "", "block_kind": "", "session_id": ""}
+	}
+	blocked := task("t_3", "Book the plumber", "Ask which day suits.", "blocked", 0, 7200, "")
+	blocked["block_kind"] = "needs_input"
+	return map[string]any{
+		"boards": []map[string]any{{"slug": "default", "name": "Default", "icon": ""}},
+		"board":  "default", "columns": cols,
+		"tasks": []map[string]any{
+			task("t_1", "Water the tomatoes", "Every **morning** before 9.", "running", 2, 600, ""),
+			task("t_2", "Order seeds", "", "ready", 1, 3600, ""),
+			blocked,
+			task("t_4", "Plan the garden", "", "done", 0, 86400, "Beds mapped; see the sketch."),
+		},
+	}, nil
 }
