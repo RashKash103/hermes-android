@@ -629,6 +629,22 @@ tap "City air"
 wait_for " for Oslo" 30
 tap "Close"
 wait_for 'text="Library"' 15
+
+echo "== A picture made by Hermes' image tool, kept in the Library and saved to Photos"
+tap "Make a picture"
+wait_for 'text="Describe it"' 15
+tap "Describe it"
+type_text "A%sturtle%sreading"
+hide_keyboard
+tap "Wide"
+tap "Make it"
+wait_for 'text="Save to Photos"' 60
+tap "Save to Photos"
+wait_for "Saved to Photos" 15
+adb shell content query --uri content://media/external/images/media --projection _display_name | grep -q "hermes-p_" \
+  || fail "the picture isn't in Photos"
+tap "Close"
+wait_for 'text="Pictures"' 15
 # Put away, back again, then deleted from Hermes for good.
 tap "More for City air"
 wait_for 'text="Archive"' 15

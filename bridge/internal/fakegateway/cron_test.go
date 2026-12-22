@@ -91,3 +91,25 @@ func TestSearchFindsWhatWasSaid(t *testing.T) {
 		t.Fatalf("hits: %v", hits)
 	}
 }
+
+func TestPicturesAreMadeKeptAndDeleted(t *testing.T) {
+	s, err := Start(Options{Dir: t.TempDir(), DeltaDelay: time.Microsecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	made, rerr := s.dispatch(nil, "plugin.hermes-android.make_image", []byte(`{"prompt":"a turtle","shape":"portrait"}`))
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	id := made.(map[string]any)["picture"].(map[string]any)["id"].(string)
+	got, _ := s.dispatch(nil, "plugin.hermes-android.picture", []byte(`{"id":"`+id+`"}`))
+	if data, _ := got.(map[string]any)["data"].(string); len(data) < 100 {
+		t.Fatalf("picture: %v", got)
+	}
+	_, _ = s.dispatch(nil, "plugin.hermes-android.delete_picture", []byte(`{"id":"`+id+`"}`))
+	listed, _ := s.dispatch(nil, "plugin.hermes-android.pictures", nil)
+	if n := len(listed.(map[string]any)["pictures"].([]map[string]any)); n != 0 {
+		t.Fatalf("%d pictures after delete", n)
+	}
+}

@@ -120,6 +120,11 @@ var allowed = map[string]check{
 	searchMethod: searchRule,
 	// One kanban board, read-only (search.go).
 	kanbanMethod: kanbanRule,
+	// Pictures made by Hermes' image tool, kept for the Library (pictures.go).
+	makeImageMethod:     makeImageRule,
+	picturesMethod:      picturesRule,
+	pictureMethod:       pictureIDRule(pictureMethod),
+	deletePictureMethod: pictureIDRule(deletePictureMethod),
 	// Progress trackers the show_progress tool keeps, read-only (progress.go).
 	progressMethod: progressRule,
 	// Which Hermes is running, for the app's About section (about.go).

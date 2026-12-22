@@ -716,6 +716,30 @@ def _submodule(name: str):
     return importlib.import_module(name)  # loaded as a lone module in tests
 
 
+def _pictures_dir():
+    return os.path.join(_home(), PLUGIN_ID, "pictures")
+
+
+def make_image(params=None, **_ignored) -> dict:
+    """``plugin.hermes-android.make_image``: pictures.make_image, a picture by Hermes' image tool."""
+    return _submodule("pictures").make_image(params, _pictures_dir())
+
+
+def list_pictures(params=None, **_ignored) -> dict:
+    """``plugin.hermes-android.pictures``: the pictures made from the phone, newest first."""
+    return _submodule("pictures").pictures(params, _pictures_dir())
+
+
+def get_picture(params=None, **_ignored) -> dict:
+    """``plugin.hermes-android.picture``: one picture's bytes."""
+    return _submodule("pictures").picture(params, _pictures_dir())
+
+
+def delete_picture(params=None, **_ignored) -> dict:
+    """``plugin.hermes-android.delete_picture``."""
+    return _submodule("pictures").delete_picture(params, _pictures_dir())
+
+
 def catalog(params=None, **kw) -> dict:
     """``plugin.hermes-android.catalog``: catalog.catalog, one page of Hermes' plugin catalog."""
     mod = _submodule("catalog")
@@ -1131,6 +1155,10 @@ def register(ctx) -> None:
     ctx.register_rpc("usage", usage)
     ctx.register_rpc("search_messages", search_messages)
     ctx.register_rpc("kanban", kanban)
+    ctx.register_rpc("make_image", make_image)
+    ctx.register_rpc("pictures", list_pictures)
+    ctx.register_rpc("picture", get_picture)
+    ctx.register_rpc("delete_picture", delete_picture)
     ctx.register_rpc("memory_status", memory_status)
     ctx.register_rpc("learning", learning)
     ctx.register_rpc("soul", soul)

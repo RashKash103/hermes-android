@@ -609,6 +609,11 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 	case "session.archive", "session.delete":
 		// Hermes v1.0.8's serve mode, as deployed: both refused as unknown (serve_handler_ledger.json).
 		return nil, unknownMethod(method)
+	case "plugin.hermes-android.make_image", "plugin.hermes-android.pictures", "plugin.hermes-android.picture", "plugin.hermes-android.delete_picture":
+		if s.opts.NoPlugin {
+			return nil, unknownMethod(method)
+		}
+		return s.pictureCall(strings.TrimPrefix(method, "plugin.hermes-android."), params)
 	case "plugin.hermes-android.kanban":
 		if s.opts.NoPlugin {
 			return nil, unknownMethod(method)

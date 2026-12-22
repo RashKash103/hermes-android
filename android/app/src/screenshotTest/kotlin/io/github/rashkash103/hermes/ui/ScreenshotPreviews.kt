@@ -12,6 +12,7 @@ import io.github.rashkash103.hermes.data.Usage
 import io.github.rashkash103.hermes.data.Folder
 import android.content.res.Configuration.UI_MODE_NIGHT_YES
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.tooling.preview.Preview
 import com.android.tools.screenshot.PreviewTest
 import io.github.rashkash103.hermes.core.auth.AuthMethod
@@ -394,11 +395,42 @@ fun LibraryGrid() = HermesTheme(dynamicColor = false) {
         a("old", "Last year's trip", io.github.rashkash103.hermes.ui.artifacts.ArtifactKind.Markdown, 1, 900).copy(archived = true),
       ),
       pinned = setOf(io.github.rashkash103.hermes.data.PinRepository.refOf("tool:releases")),
+      shelf = io.github.rashkash103.hermes.data.PictureShelf(
+        true,
+        listOf(
+          io.github.rashkash103.hermes.data.Picture("p_0000000000000001", "A turtle reading by a lamp", io.github.rashkash103.hermes.data.PictureShape.Landscape, null),
+          io.github.rashkash103.hermes.data.Picture("p_0000000000000002", "Tomatoes on a fence", io.github.rashkash103.hermes.data.PictureShape.Square, null),
+          io.github.rashkash103.hermes.data.Picture("p_0000000000000003", "A lighthouse at dusk", io.github.rashkash103.hermes.data.PictureShape.Portrait, null),
+        ),
+      ),
+      pictureImages = mapOf(
+        "p_0000000000000001" to gradient(160, 90, 0xFF2E7D6B.toInt(), 0xFFF2C14E.toInt()),
+        "p_0000000000000002" to gradient(90, 90, 0xFFC0392B.toInt(), 0xFF7BB661.toInt()),
+      ),
     ),
     onRefresh = {},
     onTogglePin = {},
     now = now,
   )
+}
+
+/** A two-colour gradient standing in for a picture Hermes made. */
+private fun gradient(w: Int, h: Int, from: Int, to: Int): androidx.compose.ui.graphics.ImageBitmap {
+  val bitmap = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+  android.graphics.Canvas(bitmap).drawPaint(
+    android.graphics.Paint().apply { shader = android.graphics.LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), from, to, android.graphics.Shader.TileMode.CLAMP) },
+  )
+  return bitmap.asImageBitmap()
+}
+
+/** Making a picture: the sheet while Hermes draws. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun MakePictureDrawing() = HermesTheme(dynamicColor = false) {
+  androidx.compose.material3.Surface {
+    io.github.rashkash103.hermes.ui.library.MakePictureForm(making = true, onMake = { _, _ -> }, startPrompt = "A turtle reading by a lamp, warm light, pixel art")
+  }
 }
 
 @PreviewTest

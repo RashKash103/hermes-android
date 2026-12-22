@@ -52,6 +52,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
@@ -99,6 +100,16 @@ data class LibraryUiState(
   val notice: String? = null,
   /** Just archived, once: the snackbar offers to undo it. */
   val justArchived: ArtifactSummary? = null,
+  /** Pictures Hermes made from the phone; null where the plugin has none to offer (an older one). */
+  val shelf: io.github.rashkash103.hermes.data.PictureShelf? = null,
+  /** Each picture drawn so far, by id. */
+  val pictureImages: Map<String, androidx.compose.ui.graphics.ImageBitmap> = emptyMap(),
+  /** Hermes is drawing one. */
+  val making: Boolean = false,
+  /** The picture just made, once: it opens. */
+  val justMade: String? = null,
+  /** A picture to hand to another app, once. */
+  val sharing: android.net.Uri? = null,
 )
 
 /** What a card's menu does. */
@@ -114,6 +125,8 @@ class LibraryViewModel @Inject constructor(
   private val library: ArtifactLibrary,
   private val gateway: Gateway,
   private val pins: PinRepository,
+  private val pictures: io.github.rashkash103.hermes.data.PictureRepository,
+  @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
 ) : ViewModel() {
   private val _state = MutableStateFlow(LibraryUiState())
   val state: StateFlow<LibraryUiState> = _state.asStateFlow()
@@ -134,6 +147,7 @@ class LibraryViewModel @Inject constructor(
   }
 
   private suspend fun load() {
+    loadPictures()
     try {
       val list = library.list()
       _state.update { it.copy(artifacts = list, error = null) }
@@ -182,9 +196,84 @@ class LibraryViewModel @Inject constructor(
     }
   }
 
+  private suspend fun loadPictures() {
+    val shelf = try {
+      pictures.shelf()
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Exception) {
+      _state.value.shelf
+    }
+    _state.update { it.copy(shelf = shelf) }
+    shelf?.pictures?.take(MAX_DRAWN)?.forEach { p -> viewModelScope.launch { draw(p.id) } }
+  }
+
+  private suspend fun draw(id: String) {
+    if (id in _state.value.pictureImages) return
+    val image = runCatching {
+      val data = pictures.bytes(id)
+      android.graphics.BitmapFactory.decodeByteArray(data, 0, data.size)?.asImageBitmap()
+    }.getOrNull() ?: return
+    _state.update { it.copy(pictureImages = it.pictureImages + (id to image)) }
+  }
+
+  /** Has Hermes draw a picture; it opens once made, and the sheet stays open with the reason if not. */
+  fun makePicture(prompt: String, shape: io.github.rashkash103.hermes.data.PictureShape) {
+    if (_state.value.making || prompt.isBlank()) return
+    _state.update { it.copy(making = true) }
+    viewModelScope.launch {
+      try {
+        val made = pictures.make(prompt, shape)
+        draw(made.id)
+        _state.update { s ->
+          val shelf = s.shelf ?: io.github.rashkash103.hermes.data.PictureShelf(true, emptyList())
+          s.copy(shelf = shelf.copy(pictures = listOf(made) + shelf.pictures), making = false, justMade = made.id)
+        }
+      } catch (e: CancellationException) {
+        _state.update { it.copy(making = false) }
+        throw e
+      } catch (e: Exception) {
+        _state.update { it.copy(making = false, notice = e.message ?: "Hermes couldn't make that picture") }
+      }
+    }
+  }
+
+  fun madeShown() = _state.update { it.copy(justMade = null) }
+
+  fun deletePicture(p: io.github.rashkash103.hermes.data.Picture) = change({ pictures.delete(p.id) }) { s ->
+    s.copy(shelf = s.shelf?.let { it.copy(pictures = it.pictures.filterNot { x -> x.id == p.id }) }, pictureImages = s.pictureImages - p.id)
+  }
+
+  /** Copies it into Photos, under Pictures/Hermes. */
+  fun savePicture(p: io.github.rashkash103.hermes.data.Picture) {
+    viewModelScope.launch {
+      val saved = runCatching {
+        val data = pictures.bytes(p.id)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { PictureFiles.saveToPhotos(context, p, data) }
+      }.isSuccess
+      _state.update { it.copy(notice = if (saved) "Saved to Photos" else "Couldn't save it to Photos") }
+    }
+  }
+
+  fun sharePicture(p: io.github.rashkash103.hermes.data.Picture) {
+    viewModelScope.launch {
+      val uri = runCatching {
+        val data = pictures.bytes(p.id)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { PictureFiles.shareable(context, p, data) }
+      }.getOrNull()
+      _state.update { if (uri != null) it.copy(sharing = uri) else it.copy(notice = "Couldn't share it") }
+    }
+  }
+
+  fun sharingShown() = _state.update { it.copy(sharing = null) }
+
   fun archivedShown() = _state.update { it.copy(justArchived = null) }
 
   fun noticeShown() = _state.update { it.copy(notice = null) }
+
+  private companion object {
+    const val MAX_DRAWN = 40
+  }
 }
 
 @Composable
@@ -196,6 +285,9 @@ fun LibraryRoute(viewModel: LibraryViewModel = hiltViewModel()) {
     onTogglePin = viewModel::togglePin,
     onNoticeShown = viewModel::noticeShown,
     actions = remember(viewModel) { LibraryActions(viewModel::archive, viewModel::restore, viewModel::delete, viewModel::archivedShown) },
+    pictureActions = remember(viewModel) { PictureActions(viewModel::makePicture, viewModel::savePicture, viewModel::sharePicture, viewModel::deletePicture) },
+    onMadeShown = viewModel::madeShown,
+    onSharingShown = viewModel::sharingShown,
   )
 }
 
@@ -213,7 +305,28 @@ fun LibraryScreen(
   onNoticeShown: () -> Unit = {},
   now: Instant = Instant.now(),
   actions: LibraryActions = LibraryActions(),
+  pictureActions: PictureActions = PictureActions(),
+  onMadeShown: () -> Unit = {},
+  onSharingShown: () -> Unit = {},
 ) {
+  var makingPicture by rememberSaveable { mutableStateOf(false) }
+  var openPicture by rememberSaveable { mutableStateOf<String?>(null) }
+  io.github.rashkash103.hermes.ui.components.ShowOnce(state.justMade, onMadeShown) { id ->
+    makingPicture = false
+    openPicture = id
+  }
+  val shareContext = androidx.compose.ui.platform.LocalContext.current
+  io.github.rashkash103.hermes.ui.components.ShowOnce(state.sharing, onSharingShown) { uri ->
+    val send = android.content.Intent(android.content.Intent.ACTION_SEND)
+      .setType("image/*")
+      .putExtra(android.content.Intent.EXTRA_STREAM, uri)
+      .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    shareContext.startActivity(android.content.Intent.createChooser(send, "Share picture"))
+  }
+  if (makingPicture) MakePictureSheet(state.making, pictureActions.onMake, onDismiss = { makingPicture = false })
+  state.shelf?.pictures?.firstOrNull { it.id == openPicture }?.let { p ->
+    PictureViewer(p, state.pictureImages[p.id], pictureActions, onDismiss = { openPicture = null })
+  }
   val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
   val snackbar = remember { SnackbarHostState() }
   io.github.rashkash103.hermes.ui.components.ShowOnce(state.notice, onNoticeShown) { snackbar.showSnackbar(it) }
@@ -299,7 +412,7 @@ fun LibraryScreen(
     PullToRefreshBox(state.refreshing, onRefresh, Modifier.fillMaxSize().padding(padding)) {
       when {
         all == null -> io.github.rashkash103.hermes.ui.components.SyncBar(true, tag = "library-loading")
-        all.isEmpty() -> EmptyLibrary(state.error)
+        all.isEmpty() && state.shelf.let { it == null || (!it.canMake && it.pictures.isEmpty()) } -> EmptyLibrary(state.error)
         else -> LazyVerticalGrid(
           columns = GridCells.Adaptive(minSize = 168.dp),
           contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
@@ -312,6 +425,11 @@ fun LibraryScreen(
               Text(e, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
             }
           }
+          state.shelf?.takeIf { !archivedView && picked == null && (it.canMake || it.pictures.isNotEmpty()) }?.let { shelf ->
+            item(key = "pictures", span = { GridItemSpan(maxLineSpan) }) {
+              PicturesSection(shelf, state.pictureImages, onMake = { makingPicture = true }, onOpen = { openPicture = it.id })
+            }
+          }
           if (kinds.size > 1) {
             item(key = "kinds", span = { GridItemSpan(maxLineSpan) }) {
               LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -322,7 +440,7 @@ fun LibraryScreen(
               }
             }
           }
-          if (listed.isEmpty()) {
+          if (listed.isEmpty() && all.isNotEmpty()) {
             item(key = "all-archived", span = { GridItemSpan(maxLineSpan) }) {
               Text("Everything here is archived.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
             }
