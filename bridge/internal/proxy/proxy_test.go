@@ -247,6 +247,9 @@ func TestPolicy(t *testing.T) {
 		{`{"jsonrpc":"2.0","id":84,"method":"plugin.hermes-android.hermes_keys"}`, ""},
 		{`{"jsonrpc":"2.0","id":84,"method":"plugin.hermes-android.hermes_keys","params":{"values":{"XAI_API_KEY":"k"}}}`, "invalid_params"},
 		{`{"jsonrpc":"2.0","id":85,"method":"plugin.hermes-android.set_hermes_keys","params":{"values":{"XAI_API_KEY":"k"}}}`, "method_not_allowed"},
+		// A routine's ask is answered through the bridge's REST, never the socket (phonetools.go).
+		{`{"jsonrpc":"2.0","id":86,"method":"plugin.hermes-android.phone_answer","params":{"id":"0123456789abcdef","ok":true,"value":{}}}`, "method_not_allowed"},
+		{`{"jsonrpc":"2.0","id":87,"method":"plugin.hermes-android.phone_ask","params":{"id":"0123456789abcdef"}}`, "method_not_allowed"},
 		{`{"jsonrpc":"2.0","id":86,"method":"plugin.hermes-android.voice_settings"}`, ""},
 		{`{"jsonrpc":"2.0","id":87,"method":"plugin.hermes-android.set_voice_settings","params":{"values":{"tts.provider":"edge"}}}`, "method_not_allowed"},
 		{`{"jsonrpc":"2.0","id":80,"method":"plugin.hermes-android.learning"}`, ""},

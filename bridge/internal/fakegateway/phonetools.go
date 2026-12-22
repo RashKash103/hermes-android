@@ -5,46 +5,147 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 )
 
-// The hermes-android plugin's phone_location tool, as v1.0.8 runs ctx.request_client
+// The hermes-android plugin's phone tools, as v1.0.8 runs ctx.request_client
 // (gateway/session_plugin_rpc.py): plugin.request to the thread's viewers one at a time, each that
-// declines passing it to the next, the first answer ending it. A message "/where <why>" stands in
-// for the model's call.
-func (s *Server) whereTurn(ctx context.Context, sess *session, why string) string {
-	s.mu.Lock()
-	viewers := make([]*conn, 0, len(sess.subs))
-	for c := range sess.subs {
-		viewers = append(viewers, c)
+// declines passing it to the next, the first answer ending it. With none answering, the plugin's
+// own background route (phone.py): a "phone.ask" event with the ask's id, and the phone_ask and
+// phone_answer calls the bridge makes for a phone its push woke. A message "/where <why>" or
+// "/ask <name> <json>" stands in for the model's call; "/ask-later <name> <json>" for a routine's,
+// with no viewer asked.
+
+type phoneAsk struct {
+	name, sessionID string
+	payload         map[string]any
+	answer          chan json.RawMessage
+}
+
+// askPhone asks for ability name, and returns the answer ({ok, value|error}) or nil.
+func (s *Server) askPhone(ctx context.Context, sess *session, name string, payload map[string]any, viewers bool) json.RawMessage {
+	if viewers {
+		s.mu.Lock()
+		list := make([]*conn, 0, len(sess.subs))
+		for c := range sess.subs {
+			list = append(list, c)
+		}
+		s.mu.Unlock()
+		for _, c := range list {
+			if answer, ok := s.deviceRequest(ctx, sess, c, "plugin.request", map[string]any{
+				"plugin": "hermes-android", "name": name, "payload": payload,
+			}); ok {
+				return answer
+			}
+		}
 	}
+	id := randomHex(8)
+	a := &phoneAsk{name: name, sessionID: sess.id, payload: payload, answer: make(chan json.RawMessage, 1)}
+	s.mu.Lock()
+	if s.phoneAsks == nil {
+		s.phoneAsks = map[string]*phoneAsk{}
+	}
+	s.phoneAsks[id] = a
+	s.pluginEventLocked("phone.ask", map[string]any{"id": id})
 	s.mu.Unlock()
-	for _, c := range viewers {
-		answer, ok := s.deviceRequest(ctx, sess, c, "plugin.request", map[string]any{
-			"plugin": "hermes-android", "name": "location", "payload": map[string]any{"why": why},
-		})
-		if !ok {
-			continue // declined: the next viewer
+	defer func() {
+		s.mu.Lock()
+		delete(s.phoneAsks, id)
+		s.mu.Unlock()
+	}()
+	timer := time.NewTimer(150 * time.Second)
+	defer timer.Stop()
+	select {
+	case r := <-a.answer:
+		return r
+	case <-timer.C:
+	case <-ctx.Done():
+	}
+	return nil
+}
+
+func (s *Server) phoneAskCall(method string, params json.RawMessage) (any, *rpcError) {
+	var p struct {
+		ID    string          `json:"id"`
+		OK    *bool           `json:"ok"`
+		Value json.RawMessage `json:"value"`
+		Error string          `json:"error"`
+	}
+	if json.Unmarshal(params, &p) != nil {
+		return nil, &rpcError{Code: -32602, Message: "bad params"}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a := s.phoneAsks[p.ID]
+	if method == "phone_ask" {
+		if a == nil {
+			return map[string]any{"error": "no such ask"}, nil
 		}
-		var r struct {
-			OK    bool   `json:"ok"`
-			Error string `json:"error"`
-			Value struct {
-				Latitude  float64 `json:"latitude"`
-				Longitude float64 `json:"longitude"`
-				Address   string  `json:"address"`
-			} `json:"value"`
+		return map[string]any{"ask": map[string]any{"id": p.ID, "name": a.name, "payload": a.payload, "session_id": a.sessionID, "expires_in_s": 150}}, nil
+	}
+	if a == nil || p.OK == nil || (*p.OK && len(p.Value) == 0) || (!*p.OK && p.Error == "") {
+		return map[string]any{"error": "no such ask, or a bad answer"}, nil
+	}
+	delete(s.phoneAsks, p.ID)
+	out, _ := json.Marshal(map[string]any{"ok": *p.OK, "value": p.Value, "error": p.Error})
+	a.answer <- out
+	return map[string]any{"answered": true}, nil
+}
+
+// phoneTurn's reply for a phone tool's answer.
+func phoneReply(name string, answer json.RawMessage) string {
+	if answer == nil {
+		return "No phone answered."
+	}
+	var r struct {
+		OK    bool            `json:"ok"`
+		Error string          `json:"error"`
+		Value json.RawMessage `json:"value"`
+	}
+	if json.Unmarshal(answer, &r) != nil {
+		return "Your phone's answer made no sense."
+	}
+	if !r.OK {
+		return "Your phone didn't share it: " + r.Error
+	}
+	if name == "location" {
+		var v struct {
+			Latitude  float64 `json:"latitude"`
+			Longitude float64 `json:"longitude"`
+			Address   string  `json:"address"`
+			Place     string  `json:"place"`
 		}
-		if json.Unmarshal(answer, &r) != nil {
-			return "Your phone's answer made no sense."
-		}
-		if !r.OK {
-			return "Your phone didn't share it: " + r.Error
-		}
-		where := fmt.Sprintf("You're at %.4f, %.4f", r.Value.Latitude, r.Value.Longitude)
-		if a := strings.TrimSpace(r.Value.Address); a != "" {
+		_ = json.Unmarshal(r.Value, &v)
+		where := fmt.Sprintf("You're at %.4f, %.4f", v.Latitude, v.Longitude)
+		if a := strings.TrimSpace(v.Address); a != "" {
 			where += " (" + a + ")"
+		}
+		if v.Place != "" {
+			where += ", at " + v.Place
 		}
 		return where + "."
 	}
-	return "No phone answered."
+	if name == "photo" {
+		var v struct {
+			Mime string `json:"mime"`
+			Data string `json:"data_base64"`
+		}
+		_ = json.Unmarshal(r.Value, &v)
+		return fmt.Sprintf("Got a photo: %s, %d characters of base64.", v.Mime, len(v.Data))
+	}
+	return "Phone " + name + ": " + string(r.Value)
+}
+
+func (s *Server) whereTurn(ctx context.Context, sess *session, why string) string {
+	return phoneReply("location", s.askPhone(ctx, sess, "location", map[string]any{"why": why}, true))
+}
+
+// askTurn runs "<name> <json payload>" as a phone tool's call.
+func (s *Server) askTurn(ctx context.Context, sess *session, args string, viewers bool) string {
+	name, raw, _ := strings.Cut(strings.TrimSpace(args), " ")
+	payload := map[string]any{}
+	if strings.TrimSpace(raw) != "" && json.Unmarshal([]byte(raw), &payload) != nil {
+		return "That ask's payload isn't JSON."
+	}
+	return phoneReply(name, s.askPhone(ctx, sess, name, payload, viewers))
 }

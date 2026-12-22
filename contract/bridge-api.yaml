@@ -720,6 +720,68 @@ paths:
           description: No tracker by that ref (error `not_found`)
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "503": { $ref: "#/components/responses/Error" }
+  /v1/phone/asks/{id}:
+    get:
+      summary: What a routine asks this phone, by the id its push carried
+      description: >-
+        A phone tool of the hermes-android plugin, called with no app showing its thread (a routine's
+        run), waits on its ask and has the bridge push its id (kind phone). The phone reads it here
+        through the plugin (phone_ask), and answers below. Gone once answered or timed out.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, pattern: "^[0-9a-f]{16}$" } }
+      responses:
+        "200":
+          description: The ask
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, name, payload, session_id, expires_in_s]
+                properties:
+                  id: { type: string }
+                  name: { type: string, enum: [location, alarm, calendar_events, add_calendar_event] }
+                  payload: { type: object, description: "The tool's arguments, as phone.py's payload() gives them; why is the line to show." }
+                  session_id: { type: string }
+                  expires_in_s: { type: integer }
+        "404":
+          description: No such ask waiting (error `not_found`)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "502": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /v1/phone/asks/{id}/answer:
+    post:
+      summary: The phone's answer to a routine's ask
+      description: >-
+        Signed with the device key (any of the device's keys): the answer is data for the tool that
+        asked, never an approval. The first answer settles the ask; later ones get 404.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, pattern: "^[0-9a-f]{16}$" } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  additionalProperties: false
+                  required: [ok, value]
+                  properties:
+                    ok: { const: true }
+                    value: { type: object, description: "At most 512 KiB, in the ability's shape (docs/device.md)." }
+                - type: object
+                  additionalProperties: false
+                  required: [ok, error]
+                  properties:
+                    ok: { const: false }
+                    error: { type: string, minLength: 1, maxLength: 500 }
+      responses:
+        "204": { description: Answered }
+        "400": { $ref: "#/components/responses/Error" }
+        "404":
+          description: The ask isn't waiting any more (error `not_found`)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "502": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /v1/main:
     get:
       summary: Current session ID behind the Matrix DM

@@ -24,7 +24,26 @@ const (
 )
 
 // shape is an object's exact keys. A nested object is a shape of its own.
-type shape map[string]any // kind or shape
+type shape map[string]any // kind, shape or list
+
+// list is an array of at most max objects of one shape.
+type list struct {
+	of  shape
+	max int
+}
+
+func (l list) fits(v any) bool {
+	items, ok := v.([]any)
+	if !ok || len(items) > l.max {
+		return false
+	}
+	for _, it := range items {
+		if !l.of.fits(it) {
+			return false
+		}
+	}
+	return true
+}
 
 // fits reports whether v is an object with only shape's keys, each of its kind.
 func (s shape) fits(v any) bool {
@@ -43,6 +62,10 @@ func (s shape) fits(v any) bool {
 				return false
 			}
 		case shape:
+			if !w.fits(val) {
+				return false
+			}
+		case list:
 			if !w.fits(val) {
 				return false
 			}

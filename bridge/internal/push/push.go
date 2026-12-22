@@ -27,9 +27,15 @@ const (
 	KindResolved Kind = "resolved"
 	// KindProgress: a progress tracker changed; Ref names it. The phone shows it only if it's pinned.
 	KindProgress Kind = "progress"
+	// KindPhone: a routine asks this phone for something (internal/phoneasks); RequestID is the
+	// ask's id, which the phone reads through the bridge.
+	KindPhone Kind = "phone"
 )
 
 var progressRef = regexp.MustCompile(`^[0-9a-f]{16}$`)
+
+// phoneAsk is a routine's ask's id, as the plugin mints it (phone.py).
+var phoneAsk = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
 // Version is the payload version.
 const Version = 1
@@ -47,7 +53,7 @@ type Payload struct {
 
 // HighPriority reports whether the payload should wake the device immediately.
 func (p Payload) HighPriority() bool {
-	return p.Kind == KindQuestion || p.Kind == KindApproval || p.Kind == KindResolved
+	return p.Kind == KindQuestion || p.Kind == KindApproval || p.Kind == KindResolved || p.Kind == KindPhone
 }
 
 // Data returns the payload as a flat string map, the form FCM data messages require.
@@ -81,6 +87,10 @@ func (p Payload) Validate() error {
 	case KindDone, KindError, KindDelivery:
 		if p.SessionID == "" {
 			return fmt.Errorf("%s requires session_id", p.Kind)
+		}
+	case KindPhone:
+		if !phoneAsk.MatchString(p.RequestID) {
+			return errors.New("phone requires a 16-hex-digit request_id")
 		}
 	case KindProgress:
 		if !progressRef.MatchString(p.Ref) {

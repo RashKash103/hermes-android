@@ -16,7 +16,7 @@
       "const": 1
     },
     "kind": {
-      "description": "question/approval: a pending server request needs the operator. done: a run finished with no foreground client. error: a run failed. delivery: new proactive output in Main. resolved: a pending request was answered elsewhere; clear its notification. progress: a progress tracker changed; the app shows it only if it's pinned there.",
+      "description": "question/approval: a pending server request needs the operator. done: a run finished with no foreground client. error: a run failed. delivery: new proactive output in Main. resolved: a pending request was answered elsewhere; clear its notification. progress: a progress tracker changed; the app shows it only if it's pinned there. phone: a routine asks this phone for something; request_id is the ask's id, read through GET /v1/phone/asks/{id}.",
       "enum": [
         "question",
         "approval",
@@ -24,7 +24,8 @@
         "error",
         "delivery",
         "resolved",
-        "progress"
+        "progress",
+        "phone"
       ]
     },
     "id": {
@@ -99,6 +100,20 @@
       "then": {
         "required": [
           "ref"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "phone"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "request_id"
         ]
       }
     }

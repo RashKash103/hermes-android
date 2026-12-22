@@ -46,6 +46,7 @@ import (
 	"github.com/RashKash103/hermes-android/bridge/internal/keys"
 	"github.com/RashKash103/hermes-android/bridge/internal/mainthread"
 	"github.com/RashKash103/hermes-android/bridge/internal/memwrites"
+	"github.com/RashKash103/hermes-android/bridge/internal/phoneasks"
 	"github.com/RashKash103/hermes-android/bridge/internal/proxy"
 	"github.com/RashKash103/hermes-android/bridge/internal/push"
 	"github.com/RashKash103/hermes-android/bridge/internal/store"
@@ -232,6 +233,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 		Approvals:  &approvals.Responder{Dialer: dialer},
 		Threads:    &threads.Client{Dialer: dialer, ApprovalOpen: watcher.ApprovalOpen},
 		Memory:     &memwrites.Store{Home: cfg.HermesHome, Dialer: dialer},
+		PhoneAsks:  &phoneasks.Store{Dialer: dialer},
 		Hermes:     &hermesadmin.Client{Dialer: dialer},
 		Refresher:  &hermesadmin.Client{Dialer: dialer},
 		Installer:  inst,

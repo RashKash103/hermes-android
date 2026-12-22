@@ -352,6 +352,16 @@ func (w *Watcher) event(e gateway.EventParams) {
 			p.SessionID = v.SessionID
 		}
 		w.progressChanged(p, v.Status)
+	case "phone.ask":
+		// A routine asks a phone for something; the phone reads what through the bridge.
+		var v struct {
+			ID string `json:"id"`
+		}
+		if json.Unmarshal(e.Payload, &v) != nil || !progressRef.MatchString(v.ID) {
+			return
+		}
+		w.Log.Info("phone asked", "ask", v.ID)
+		w.send(push.Payload{V: push.Version, Kind: push.KindPhone, ID: "phone:" + v.ID, RequestID: v.ID})
 	case "turn.ended":
 		var v struct {
 			SessionID string `json:"session_id"`

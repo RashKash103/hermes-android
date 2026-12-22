@@ -56,7 +56,8 @@ type Options struct {
 
 // Server is a running fake gateway.
 type Server struct {
-	pictures   []fakePicture // made through the plugin's make_image, newest last
+	phoneAsks  map[string]*phoneAsk // a routine's asks waiting on a phone in the background (phonetools.go)
+	pictures   []fakePicture        // made through the plugin's make_image, newest last
 	procCount  int
 	vanished   map[string]bool // session and text of each "/vanish" turn dropped once
 	added      []release       // releases added through the "/releases" dashboard's form

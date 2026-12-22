@@ -31,6 +31,7 @@ import (
 	"github.com/RashKash103/hermes-android/bridge/internal/installer"
 	"github.com/RashKash103/hermes-android/bridge/internal/mainthread"
 	"github.com/RashKash103/hermes-android/bridge/internal/memwrites"
+	"github.com/RashKash103/hermes-android/bridge/internal/phoneasks"
 	"github.com/RashKash103/hermes-android/bridge/internal/proxy"
 	"github.com/RashKash103/hermes-android/bridge/internal/push"
 	"github.com/RashKash103/hermes-android/bridge/internal/store"
@@ -44,6 +45,17 @@ type env struct {
 	fake   *fakegateway.Server
 	server *httptest.Server
 	api    *api.Server
+	pushes chan push.Payload // what the inbox would push, to any phone
+}
+
+type recorder chan push.Payload
+
+func (r recorder) Notify(_ context.Context, p push.Payload) error {
+	select {
+	case r <- p:
+	default:
+	}
+	return nil
 }
 
 func newEnv(t *testing.T) *env {
@@ -65,7 +77,8 @@ func newEnv(t *testing.T) *env {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	dialer := &gateway.Dialer{Control: &gateway.Control{SocketPath: fake.SocketPath()}}
-	watcher := &inbox.Watcher{Dialer: dialer, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Retry: 20 * time.Millisecond}
+	pushes := make(chan push.Payload, 64)
+	watcher := &inbox.Watcher{Dialer: dialer, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Retry: 20 * time.Millisecond, Push: recorder(pushes)}
 	wctx, stop := context.WithCancel(ctx)
 	t.Cleanup(stop)
 	go watcher.Run(wctx)
@@ -80,6 +93,7 @@ func newEnv(t *testing.T) *env {
 		Approvals:   &approvals.Responder{Dialer: dialer},
 		Threads:     &threads.Client{Dialer: dialer},
 		Memory:      &memwrites.Store{Home: dir, Dialer: dialer},
+		PhoneAsks:   &phoneasks.Store{Dialer: dialer},
 		Hermes:      &hermesadmin.Client{Dialer: dialer},
 		Installer:   &installer.Hermes{Dialer: dialer},
 		Store:       st,
@@ -94,7 +108,7 @@ func newEnv(t *testing.T) *env {
 	}
 	srv := httptest.NewServer(a.Handler())
 	t.Cleanup(srv.Close)
-	return &env{t: t, store: st, fake: fake, server: srv, api: a}
+	return &env{t: t, store: st, fake: fake, server: srv, api: a, pushes: pushes}
 }
 
 type device struct {

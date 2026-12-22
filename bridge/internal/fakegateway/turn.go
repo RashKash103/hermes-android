@@ -404,6 +404,17 @@ func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen in
 			return
 		}
 	}
+	if i := strings.Index(text, "/ask-later "); i >= 0 {
+		if !stream(s.askTurn(ctx, sess, text[i+len("/ask-later "):], false)) {
+			cancelled()
+			return
+		}
+	} else if i := strings.Index(text, "/ask "); i >= 0 {
+		if !stream(s.askTurn(ctx, sess, text[i+len("/ask "):], true)) {
+			cancelled()
+			return
+		}
+	}
 	if i := strings.Index(text, "/where "); i >= 0 {
 		if !stream(s.whereTurn(ctx, sess, strings.TrimSpace(text[i+len("/where "):]))) {
 			cancelled()

@@ -14,8 +14,17 @@ import (
 
 // phoneToolResults are each phone tool's value, as the app answers it.
 var phoneToolResults = map[string]shape{
-	"location": {"latitude": num, "longitude": num, "accuracy_m": num, "age_s": num, "address": str},
+	"location": {"latitude": num, "longitude": num, "accuracy_m": num, "age_s": num, "address": str, "place": str},
+	"alarm":    {"time": str, "label": str, "set_in": str},
+	"calendar_events": {"events": list{shape{
+		"title": str, "start": str, "end": str, "all_day": boolean, "location": str, "calendar": str,
+	}, 200}},
+	"add_calendar_event": {"title": str, "start": str, "end": str, "calendar": str},
+	"photo":              {"mime": str, "name": str, "data_base64": str},
 }
+
+// maxPhotoBase64 bounds a photo's bytes in its answer: 12 MB of picture as base64.
+const maxPhotoBase64 = 16 << 20
 
 // ownPlugin is this app's plugin id in Hermes.
 const ownPlugin = "hermes-android"
@@ -49,6 +58,13 @@ func phoneToolResultOK(name string, r any) bool {
 	errText, hasErr := m["error"].(string)
 	_, hasValue := m["value"]
 	if ok {
+		if v, isPhoto := m["value"].(map[string]any); isPhoto && name == "photo" {
+			data, _ := v["data_base64"].(string)
+			mime, _ := v["mime"].(string)
+			if data == "" || len(data) > maxPhotoBase64 || (mime != "image/jpeg" && mime != "image/png" && mime != "image/webp") {
+				return false
+			}
+		}
 		return hasValue && !hasErr
 	}
 	return hasErr && errText != "" && len(errText) <= 500 && !hasValue

@@ -875,13 +875,44 @@ def _progress_dir() -> str:
 _ctx = None
 
 
-def phone_location(args=None, session_id=None, **_ignored) -> str:
-    """The ``phone_location`` tool (phone.py): asks the phone showing the thread where it is."""
-    try:
-        return _submodule("phone").location(_ctx, args, session_id)
-    except Exception:
-        logger.warning("hermes-android: phone_location failed", exc_info=True)
-        return json.dumps({"error": "couldn't ask the phone"})
+_phone_waiting = None
+
+
+def _waiting():
+    """The asks routines made with no app showing their thread (phone.py)."""
+    global _phone_waiting
+    if _phone_waiting is None:
+        # An id only: the bridge pushes it, and the phone reads the ask through the bridge.
+        _phone_waiting = _submodule("phone").Waiting(lambda ask_id: _broadcast("phone.ask", {"id": ask_id}))
+    return _phone_waiting
+
+
+def _phone_tool(name: str):
+    def handler(args=None, session_id=None, **_ignored) -> str:
+        try:
+            return _submodule("phone").call(_ctx, _waiting(), name, args, session_id,
+                                            os.path.join(_home(), PLUGIN_ID, "phone-photos"))
+        except Exception:
+            logger.warning("hermes-android: phone tool %s failed", name, exc_info=True)
+            return json.dumps({"error": "couldn't ask the phone"})
+    return handler
+
+
+phone_location = _phone_tool("location")
+
+
+def phone_ask(params=None, **_ignored) -> dict:
+    """``plugin.hermes-android.phone_ask {id}``: a routine's waiting ask, for the bridge to hand a phone."""
+    ask = _waiting().describe((params or {}).get("id") if isinstance(params, dict) else None)
+    return {"ask": ask} if ask else {"error": "no such ask"}
+
+
+def phone_answer(params=None, **_ignored) -> dict:
+    """``plugin.hermes-android.phone_answer {id, ok, value|error}``: a phone's answer, through the bridge."""
+    if not isinstance(params, dict):
+        return {"error": "bad answer"}
+    answer = {k: params[k] for k in ("ok", "value", "error") if k in params}
+    return {"answered": True} if _waiting().answer(params.get("id"), answer) else {"error": "no such ask, or a bad answer"}
 
 
 def show_progress(args=None, session_id=None, **_ignored) -> str:
@@ -1209,9 +1240,15 @@ def register(ctx) -> None:
         description="Show the user a progress bar over this thread in the Android app, and keep it current.",
         emoji="📶", default_platforms=("cli",),
     )
-    ctx.register_tool(
-        name="phone_location", toolset="hermes-android", schema=_submodule("phone").LOCATION_SCHEMA, handler=phone_location,
-        description="Ask the user's phone where it is, after the user allows it there.",
-        emoji="📍", default_platforms=("cli",),
-    )
+    phone = _submodule("phone")
+    for name, schema, emoji in (("location", phone.LOCATION_SCHEMA, "📍"), ("alarm", phone.ALARM_SCHEMA, "⏰"),
+                                ("calendar_events", phone.CALENDAR_EVENTS_SCHEMA, "📅"),
+                                ("add_calendar_event", phone.ADD_CALENDAR_EVENT_SCHEMA, "📅"), ("photo", phone.PHOTO_SCHEMA, "🖼️")):
+        # Every platform: a routine's run is a cron session, and asks the phone in the background.
+        ctx.register_tool(
+            name=schema["name"], toolset="hermes-android-phone", schema=schema, handler=_phone_tool(name),
+            description=schema["description"].split(". ")[0] + ".", emoji=emoji,
+        )
+    ctx.register_rpc("phone_ask", phone_ask)
+    ctx.register_rpc("phone_answer", phone_answer)
 
