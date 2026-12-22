@@ -93,6 +93,20 @@ ANDROID_SERIAL=emulator-5554 scripts/enroll-fingerprint.sh
 ANDROID_SERIAL=emulator-5554 scripts/e2e.sh
 ```
 
+A full run takes about half an hour. While working on a few screens, run only their steps:
+`E2E_ONLY` is a pattern over the steps' titles (the `== ` lines it prints), case ignored. After the
+setup each picked step starts from its own screen (`start_of` in the script), and a step that
+needs another's screen or data (`prev`, `needs_of`) brings it along. It takes a few minutes, on an
+emulator that's already running: no need to wipe it first.
+
+```sh
+ANDROID_SERIAL=emulator-5554 E2E_ONLY="voice settings|on this phone" scripts/e2e.sh
+```
+
+A new step is a function after the others, with its title in `STEPS`; give it a start in
+`start_of` (the default is the "Plan the garden" thread) and, if it uses what an earlier step made,
+an entry in `needs_of`. GitHub runs every step on each push.
+
 To try things by hand instead:
 
 Run fake-hermes and the bridge as in the [README](../README.md#quick-start-no-hermes-needed),

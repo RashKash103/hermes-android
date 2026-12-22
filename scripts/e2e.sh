@@ -179,6 +179,26 @@ leave() {
   fail "Back doesn't leave \"$1\""
 }
 
+# Long-presses the row called $1.
+long_press() {
+  local row
+  row=$(dump | grep -o "<node[^>]*text=\"$1\"[^>]*>" | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' ') || true
+  [ -n "$row" ] || fail "no \"$1\" row to long-press"
+  # shellcheck disable=SC2086 # split into the four coordinates
+  set -- $row
+  adb shell input swipe $((($1 + $3) / 2)) $((($2 + $4) / 2)) $((($1 + $3) / 2)) $((($2 + $4) / 2)) 800
+}
+# Renames the long-pressed row's thread to $1 (adb's %s for a space).
+rename_to() {
+  wait_for 'text="Rename"' 15
+  tap "Rename"
+  wait_for 'text="Title"' 15
+  adb shell input keyevent KEYCODE_MOVE_END
+  for _ in $(seq 40); do adb shell input keyevent KEYCODE_DEL; done
+  type_text "$1"
+  tap "Rename"
+}
+
 echo "== Building the bridge and the fake gateway"
 (cd "$root/bridge" && go build -o "$work/bridge" ./cmd/hermes-android-bridge && go build -o "$work/fake-hermes" ./cmd/fake-hermes)
 mkdir -p "$work/home"
@@ -208,7 +228,11 @@ wait_for 'text="Pair"' 30
 tap "Pair"
 wait_for "Plan the garden" 60
 
-echo "== A message and its streamed reply"
+# The steps, each a function, run in order by the runner below (E2E_ONLY runs a few). Each ends
+# with return 0: a closing check like `grep ... && fail` returns 1 when it passes.
+STEPS=()
+STEPS+=("A message and its streamed reply")
+step_0() {
 tap "Plan the garden"
 wait_for "Message Hermes" 30
 tap "Message Hermes"
@@ -216,8 +240,11 @@ tap "Message Hermes"
 type_text "7731"
 tap "Send"
 wait_for "You said: 7731" 60
+return 0
+}
 
-echo "== A ::preview page inside the reply, and a prompt it sends"
+STEPS+=("A ::preview page inside the reply, and a prompt it sends")
+step_1() {
 tap "Message Hermes"
 type_text "7735%s/preview"
 tap "Send"
@@ -227,8 +254,11 @@ hide_keyboard
 wait_for "21°C" 30
 tap "Tomorrow"
 wait_for "You said: And tomorrow?" 60
+return 0
+}
 
-echo "== The preview pane: a page Hermes opened, offline until a site is allowed"
+STEPS+=("The preview pane: a page Hermes opened, offline until a site is allowed")
+step_2() {
 tap "Message Hermes"
 type_text "7737%s/pane"
 tap "Send"
@@ -244,8 +274,11 @@ wait_for "No reading" 30
 sleep 2
 if grep -qF "api.station.example" <<<"$(dump)"; then fail "the allowed site was asked for again"; fi
 tap "Close"
+return 0
+}
 
-echo "== An approval, answered with biometrics"
+STEPS+=("An approval, answered with biometrics")
+step_3() {
 tap "Message Hermes"
 type_text "7732%s/approve"
 tap "Send"
@@ -258,8 +291,11 @@ until grep -qF "You said: 7732" <<<"$(dump)"; do
   adb emu finger touch 1 >/dev/null 2>&1 || true
   sleep 2
 done
+return 0
+}
 
-echo "== A progress tracker over the composer, pinned"
+STEPS+=("A progress tracker over the composer, pinned")
+step_4() {
 tap "Message Hermes"
 type_text "7733%s/progress"
 tap "Send"
@@ -295,8 +331,11 @@ tap "Message Hermes"
 type_text "7734%s/progress%sdone"
 tap "Send"
 wait_for "Merged and deployed" 60
+return 0
+}
 
-echo "== A live dashboard, redrawn by its own script with no turn"
+STEPS+=("A live dashboard, redrawn by its own script with no turn")
+step_5() {
 hide_keyboard
 tap "Message Hermes"
 type_text "7736%s/live"
@@ -317,8 +356,11 @@ wait_for "Reading 3 for Lisbon" 30
 wait_for 'text="City: Lisbon"' 15
 tap "Close"
 sleep 1
+return 0
+}
 
-echo "== A thread opened again: its dashboard is still a card, and a working one shows the turtle"
+STEPS+=("A thread opened again: its dashboard is still a card, and a working one shows the turtle")
+step_6() {
 hide_keyboard
 tap "Message Hermes"
 # /hold works until the "release" file is there: however slow the emulator, the turtle can be seen.
@@ -354,8 +396,11 @@ for _ in 1 2 3 4 5 6; do
   sleep 1
 done
 wait_for 'text="City air"' 10
+return 0
+}
 
-echo "== Repeat on a loop, built in a sheet and sent as /loop"
+STEPS+=("Repeat on a loop, built in a sheet and sent as /loop")
+step_7() {
 tap "More options"
 tap "Repeat on a loop"
 wait_for 'text="Each time, Hermes should"' 15
@@ -366,17 +411,23 @@ tap "Every hour"
 tap "Start loop"
 wait_for "Loop every 1 h" 30
 wait_for "Loop started: Water the tomatoes" 30
+return 0
+}
 
-echo "== A thread's menu asks twice before unpairing, as Settings does"
+STEPS+=("A thread's menu asks twice before unpairing, as Settings does")
+step_8() {
 tap "More options"
 tap "Unpair this phone"
 wait_for 'text="Unpair this phone?"' 15
 tap "Keep paired"
 sleep 1
 grep -qF 'text="Unpair this phone?"' <<<"$(dump)" && fail "the unpair dialog stayed after Keep paired"
-grep -qF 'text="City air"' <<<"$(dump)" || fail "Keep paired left the thread"
+grep -qF 'Message Hermes' <<<"$(dump)" || fail "Keep paired left the thread"
+return 0
+}
 
-echo "== A picture shared in, shown in the message, and again from Hermes once this phone's copy is gone"
+STEPS+=("A picture shared in, shown in the message, and again from Hermes once this phone's copy is gone")
+step_9() {
 # A file in the app's own storage, shared by file://: a shell intent can't grant a content:// read.
 # run-as needs a debuggable app, so the minified one skips this.
 if adb shell run-as "$package" true >/dev/null 2>&1; then
@@ -425,8 +476,11 @@ PY
 else
   echo "   (skipped: run-as needs a debuggable app)"
 fi
+return 0
+}
 
-echo "== Ask Hermes about text selected in another app"
+STEPS+=("Ask Hermes about text selected in another app")
+step_10() {
 hide_keyboard
 adb shell am start -a android.intent.action.PROCESS_TEXT -t text/plain \
   --es android.intent.extra.PROCESS_TEXT "'Ferry leaves 07:40 from pier 3'" \
@@ -437,7 +491,7 @@ wait_for "&gt; Ferry leaves 07:40 from pier 3" 30
 hide_keyboard
 # The assistant: Android offers Hermes for long-press power once it handles ACTION_ASSIST. Made the
 # assistant, the app opens a new thread when Android sends it.
-adb shell cmd package query-activities -a android.intent.action.ASSIST | grep -qF "$package" ||
+grep -qF "$package" <<<"$(adb shell cmd package query-activities -a android.intent.action.ASSIST)" ||
   fail "Android doesn't offer Hermes as the assistant"
 adb shell cmd role add-role-holder android.app.role.ASSISTANT "$package" >/dev/null 2>&1 || true
 adb shell am start -a android.intent.action.ASSIST --ez android.intent.extra.ASSIST_INPUT_HINT_KEYBOARD true \
@@ -445,8 +499,11 @@ adb shell am start -a android.intent.action.ASSIST --ez android.intent.extra.ASS
 wait_for 'text="Message Hermes"' 30
 grep -qF "Ferry leaves" <<<"$(dump)" && fail "the assistant opened the old draft rather than a new thread"
 hide_keyboard
+return 0
+}
 
-echo "== A routine's runs as one timeline"
+STEPS+=("A routine's runs as one timeline")
+step_11() {
 hide_keyboard
 # Back to the thread list, and no further: Back there would leave the app.
 for _ in 1 2 3; do
@@ -455,8 +512,11 @@ for _ in 1 2 3; do
   sleep 1
 done
 wait_for 'text="Search threads"' 30
+return 0
+}
 
-echo "== Search finds what was said, not just titles"
+STEPS+=("Search finds what was said, not just titles")
+step_12() {
 tap "Search threads"
 type_text "7738"
 hide_keyboard
@@ -467,8 +527,11 @@ wait_for 'text="Search threads"' 15
 # Routines is a tab of its own.
 tap "Routines"
 wait_for "Morning brief" 30
+return 0
+}
 
-echo "== A routine's whole instruction, and one-offs kept apart"
+STEPS+=("A routine's whole instruction, and one-offs kept apart")
+step_13() {
 # Hermes' list sends only 100 characters; the plugin's cron_jobs gives the rest. Closed, the card
 # draws only its first lines (screen readers still get it all), with Show all under them.
 wait_for "stay silent if there" 15
@@ -480,8 +543,11 @@ scroll_to "Show one-offs, 2"
 tap "Show one-offs, 2"
 scroll_to "Dentist reminder"
 scroll_to "Check the parcel"
+return 0
+}
 
-echo "== A place for an arrival routine, read from where the phone is"
+STEPS+=("A place for an arrival routine, read from where the phone is")
+step_14() {
 adb shell pm grant "$package" android.permission.ACCESS_FINE_LOCATION
 # The emulator's `geo fix` reaches GPS only while something listens; Android's test providers hold a
 # place for every provider instead (the shell may mock locations once allowed to).
@@ -510,8 +576,11 @@ tap "Morning brief"
 # The newest run's reply, through the plugin's cron_runs and the run's transcript.
 wait_for "Clear skies" 30
 wait_for "nothing new" 10
+return 0
+}
 
-echo "== Runs stay out of Recent"
+STEPS+=("Runs stay out of Recent")
+step_15() {
 # Back to the list of routines, where the tabs show again, then to Threads.
 adb shell input keyevent KEYCODE_BACK
 wait_for 'text="Library"' 15
@@ -521,8 +590,11 @@ wait_for 'text="Search threads"' 30
 adb shell input swipe 540 700 540 1700 400
 sleep 3
 grep -qF 'text="Morning brief"' <<<"$(dump)" && fail "a routine's run is listed as a thread"
+return 0
+}
 
-echo "== Archive a thread, and put it back"
+STEPS+=("Archive a thread, and put it back")
+step_16() {
 # Swipe it toward the start: it leaves the list, and the snackbar offers Undo.
 row=$(dump | grep -o '<node[^>]*text="Plan the garden"[^>]*>' | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' ') || true
 [ -n "$row" ] || fail "no Plan the garden row to swipe"
@@ -542,8 +614,11 @@ wait_for "Back in Threads" 15
 adb shell input keyevent KEYCODE_BACK
 wait_for 'text="Search threads"' 15
 wait_for 'text="Plan the garden"' 30
+return 0
+}
 
-echo "== Hide a thread, find it under Hidden, and show it again"
+STEPS+=("Hide a thread, find it under Hidden, and show it again")
+step_17() {
 row=$(dump | grep -o '<node[^>]*text="Plan the garden"[^>]*>' | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' ') || true
 [ -n "$row" ] || fail "no Plan the garden row to long-press"
 # shellcheck disable=SC2086 # split into the four coordinates
@@ -566,27 +641,11 @@ sleep 2
 grep -qF 'Hidden · ' <<<"$(dump)" && fail "the Hidden section stayed after showing its only thread"
 adb shell input swipe 540 800 540 1700 300
 wait_for 'text="Plan the garden"' 15
+return 0
+}
 
-echo "== Rename a thread and pin it, as Hermes' own sidebar does"
-# Long-presses the row called $1.
-long_press() {
-  local row
-  row=$(dump | grep -o "<node[^>]*text=\"$1\"[^>]*>" | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' ') || true
-  [ -n "$row" ] || fail "no \"$1\" row to long-press"
-  # shellcheck disable=SC2086 # split into the four coordinates
-  set -- $row
-  adb shell input swipe $((($1 + $3) / 2)) $((($2 + $4) / 2)) $((($1 + $3) / 2)) $((($2 + $4) / 2)) 800
-}
-# Renames the long-pressed row's thread to $1 (adb's %s for a space).
-rename_to() {
-  wait_for 'text="Rename"' 15
-  tap "Rename"
-  wait_for 'text="Title"' 15
-  adb shell input keyevent KEYCODE_MOVE_END
-  for _ in $(seq 40); do adb shell input keyevent KEYCODE_DEL; done
-  type_text "$1"
-  tap "Rename"
-}
+STEPS+=("Rename a thread and pin it, as Hermes' own sidebar does")
+step_18() {
 long_press "Plan the garden"
 rename_to "Tomato%sbeds"
 wait_for 'text="Tomato beds"' 30
@@ -603,8 +662,11 @@ grep -qF 'content-desc="Pinned"' <<<"$(dump)" && fail "the thread still shows as
 long_press "Tomato beds"
 rename_to "Plan%sthe%sgarden"
 wait_for 'text="Plan the garden"' 30
+return 0
+}
 
-echo "== Mark a thread unread; opening it reads it again, in Hermes"
+STEPS+=("Mark a thread unread; opening it reads it again, in Hermes")
+step_19() {
 long_press "Plan the garden"
 wait_for 'text="Mark as unread"' 15
 tap "Mark as unread"
@@ -612,8 +674,11 @@ wait_for 'content-desc="Unread"' 30
 tap "Plan the garden"
 # Earlier steps wrote here too: the thread opens at its newest message.
 wait_for 'text="You said: 7738 /hold"' 30
+return 0
+}
 
-echo "== Compress the thread, then start it over, with the turtle"
+STEPS+=("Compress the thread, then start it over, with the turtle")
+step_20() {
 tap "More options"
 wait_for 'text="Compress"' 15
 tap "Compress"
@@ -632,8 +697,11 @@ wait_for 'text="A fresh start"' 60
 tap "Done"
 sleep 2
 grep -qF "7738 /hold" <<<"$(dump)" && fail "the thread kept its conversation after starting over"
+return 0
+}
 
-echo "== Call Hermes on the thread; the emulator's mic is silent, so it listens until hung up"
+STEPS+=("Call Hermes on the thread; the emulator's mic is silent, so it listens until hung up")
+step_21() {
 adb shell pm grant "$package" android.permission.RECORD_AUDIO
 tap "Call Hermes"
 wait_for 'text="Listening"' 30
@@ -652,8 +720,11 @@ wait_for 'text="Plan the garden"' 30
 # Read by now: opened above, and the dot goes once Hermes has it.
 for _ in $(seq 15); do grep -qF 'content-desc="Unread"' <<<"$(dump)" || break; sleep 1; done
 grep -qF 'content-desc="Unread"' <<<"$(dump)" && fail "the thread still shows as unread after it was opened"
+return 0
+}
 
-echo "== Library and Settings tabs"
+STEPS+=("The Library tab: a dashboard Hermes kept")
+step_22() {
 tap "Library"
 # The plugin's artifact list, through the bridge. The filter picked above didn't change what's kept.
 wait_for 'text="City air"' 30
@@ -663,22 +734,11 @@ tap "City air"
 wait_for " for Oslo" 30
 tap "Close"
 wait_for 'text="Library"' 15
+return 0
+}
 
-echo "== A picture made by Hermes' image tool, kept in the Library and saved to Photos"
-tap "Make a picture"
-wait_for 'text="Describe it"' 15
-tap "Describe it"
-type_text "A%sturtle%sreading"
-hide_keyboard
-tap "Wide"
-tap "Make it"
-wait_for 'text="Save to Photos"' 60
-tap "Save to Photos"
-wait_for "Saved to Photos" 15
-adb shell content query --uri content://media/external/images/media --projection _display_name | grep -q "hermes-p_" \
-  || fail "the picture isn't in Photos"
-tap "Close"
-wait_for 'text="Pictures"' 15
+STEPS+=("A dashboard in the Library, archived, restored and deleted")
+step_23() {
 # Put away, back again, then deleted from Hermes for good.
 tap "More for City air"
 wait_for 'text="Archive"' 15
@@ -701,6 +761,30 @@ while grep -qF "City air" <<<"$(dump)"; do
   ((SECONDS < deadline)) || fail "the deleted dashboard is still in the library"
   sleep 1
 done
+return 0
+}
+
+STEPS+=("A picture made by Hermes' image tool, kept in the Library and saved to Photos")
+step_24() {
+tap "Make a picture"
+wait_for 'text="Describe it"' 15
+tap "Describe it"
+type_text "A%sturtle%sreading"
+hide_keyboard
+tap "Wide"
+tap "Make it"
+wait_for 'text="Save to Photos"' 60
+tap "Save to Photos"
+wait_for "Saved to Photos" 15
+grep -q "hermes-p_" <<<"$(adb shell content query --uri content://media/external/images/media --projection _display_name)" \
+  || fail "the picture isn't in Photos"
+tap "Close"
+wait_for 'text="Pictures"' 15
+return 0
+}
+
+STEPS+=("Memory to review, from Settings")
+step_25() {
 tap "Settings"
 # The Hermes section sits below This phone's: on a small screen, below the fold.
 wait_for 'text="Appearance"' 15
@@ -710,8 +794,11 @@ tap "Memory to review"
 wait_for "to review" 15
 adb shell input keyevent KEYCODE_BACK
 sleep 2
+return 0
+}
 
-echo "== Hermes' usage, what it learned, and its plugins"
+STEPS+=("Hermes' usage, what it learned, and its plugins")
+step_26() {
 scroll_to "Memory &amp; learning"
 tap "Memory &amp; learning"
 wait_for "Constellation" 30
@@ -734,8 +821,11 @@ scroll_to "Longest streak"
 scroll_to "Where you talk to Hermes"
 adb shell input keyevent KEYCODE_BACK
 sleep 2
+return 0
+}
 
-echo "== Hermes' kanban board, read-only"
+STEPS+=("Hermes' kanban board, read-only")
+step_27() {
 scroll_to "Board"
 tap "Board"
 wait_for "Water the tomatoes" 30
@@ -744,8 +834,11 @@ tap "Show done"
 wait_for "Plan the garden" 15
 adb shell input keyevent KEYCODE_BACK
 sleep 2
+return 0
+}
 
-echo "== Hermes' desktop, to watch: a picture that keeps coming, and nothing to click"
+STEPS+=("Hermes' desktop, to watch: a picture that keeps coming, and nothing to click")
+step_28() {
 scroll_to "Desktop"
 tap "Desktop"
 wait_for "Watching only" 30
@@ -761,8 +854,11 @@ sleep 2
 scroll_to "Plugins &amp; MCP"
 tap "Plugins &amp; MCP"
 wait_for "41 tools" 30
+return 0
+}
 
-echo "== Sign Hermes in to an OAuth MCP server: the browser comes back to the phone"
+STEPS+=("Sign Hermes in to an OAuth MCP server: the browser comes back to the phone")
+step_29() {
 # A wiped emulator's Chrome opens on its first-run pages and a notifications prompt; skip both.
 adb shell am set-debug-app --persistent com.android.chrome >/dev/null
 adb shell "echo '_ --disable-fre --no-default-browser-check --no-first-run' > /data/local/tmp/chrome-command-line"
@@ -781,8 +877,11 @@ while screen=$(dump); grep -qF 'text="Sign in to calendar"' <<<"$screen" || grep
   ((SECONDS < deadline)) || fail "the server still needs a sign-in"
   sleep 1
 done
+return 0
+}
 
-echo "== An MCP server, added with biometrics"
+STEPS+=("An MCP server, added with biometrics")
+step_30() {
 tap "Add"
 wait_for "Add to Hermes" 15
 tap "Name"
@@ -801,8 +900,11 @@ until grep -qF "Hermes has weather now." <<<"$(dump)"; do
   sleep 2
 done
 wait_for 'text="weather"' 15
+return 0
+}
 
-echo "== A plugin from Hermes' catalog, installed with biometrics"
+STEPS+=("A plugin from Hermes' catalog, installed with biometrics")
+step_31() {
 tap "Thousands of plugins, MCP servers among them, each pinned to a fixed version."
 wait_for "Spotify" 30
 tap "Search plugins"
@@ -826,8 +928,11 @@ done
 tap "Back to the catalog"
 wait_for 'text="Plugin catalog"' 15
 adb shell input keyevent KEYCODE_BACK
+return 0
+}
 
-echo "== Searching what's installed"
+STEPS+=("Searching what's installed")
+step_32() {
 tap "Search what's installed"
 sleep 1
 type_text "notes"
@@ -835,8 +940,11 @@ wait_for "notes-sync" 15
 grep -qF 'text="Plugins"' <<<"$(dump)" || fail "the Plugins header went with the search"
 tap "Clear"
 hide_keyboard
+return 0
+}
 
-echo "== A plugin's key, set with biometrics"
+STEPS+=("A plugin's key, set with biometrics")
+step_33() {
 scroll_to "notes-sync"
 tap "notes-sync"
 wait_for 'text="Keys"' 15
@@ -865,8 +973,11 @@ grep -qF "tok-e2e" <<<"$(dump)" && fail "the key's value came back to the phone"
 adb shell input keyevent KEYCODE_BACK
 sleep 1
 adb shell input keyevent KEYCODE_BACK
+return 0
+}
 
-echo "== Hermes' soul, edited with biometrics"
+STEPS+=("Hermes' soul, edited with biometrics")
+step_34() {
 sleep 2
 scroll_to "Soul"
 tap "Soul"
@@ -892,8 +1003,11 @@ done
 wait_for 'text="Edit"' 15
 wait_for "Be kind." 15
 leave "personality and standing instructions\""
+return 0
+}
 
-echo "== An API key for Hermes, with its fingerprint, saved with biometrics"
+STEPS+=("An API key for Hermes, with its fingerprint, saved with biometrics")
+step_35() {
 scroll_to "API keys"
 tap "API keys"
 wait_for 'text="ElevenLabs"' 30
@@ -915,8 +1029,11 @@ grep -qF "sk-test" <<<"$(dump)" && fail "the key's value shows on screen"
 # The keyboard may still be up: leave takes it down first.
 leave "Providers' keys Hermes uses"
 wait_for 'text="API keys"' 15
+return 0
+}
 
-echo "== Voice settings: GPT-Live for calls, saved with biometrics"
+STEPS+=("Voice settings: GPT-Live for calls, saved with biometrics")
+step_36() {
 scroll_to "Voice"
 tap "Voice"
 wait_for 'text="How calls run"' 30
@@ -924,18 +1041,21 @@ wait_for "Hermes picks" 15
 tap "GPT-Live"
 wait_for 'text="Save 1 change"' 10
 tap "Save 1 change"
+# The biometric prompt covers the button, so touch until Hermes' saved value is read back: the
+# call mode it saved, not just what was tapped.
 deadline=$((SECONDS + 60))
-until ! grep -qF 'text="Save 1 change"' <<<"$(dump)"; do
+until screen=$(dump); grep -qF "OpenAI's live voice talks with you" <<<"$screen" && ! grep -qF 'text="Save 1 change"' <<<"$screen"; do
   ((SECONDS < deadline)) || fail "the voice setting wasn't saved"
   adb emu finger touch 1 >/dev/null 2>&1 || true
   sleep 2
 done
-# Read again from Hermes: the call mode it saved, not just what was tapped.
-wait_for "OpenAI's live voice talks with you" 15
 leave "How Hermes talks and listens"
 wait_for 'text="Voice"' 15
+return 0
+}
 
-echo "== Seven taps on the app's version turn on developer options, with the turtle gallery"
+STEPS+=("Seven taps on the app's version turn on developer options, with the turtle gallery")
+step_37() {
 scroll_to "App"
 for _ in $(seq 7); do tap "App"; sleep 0.3; done
 scroll_to "Developer options"
@@ -950,8 +1070,11 @@ tap "Turn off developer options"
 sleep 2
 scroll_to "App"
 grep -qF 'text="Developer options"' <<<"$(dump)" && fail "developer options stayed on after turning them off"
+return 0
+}
 
-echo "== Unpairing asks twice, and backing out keeps the phone paired"
+STEPS+=("Unpairing asks twice, and backing out keeps the phone paired")
+step_38() {
 scroll_to "Unpair this phone"
 tap "Unpair this phone"
 wait_for 'text="Unpair this phone?"' 10
@@ -965,8 +1088,11 @@ tap "Keep paired"
 sleep 1
 grep -qF 'Type unpair to confirm' <<<"$(dump)" && fail "the confirmation stayed open"
 grep -qF 'text="Unpair this phone"' <<<"$(dump)" || fail "backing out of unpairing left Settings"
+return 0
+}
 
-echo "== Activity: what this phone did"
+STEPS+=("Activity: what this phone did")
+step_39() {
 sleep 2
 scroll_to "What your phones approved, changed and installed."
 tap "What your phones approved, changed and installed."
@@ -974,8 +1100,11 @@ wait_for "Changed Hermes" 30
 wait_for "Added an MCP server" 15
 wait_for "This phone" 15
 adb shell input keyevent KEYCODE_BACK
+return 0
+}
 
-echo "== Hermes on this phone: it asks, biometrics allow it, and the bundled bash runs the command"
+STEPS+=("Hermes on this phone: it asks, biometrics allow it, and the bundled bash runs the command")
+step_40() {
 sleep 2
 scroll_to "Hermes on this phone"
 tap "Hermes on this phone"
@@ -986,7 +1115,7 @@ adb shell input keyevent KEYCODE_BACK
 sleep 2
 tap "Threads"
 wait_for 'text="Search threads"' 30
-tap "7740"
+tap "Plan the garden"
 wait_for "Message Hermes" 30
 tap "Message Hermes"
 type_text "7741%s/phone%secho%sphone-7741"
@@ -1000,6 +1129,93 @@ until grep -qF "Your phone said: phone-7741" <<<"$(dump)"; do
   ((SECONDS < deadline)) || fail "the phone didn't run Hermes' command"
   adb emu finger touch 1 >/dev/null 2>&1 || true
   sleep 2
+done
+return 0
+}
+
+# Where a step starts when run without the one before it (E2E_ONLY): the thread list, the "Plan
+# the garden" thread, the Library or Settings tab, the Plugins & MCP page; or "prev", when it
+# needs what the step before did, which then runs too.
+start_of() {
+  case $1 in
+    "A message and its streamed reply"* | "A picture shared in"* | "Ask Hermes about"* | "A routine's runs as"* | \
+      "Search finds"* | "Archive a thread"* | "Hide a thread"* | "Rename a thread"* | "Mark a thread unread"* | \
+      "The Library tab: a dashboard Hermes kept"*) echo list ;;
+    "A thread opened again"* | "A dashboard in the Library"* | "A routine's whole"* | "A place for an arrival"* | "Runs stay out"* | \
+      "A plugin from Hermes' catalog"* | "Searching what's installed"* | "A plugin's key"*) echo prev ;;
+    "A picture made"*) echo library ;;
+    "Sign Hermes in to an OAuth"* | "An MCP server, added"*) echo extensions ;;
+    "Hermes' usage"* | "Hermes' kanban"* | "Hermes' desktop"* | "Hermes' soul"* | "An API key"* | "Voice settings"* | \
+      "Seven taps"* | "Unpairing asks"* | "Activity:"* | "Hermes on this phone"* | "Memory to review"*) echo settings ;;
+    *) echo thread ;;
+  esac
+}
+
+# A step that needs another's data, not just its screen: that step (a pattern over titles) runs too.
+needs_of() {
+  case $1 in
+    "The Library tab: a dashboard Hermes kept"*) echo "^A live dashboard" ;;
+    "Activity:"*) echo "^An MCP server, added|^Hermes' soul" ;;
+  esac
+}
+
+# Goes back to where the tabs show, then to the start $1 names.
+go_to() {
+  local screen
+  hide_keyboard
+  for _ in $(seq 8); do
+    screen=$(dump)
+    grep -qF 'text="Library"' <<<"$screen" && grep -qF 'text="Settings"' <<<"$screen" && break
+    adb shell input keyevent KEYCODE_BACK
+    sleep 1
+  done
+  case $1 in
+    list | thread) tap "Threads" && wait_for 'text="Search threads"' 30 ;;
+    library) tap "Library" && wait_for 'text="Make a picture"' 30 ;;
+    settings | extensions)
+      tap "Settings"
+      # Settings keeps its scroll position: back to the top, where scroll_to starts.
+      for _ in 1 2 3; do adb shell input swipe 540 700 540 1900 150; done
+      wait_for 'text="Appearance"' 15
+      ;;
+  esac
+  case $1 in
+    thread) tap "Plan the garden" && wait_for "Message Hermes" 30 ;;
+    extensions) scroll_to "Plugins &amp; MCP" && tap "Plugins &amp; MCP" && wait_for "41 tools" 30 ;;
+  esac
+}
+
+# E2E_ONLY, a pattern (grep -iE) over the steps' titles, runs only those, each from its start, after
+# the setup; a step that needs the one before brings it along. Unset, every step runs in order.
+only=${E2E_ONLY:-}
+picked=()
+# Picks step $1, with the steps it needs.
+pick() {
+  local j=$1 need k
+  while :; do
+    [ "${picked[j]:-}" = 1 ] && return 0
+    picked[j]=1
+    need=$(needs_of "${STEPS[j]}")
+    if [ -n "$need" ]; then
+      for k in "${!STEPS[@]}"; do grep -qE -- "$need" <<<"${STEPS[k]}" && pick "$k"; done
+    fi
+    ((j > 0)) && [ "$(start_of "${STEPS[j]}")" = prev ] || return 0
+    j=$((j - 1))
+  done
+}
+for i in "${!STEPS[@]}"; do
+  [ -z "$only" ] && picked[i]=1 && continue
+  grep -qiE -- "$only" <<<"${STEPS[i]}" || continue
+  pick "$i"
+done
+[ ${#picked[@]} -gt 0 ] || fail "E2E_ONLY=\"$only\" matches no step"
+last=-2
+for i in "${!STEPS[@]}"; do
+  [ "${picked[i]:-}" = 1 ] || continue
+  echo "== ${STEPS[i]}"
+  if [ -n "$only" ] && ((last != i - 1)); then go_to "$(start_of "${STEPS[i]}")"; fi
+  "step_$i"
+  last=$i
 done
 
 echo "PASS"
