@@ -76,6 +76,8 @@ type Server struct {
 	conns    map[*conn]struct{}
 	// broadcasts records global events sent, for tests.
 	broadcasts []map[string]any
+	// spoken is what the plugin's speak was asked to say, for tests.
+	spoken []string
 	// skin is the gateway's current skin: gateway.ready reports it, skin.changed replaces it.
 	skin fakeSkin
 	// calls counts model calls, to vary the thinking phrase.

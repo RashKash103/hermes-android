@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -69,6 +70,8 @@ data class SettingsUiState(
   /** False until the stored settings are read: the switches wait for them rather than flip into place. */
   val loaded: Boolean = true,
   val versions: Versions? = null,
+  /** Developer options are on: Settings shows their row. */
+  val developer: Boolean = false,
 )
 
 /** What the settings screen can change. */
@@ -85,6 +88,10 @@ class SettingsActions(
   val onSoul: () -> Unit = {},
   val onExtensions: () -> Unit = {},
   val onActivity: () -> Unit = {},
+  val onApiKeys: () -> Unit = {},
+  /** A tap on the app's version: seven turn developer options on. */
+  val onVersionTap: () -> Unit = {},
+  val onDeveloper: () -> Unit = {},
 )
 
 @HiltViewModel
@@ -102,6 +109,7 @@ class SettingsViewModel @Inject constructor(
       SettingsUiState(on, g.skin, creds?.bridgeUrl, thinking, file)
     }
       .combine(versions) { s, v -> s.copy(versions = v) }
+      .combine(settings.developerMode) { s, d -> s.copy(developer = d) }
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState(loaded = false))
 
   init {
@@ -114,6 +122,26 @@ class SettingsViewModel @Inject constructor(
       gateway.state.first { it is ConnectionState.Connected }
       runCatching { gateway.call(Versions.ABOUT_METHOD).jsonObject }.getOrNull()
         ?.let(Versions::hermesOf)?.let { h -> versions.value = versions.value.copy(hermes = h) }
+    }
+  }
+
+  private var taps = 0
+
+  /** Counts taps on the app's version; says how many are left once a few are in, as Android does. */
+  fun tapVersion(say: (String) -> Unit) {
+    if (state.value.developer) {
+      say("Developer options are already on.")
+      return
+    }
+    taps++
+    val left = DEVELOPER_TAPS - taps
+    when {
+      left <= 0 -> {
+        taps = 0
+        viewModelScope.launch { settings.setDeveloperMode(true) }
+        say("Developer options are on.")
+      }
+      left <= 3 -> say(if (left == 1) "One more tap for developer options." else "$left more taps for developer options.")
     }
   }
 
@@ -157,13 +185,23 @@ fun SettingsRoute(
   onSoul: () -> Unit = {},
   onExtensions: () -> Unit = {},
   onActivity: () -> Unit = {},
+  onDeveloper: () -> Unit = {},
+  onApiKeys: () -> Unit = {},
   viewModel: SettingsViewModel = hiltViewModel(),
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
+  val context = androidx.compose.ui.platform.LocalContext.current
+  var toast by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<android.widget.Toast?>(null) }
+  val say: (String) -> Unit = { text ->
+    toast?.cancel()
+    toast = android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).also { it.show() }
+  }
   SettingsScreen(
     state,
     onBack,
-    SettingsActions(viewModel::setUseHermesColors, viewModel::setThinkingWords, viewModel::setThinkingFaces, viewModel::setAutoFile, onUnpair, onDevices, onMemory, onUsage, onLearning, onSoul, onExtensions, onActivity),
+    SettingsActions(viewModel::setUseHermesColors, viewModel::setThinkingWords, viewModel::setThinkingFaces, viewModel::setAutoFile, onUnpair, onDevices, onMemory, onUsage, onLearning, onSoul, onExtensions, onActivity,
+      onApiKeys = onApiKeys, onVersionTap = { viewModel.tapVersion(say) }, onDeveloper = onDeveloper,
+    ),
     certificate = { ClientCertificateSection(Modifier.padding(bottom = 16.dp)) },
   )
 }
@@ -256,6 +294,7 @@ fun SettingsScreen(state: SettingsUiState, onBack: (() -> Unit)?, actions: Setti
         HermesRow("Soul", "Hermes' personality and standing instructions.", R.drawable.ic_neurology, "settings-soul", actions.onSoul),
         HermesRow("Usage", "What Hermes spent, and on what.", R.drawable.ic_bar_chart, "settings-usage", actions.onUsage),
         HermesRow("Plugins & MCP", "What Hermes has installed and connected.", R.drawable.ic_extension, "settings-extensions", actions.onExtensions),
+        HermesRow("API keys", "Providers' keys for voice, models and tools.", R.drawable.ic_key, "settings-api-keys", actions.onApiKeys),
       )
       hermesRows.forEachIndexed { i, row ->
         SegmentedListItem(
@@ -288,6 +327,16 @@ fun SettingsScreen(state: SettingsUiState, onBack: (() -> Unit)?, actions: Setti
         trailingContent = { Icon(painterResource(R.drawable.ic_chevron_right), null) },
         modifier = Modifier.padding(top = 2.dp, bottom = 16.dp).testTag("settings-activity"),
       ) { Text("Activity") }
+      if (state.developer) {
+        SegmentedListItem(
+          onClick = actions.onDeveloper,
+          shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
+          leadingContent = { Icon(painterResource(R.drawable.ic_code), null) },
+          supportingContent = { Text("The turtle gallery, and more for trying the app out.") },
+          trailingContent = { Icon(painterResource(R.drawable.ic_chevron_right), null) },
+          modifier = Modifier.padding(bottom = 16.dp).testTag("settings-developer"),
+        ) { Text("Developer options") }
+      }
       certificate()
       OutlinedButton(onClick = actions.onUnpair, modifier = Modifier.testTag("settings-unpair")) { Text("Unpair this phone") }
       state.versions?.let { v ->
@@ -295,6 +344,9 @@ fun SettingsScreen(state: SettingsUiState, onBack: (() -> Unit)?, actions: Setti
         val rows = listOf("App" to v.app, "Bridge" to v.bridge, "Hermes" to v.hermes)
         rows.forEachIndexed { i, (name, version) ->
           SegmentedListItem(
+            onClick = if (name == "App") actions.onVersionTap else ({}),
+            enabled = name == "App",
+            colors = ListItemDefaults.colors(disabledContentColor = MaterialTheme.colorScheme.onSurface),
             shapes = ListItemDefaults.segmentedShapes(index = i, count = rows.size),
             trailingContent = { Text(version ?: "…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) },
             modifier = Modifier.testTag("settings-version-${name.lowercase()}"),

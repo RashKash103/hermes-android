@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/RashKash103/hermes-android/bridge/internal/hermesplugin"
+	"github.com/RashKash103/hermes-android/bridge/internal/keys"
 )
 
 // The fake's MCP servers and plugins, which the installer's calls change, as Hermes v1.0.8's
@@ -288,6 +289,33 @@ func (s *Server) installCall(method string, params json.RawMessage) (any, *rpcEr
 			}
 		}
 		return map[string]any{"error": "'" + p.Name + "' isn't in Hermes' plugin catalog."}, nil, true
+	case "plugin.hermes-android.hermes_keys":
+		rows := []map[string]any{}
+		for _, k := range hermesplugin.HermesKeys() {
+			row := map[string]any{"name": k.Name, "group": k.Group, "set": a.pluginEnv[k.Name] != ""}
+			if v := a.pluginEnv[k.Name]; v != "" {
+				row["fingerprint"] = keys.Fingerprint(v)
+			}
+			rows = append(rows, row)
+		}
+		return map[string]any{"keys": rows}, nil, true
+	case "plugin.hermes-android.set_hermes_keys":
+		var p struct {
+			Values map[string]string `json:"values"`
+		}
+		_ = json.Unmarshal(params, &p)
+		saved := []string{}
+		for name := range p.Values {
+			if err := hermesplugin.HermesKeyName(name); err != nil {
+				return map[string]any{"error": err.Error()}, nil, true
+			}
+			saved = append(saved, name)
+		}
+		for name, value := range p.Values {
+			a.pluginEnv[name] = value
+		}
+		slices.Sort(saved)
+		return map[string]any{"saved": saved}, nil, true
 	case "plugin.hermes-android.plugin_keys", "plugin.hermes-android.set_plugin_keys":
 		var p struct {
 			Name   string            `json:"name"`

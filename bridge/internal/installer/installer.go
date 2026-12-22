@@ -25,6 +25,9 @@ import (
 const (
 	KindMCP    = "mcp"
 	KindPlugin = "plugin"
+	// KindHermes is Hermes' own keys (ActionKeys only, no name): the fixed list the phone may
+	// set (hermesplugin.HermesKeyName), each a provider's API key.
+	KindHermes = "hermes"
 
 	ActionAdd     = "add"
 	ActionRemove  = "remove"
@@ -60,9 +63,11 @@ type Request struct {
 	Key    string `json:"key,omitempty"`
 	KeyEnv string `json:"key_env,omitempty"`
 	// Set by the bridge for an installer plugin: the variable the key is stored under
-	// (MCP_<NAME>_API_KEY) and the key encrypted with age to the configured public key.
-	KeyName string `json:"key_name,omitempty"`
-	KeyAge  string `json:"key_age,omitempty"`
+	// (MCP_<NAME>_API_KEY), the key encrypted with age to the configured public key, and its
+	// fingerprint (keys.Fingerprint), which the app showed before sending it.
+	KeyName        string `json:"key_name,omitempty"`
+	KeyAge         string `json:"key_age,omitempty"`
+	KeyFingerprint string `json:"key_fingerprint,omitempty"`
 	// Keys are a plugin's keys by variable, from the app only, with adding the plugin or as
 	// ActionKeys: names its manifest declares, never one Hermes reads itself
 	// (hermesplugin.PluginKeyName). An installer plugin never receives them, only SealedKeys.
@@ -71,10 +76,12 @@ type Request struct {
 	SealedKeys []SealedKey `json:"sealed_keys,omitempty"`
 }
 
-// SealedKey is one of a plugin's keys, encrypted with age to the configured public key.
+// SealedKey is one key, encrypted with age to the configured public key, with its fingerprint
+// (keys.Fingerprint): what the app showed before sending it, for a pull request to show too.
 type SealedKey struct {
-	Name string `json:"name"`
-	Age  string `json:"age"`
+	Name        string `json:"name"`
+	Age         string `json:"age"`
+	Fingerprint string `json:"fingerprint"`
 }
 
 // Result is how a change went.
@@ -96,8 +103,14 @@ var (
 
 // Validate checks a request has what its kind and action need, and nothing else.
 func (r Request) Validate() error {
+	if r.KeyName != "" || r.KeyAge != "" || r.KeyFingerprint != "" || len(r.SealedKeys) > 0 {
+		return errors.New("key_name, key_age, key_fingerprint and sealed_keys are set by the bridge")
+	}
+	if r.Kind == KindHermes {
+		return r.validateHermesKeys()
+	}
 	if r.Kind != KindMCP && r.Kind != KindPlugin {
-		return errors.New("kind must be mcp or plugin")
+		return errors.New("kind must be mcp, plugin or hermes")
 	}
 	switch r.Action {
 	case ActionAdd, ActionRemove, ActionEnable, ActionDisable, ActionKeys:
@@ -107,9 +120,6 @@ func (r Request) Validate() error {
 	toggle := r.Kind == KindPlugin && (r.Action == ActionEnable || r.Action == ActionDisable)
 	if !namePattern.MatchString(r.Name) && (!toggle || !pluginKeyPattern.MatchString(r.Name)) {
 		return errors.New("name must be 1-64 letters, digits, '.', '_' or '-'")
-	}
-	if r.KeyName != "" || r.KeyAge != "" || len(r.SealedKeys) > 0 {
-		return errors.New("key_name, key_age and sealed_keys are set by the bridge")
 	}
 	if r.Action == ActionKeys && (r.Kind != KindPlugin || len(r.Keys) == 0) {
 		return errors.New("keys sets a plugin's keys, and needs at least one")
@@ -182,6 +192,28 @@ func (r Request) Validate() error {
 	return nil
 }
 
+// validateHermesKeys checks a request for Hermes' own keys: keys from the fixed list, and nothing else.
+func (r Request) validateHermesKeys() error {
+	if r.Action != ActionKeys || len(r.Keys) == 0 {
+		return errors.New("hermes takes only keys, and needs at least one")
+	}
+	if r.Name != "" || r.URL != "" || r.Command != "" || len(r.Args) > 0 || r.Source != "" || r.Ref != "" || r.Key != "" || r.KeyEnv != "" {
+		return errors.New("hermes keys take only keys")
+	}
+	if len(r.Keys) > MaxPluginKeys {
+		return fmt.Errorf("at most %d keys at once", MaxPluginKeys)
+	}
+	for name, value := range r.Keys {
+		if err := hermesplugin.HermesKeyName(name); err != nil {
+			return err
+		}
+		if value == "" || len(value) > keys.MaxValue || strings.ContainsAny(value, "\r\n") {
+			return fmt.Errorf("%s is empty, too long, or spans lines", name)
+		}
+	}
+	return nil
+}
+
 // KeyTaker is an Installer that says whether requests may carry a key.
 type KeyTaker interface{ TakesKeys() bool }
 
@@ -230,7 +262,7 @@ func (p *Plugin) Install(ctx context.Context, r Request) (Result, error) {
 		if err != nil {
 			return Result{}, err
 		}
-		r.KeyName, r.KeyAge, r.Key = keys.EnvName(r.Name), sealed, ""
+		r.KeyName, r.KeyAge, r.KeyFingerprint, r.Key = keys.EnvName(r.Name), sealed, keys.Fingerprint(r.Key), ""
 	}
 	if len(r.Keys) > 0 {
 		if p.Recipient == nil {
@@ -246,7 +278,7 @@ func (p *Plugin) Install(ctx context.Context, r Request) (Result, error) {
 			if err != nil {
 				return Result{}, err
 			}
-			r.SealedKeys = append(r.SealedKeys, SealedKey{Name: name, Age: sealed})
+			r.SealedKeys = append(r.SealedKeys, SealedKey{Name: name, Age: sealed, Fingerprint: keys.Fingerprint(r.Keys[name])})
 		}
 		r.Keys = nil
 	}

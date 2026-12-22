@@ -143,6 +143,8 @@ class ThreadViewModel @Inject constructor(
   private val stars: io.github.rashkash103.hermes.data.StarredModels? = null,
   private val progress: io.github.rashkash103.hermes.data.ProgressRepository? = null,
   private val chatImages: io.github.rashkash103.hermes.data.ChatImages? = null,
+  /** A voice call with Hermes on this thread. */
+  val calls: io.github.rashkash103.hermes.voice.CallManager? = null,
 ) : ViewModel() {
   /** Trackers the user put away for now, by ref, with the status they had: back when it changes. */
   private val putAway = MutableStateFlow<Map<String, io.github.rashkash103.hermes.data.Tracker.Status>>(emptyMap())

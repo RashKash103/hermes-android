@@ -18,7 +18,7 @@ import (
 // Name is the plugin's directory and manifest name, and what plugins.enabled lists.
 const Name = "hermes-android"
 
-//go:embed hermes-android/plugin.yaml hermes-android/__init__.py hermes-android/admin.py hermes-android/catalog.py hermes-android/images.py hermes-android/inputs.py hermes-android/install.py hermes-android/keys.py hermes-android/matrixfix.py hermes-android/previews.py hermes-android/progress.py hermes-android/refresh.py hermes-android/reserved_env.txt
+//go:embed hermes-android/plugin.yaml hermes-android/__init__.py hermes-android/admin.py hermes-android/catalog.py hermes-android/images.py hermes-android/inputs.py hermes-android/install.py hermes-android/keys.py hermes-android/matrixfix.py hermes-android/previews.py hermes-android/progress.py hermes-android/refresh.py hermes-android/reserved_env.txt hermes-android/hermes_keys.txt hermes-android/voice.py
 var files embed.FS
 
 // Install writes the plugin to dir/hermes-android, replacing what was there. Only this UID can
@@ -98,4 +98,44 @@ func PluginKeyName(name string) error {
 		}
 	}
 	return nil
+}
+
+// HermesKey is one of Hermes' own keys that the phone may set (hermes_keys.txt).
+type HermesKey struct {
+	Group string // voice, models or tools
+	Name  string
+}
+
+var hermesKeys = sync.OnceValue(func() []HermesKey {
+	raw, err := files.ReadFile(Name + "/hermes_keys.txt")
+	if err != nil {
+		panic(err) // embedded above
+	}
+	out := []HermesKey{}
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		f := strings.Fields(line)
+		if len(f) != 2 {
+			panic("hermes_keys.txt: " + line)
+		}
+		out = append(out, HermesKey{f[0], f[1]})
+	}
+	return out
+})
+
+// HermesKeys lists Hermes' own keys that the phone may set, in the file's order.
+func HermesKeys() []HermesKey { return append([]HermesKey(nil), hermesKeys()...) }
+
+// HermesKeyName says whether a key from the phone may be stored under name as one of Hermes' own:
+// only the fixed list the user chose (hermes_keys.txt), each a provider's API key.
+func HermesKeyName(name string) error {
+	for _, k := range hermesKeys() {
+		if k.Name == name {
+			return nil
+		}
+	}
+	return fmt.Errorf("%s isn't one of the keys the phone may set", name)
 }

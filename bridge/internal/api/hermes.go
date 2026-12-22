@@ -14,6 +14,7 @@ import (
 	"github.com/RashKash103/hermes-android/bridge/internal/auth"
 	"github.com/RashKash103/hermes-android/bridge/internal/hermesadmin"
 	"github.com/RashKash103/hermes-android/bridge/internal/installer"
+	"github.com/RashKash103/hermes-android/bridge/internal/keys"
 )
 
 // HermesAdmin is hermesadmin.Client: edits to Hermes' soul, its learned memory and its curator.
@@ -211,8 +212,9 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request) {
 	}
 	// Never the key itself.
 	detail := strings.TrimSpace(strings.Join([]string{req.URL, req.Command, strings.Join(req.Args, " "), req.Source, req.Ref}, " "))
+	// With each key's fingerprint, which the app showed before it was sent.
 	if req.Key != "" {
-		detail += " (with a key)"
+		detail += " (with a key, " + keys.Fingerprint(req.Key) + ")"
 	}
 	if len(req.Keys) > 0 {
 		names := make([]string, 0, len(req.Keys))
@@ -220,14 +222,21 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request) {
 			names = append(names, name)
 		}
 		sort.Strings(names)
+		for i, name := range names {
+			names[i] = name + " " + keys.Fingerprint(req.Keys[name])
+		}
 		detail = strings.TrimSpace(detail + " (keys: " + strings.Join(names, ", ") + ")")
+	}
+	subject := req.Name
+	if req.Kind == installer.KindHermes {
+		subject = "Hermes"
 	}
 	if res.URL != "" {
 		detail += "\n" + res.URL
 	}
 	device, _ := auth.FromContext(r.Context())
 	action := "hermes.install." + req.Kind + "." + req.Action
-	if aerr := s.Store.Audit(r.Context(), device.Device.ID, req.Name, action, outcome+"\n"+s.Installer.Describe()+" "+detail); aerr != nil {
+	if aerr := s.Store.Audit(r.Context(), device.Device.ID, subject, action, outcome+"\n"+s.Installer.Describe()+" "+detail); aerr != nil {
 		s.log().Error("audit install", "err", aerr)
 	}
 	s.log().Info("install", "device", device.Device.ID, "action", action, "name", req.Name, "installer", s.Installer.Describe(), "status", res.Status)

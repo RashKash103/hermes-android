@@ -24,6 +24,8 @@ import (
 //   - A plugin's keys (with its add, or alone): plugin.hermes-android.set_plugin_keys, which saves
 //     them to Hermes' .env as `hermes plugins install` does when it prompts, under names the
 //     plugin's manifest declares and Hermes itself never reads (keys.py; checked here too).
+//   - Hermes' own keys: plugin.hermes-android.set_hermes_keys, to the same .env, only under the
+//     fixed list of provider keys the phone may set (hermes_keys.txt; checked here too).
 //
 // Hermes has no call to switch an MCP server off, so enable and disable for MCP are refused.
 type Hermes struct {
@@ -68,6 +70,12 @@ func (h *Hermes) Install(ctx context.Context, r Request) (Result, error) {
 			}
 		}
 		return h.reloaded(ctx, c, "Hermes has "+r.Name+" now."), nil
+	case r.Kind == KindHermes:
+		res, err := h.saveKeys(ctx, c, "plugin.hermes-android.set_hermes_keys", map[string]any{"values": r.Keys}, len(r.Keys))
+		if err != nil || res.Status == StatusFailed {
+			return res, err
+		}
+		return Result{Status: StatusApplied, Message: "Saved. Hermes uses a new key from its next restart."}, nil
 	case r.Kind == KindMCP && r.Action == ActionRemove:
 		if res, _, err := h.do(ctx, c, "mcp.servers.remove", map[string]any{"name": r.Name}); err != nil || res.Status == StatusFailed {
 			return res, err
@@ -136,7 +144,12 @@ type answer struct {
 
 // setKeys saves a plugin's keys through the hermes-android plugin's set_plugin_keys.
 func (h *Hermes) setKeys(ctx context.Context, c caller, name string, values map[string]string) (Result, error) {
-	raw, err := c.call(ctx, "plugin.hermes-android.set_plugin_keys", map[string]any{"name": name, "values": values})
+	return h.saveKeys(ctx, c, "plugin.hermes-android.set_plugin_keys", map[string]any{"name": name, "values": values}, len(values))
+}
+
+// saveKeys calls one of the hermes-android plugin's key savers, which answer {saved: [...]} or {error}.
+func (h *Hermes) saveKeys(ctx context.Context, c caller, method string, params map[string]any, want int) (Result, error) {
+	raw, err := c.call(ctx, method, params)
 	if err != nil {
 		var rpc *gateway.RPCError
 		if errors.As(err, &rpc) {
@@ -148,7 +161,7 @@ func (h *Hermes) setKeys(ctx context.Context, c caller, name string, values map[
 		Saved []string `json:"saved"`
 		Error string   `json:"error"`
 	}
-	if json.Unmarshal(raw, &got) != nil || got.Error != "" || len(got.Saved) != len(values) {
+	if json.Unmarshal(raw, &got) != nil || got.Error != "" || len(got.Saved) != want {
 		msg := got.Error
 		if msg == "" {
 			msg = "Hermes didn't say it saved them."

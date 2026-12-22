@@ -91,6 +91,17 @@ data object ExtensionsKey : NavKey
 @Serializable
 data object ActivityKey : NavKey
 
+/** Providers' keys Hermes uses, which the phone may set. */
+@Serializable
+data object ApiKeysKey : NavKey
+
+/** Developer options, and the turtle gallery in them. */
+@Serializable
+data object DeveloperKey : NavKey
+
+@Serializable
+data object TurtleGalleryKey : NavKey
+
 @Serializable
 data object CatalogKey : NavKey
 
@@ -337,6 +348,8 @@ private fun PairedDisplay(
           onSoul = { push(SoulKey) },
           onExtensions = { push(ExtensionsKey) },
           onActivity = { push(ActivityKey) },
+          onDeveloper = { push(DeveloperKey) },
+          onApiKeys = { push(ApiKeysKey) },
         )
       }
       entry<ArchivedKey>(metadata = ListDetailSceneStrategy.listPane(detailPlaceholder = { NoThreadOpen() })) {
@@ -356,6 +369,15 @@ private fun PairedDisplay(
       }
       entry<SoulKey>(metadata = ListDetailSceneStrategy.detailPane()) {
         io.github.rashkash103.hermes.ui.admin.SoulRoute(onBack = pop)
+      }
+      entry<ApiKeysKey>(metadata = ListDetailSceneStrategy.detailPane()) {
+        io.github.rashkash103.hermes.ui.admin.ApiKeysRoute(onBack = pop)
+      }
+      entry<DeveloperKey>(metadata = ListDetailSceneStrategy.detailPane()) {
+        io.github.rashkash103.hermes.ui.settings.DeveloperRoute(onBack = pop, onTurtles = { push(TurtleGalleryKey) })
+      }
+      entry<TurtleGalleryKey>(metadata = ListDetailSceneStrategy.detailPane()) {
+        io.github.rashkash103.hermes.ui.settings.TurtleGalleryScreen(onBack = pop)
       }
       entry<ActivityKey>(metadata = ListDetailSceneStrategy.detailPane()) {
         io.github.rashkash103.hermes.ui.admin.ActivityRoute(onBack = pop)

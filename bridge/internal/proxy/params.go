@@ -103,6 +103,8 @@ var paramShapes = map[string]shape{
 	"prompt.submit": {
 		"session_id": str, "text": str, "submission_id": str,
 		"truncate_before_row_id": scalar, "confirm_truncate": boolean, "confirm_empty_truncate": boolean,
+		// A call's turn (policy.go promptSubmit, voice.go): model input and routing only.
+		"surface": str, "voice_context": str, "voice_turn": boolean, "interrupted": boolean,
 	},
 	"clarify.respond":           {"session_id": str, "prompt_id": str, "answer": str, "execution_generation": num},
 	"subagent.steer":            {"session_id": str, "subagent_id": str, "text": str},

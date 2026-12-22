@@ -493,7 +493,7 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 		}
 		if e := decode(params, []string{"session_id", "text", "submission_id", "input_id", "attachments", "queued",
 			"model_override", "display_kind", "title_preview", "profile", "truncate_before_row_id", "confirm_truncate",
-			"confirm_empty_truncate", "confirm_deep_truncate"}, &p); e != nil {
+			"confirm_empty_truncate", "confirm_deep_truncate", "surface", "voice_context", "voice_turn", "interrupted"}, &p); e != nil {
 			return nil, e
 		}
 		if p.TruncateRow != 0 {
@@ -673,6 +673,12 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 			return nil, unknownMethod(method)
 		}
 		return s.refreshArtifact(params)
+	case "plugin.hermes-android.voice_status", "plugin.hermes-android.voice_session",
+		"plugin.hermes-android.voice_release", "plugin.hermes-android.speak":
+		if s.opts.NoPlugin {
+			return nil, unknownMethod(method)
+		}
+		return s.voice(method, params)
 	case "plugin.hermes-android.transcribe":
 		if s.opts.NoPlugin {
 			return nil, unknownMethod(method)

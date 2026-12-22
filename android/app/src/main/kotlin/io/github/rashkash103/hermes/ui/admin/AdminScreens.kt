@@ -263,6 +263,21 @@ class AdminViewModel @Inject constructor(private val repo: AdminRepository, priv
 
   fun loadExtensions() = load(_extensions) { ExtensionsState(repo.plugins(), repo.mcpServers(), edits.installer()) }
 
+  private val _apiKeys = MutableStateFlow<Loadable<ApiKeysState>>(Loadable.Loading)
+
+  /** Hermes' own keys the phone may set, and how changes are made. */
+  val apiKeys: StateFlow<Loadable<ApiKeysState>> = _apiKeys.asStateFlow()
+
+  fun loadApiKeys() = load(_apiKeys) { ApiKeysState(repo.hermesKeys(), edits.installer()) }
+
+  /** Sets Hermes' own keys through the installer; [onDone] runs once they're saved or proposed. */
+  fun setApiKeys(request: InstallRequest, onDone: () -> Unit = {}) {
+    val proposes = (_apiKeys.value as? Loadable.Ready)?.value?.installer?.proposes == true
+    viewModelScope.launch {
+      if (edit("Done.", ::loadApiKeys) { edits.install(request, proposes) }) onDone()
+    }
+  }
+
   private val _pluginKeys = MutableStateFlow<Loadable<List<PluginKey>>?>(null)
 
   /** The keys of the plugin whose Keys sheet is open, or null when none is. */
@@ -856,7 +871,7 @@ fun SoulScreen(
 
 /** Shows each notice in [snackbar], with "Open" for a proposal's link. */
 @Composable
-private fun NoticeEffect(viewModel: AdminViewModel, snackbar: SnackbarHostState) {
+internal fun NoticeEffect(viewModel: AdminViewModel, snackbar: SnackbarHostState) {
   val uri = LocalUriHandler.current
   LaunchedEffect(Unit) {
     viewModel.notice.collect { n ->

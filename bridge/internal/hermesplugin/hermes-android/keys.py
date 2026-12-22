@@ -9,9 +9,15 @@ A key is saved only under a name the plugin's own manifest declares, and never u
 reads itself (reserved_env.txt, generated from Hermes' source by scripts/reserved-env.py): a key
 from the phone can't become a model provider's key, a chat platform's token, or a switch such as
 HERMES_YOLO_MODE.
+
+Hermes' own keys are the exception, and only a fixed list of them (hermes_keys.txt, which the user
+chose): providers' API keys for speech, models and tools. ``hermes_keys`` says which of those are
+set, with each set one's fingerprint (never a value); the app's socket may read it.
+``set_hermes_keys`` saves them, for the bridge alone, as ``set_plugin_keys`` does.
 """
 from __future__ import annotations
 
+import hashlib
 import re
 from functools import lru_cache
 from pathlib import Path
@@ -21,6 +27,7 @@ ENV_NAME = re.compile(r"^[A-Z][A-Z0-9_]{1,63}$")
 MAX_VALUE = 4096
 MAX_KEYS = 16
 RESERVED_FILE = Path(__file__).with_name("reserved_env.txt")
+HERMES_KEYS_FILE = Path(__file__).with_name("hermes_keys.txt")
 
 
 @lru_cache(maxsize=1)
@@ -35,6 +42,24 @@ def _reserved() -> tuple[frozenset, tuple]:
         else:
             exact.add(line)
     return frozenset(exact), tuple(prefixes)
+
+
+@lru_cache(maxsize=1)
+def _hermes_keys() -> tuple[tuple[str, str], ...]:
+    """(group, name) for each of Hermes' own keys the phone may set, in the file's order."""
+    out = []
+    for line in HERMES_KEYS_FILE.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            group, name = line.split()
+            out.append((group, name))
+    return tuple(out)
+
+
+def fingerprint(value: str) -> str:
+    """The first 32 bits of the key's SHA-256 as ``abcd-ef01``: the bridge's keys.Fingerprint."""
+    h = hashlib.sha256(value.encode("utf-8")).hexdigest()[:8]
+    return f"{h[:4]}-{h[4:]}"
 
 
 def refusal(name: str) -> str | None:
@@ -120,6 +145,43 @@ def set_plugin_keys(params=None, **_ignored) -> dict:
         why = refusal(key)
         if why:
             return {"error": why}
+        if not isinstance(value, str) or not value or len(value) > MAX_VALUE or "\n" in value or "\r" in value:
+            return {"error": f"{key}'s value isn't one line of text."}
+    from hermes_cli.config import require_env_writable, save_env_value
+    try:
+        for key in values:
+            require_env_writable(key, "set")
+        for key, value in values.items():
+            save_env_value(key, value)
+    except (ValueError, OSError) as exc:
+        return {"error": str(exc)[:300]}
+    return {"saved": sorted(values)}
+
+
+def hermes_keys(params=None, **_ignored) -> dict:
+    """``{keys: [{name, group, set, fingerprint?}]}``: Hermes' own keys the phone may set."""
+    from hermes_cli.config import get_env_value
+    out = []
+    for group, name in _hermes_keys():
+        value = get_env_value(name)
+        entry = {"name": name, "group": group, "set": bool(value)}
+        if value:
+            entry["fingerprint"] = fingerprint(value)
+        out.append(entry)
+    return {"keys": out}
+
+
+def set_hermes_keys(params=None, **_ignored) -> dict:
+    """Saves ``values`` ({NAME: value}) of Hermes' own keys, only names on the list.
+    ``{saved: [...]}`` or ``{error}``."""
+    values = params.get("values") if isinstance(params, dict) else None
+    if not isinstance(values, dict) or not values or len(values) > MAX_KEYS:
+        return {"error": "No keys to save."}
+    allowed = {name for _, name in _hermes_keys()}
+    # Every name is checked before any is saved: a request saves all of its keys or none.
+    for key, value in values.items():
+        if key not in allowed:
+            return {"error": f"{key} isn't one of the keys the phone may set."}
         if not isinstance(value, str) or not value or len(value) > MAX_VALUE or "\n" in value or "\r" in value:
             return {"error": f"{key}'s value isn't one line of text."}
     from hermes_cli.config import require_env_writable, save_env_value

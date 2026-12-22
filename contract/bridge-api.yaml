@@ -598,11 +598,11 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [kind, action, name]
+              required: [kind, action]
               properties:
-                kind: { type: string, enum: [mcp, plugin] }
-                action: { type: string, enum: [add, remove, enable, disable] }
-                name: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$" }
+                kind: { type: string, enum: [mcp, plugin, hermes], description: "hermes: Hermes' own keys, from hermes_keys.txt only" }
+                action: { type: string, enum: [add, remove, enable, disable, keys], description: "keys: a plugin's keys, or (hermes) Hermes' own" }
+                name: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$", description: "mcp and plugin: required; hermes: none" }
                 url: { type: string, description: "mcp add: an http(s) MCP server" }
                 command: { type: string, description: "mcp add: a stdio server's command, instead of url" }
                 args: { type: array, maxItems: 32, items: { type: string } }
@@ -610,6 +610,11 @@ paths:
                 ref: { type: string, description: "plugin add: a tag, branch or commit" }
                 key: { type: string, maxLength: 4096, description: "mcp add: the server's API key; never stored by the bridge or audited" }
                 key_env: { type: string, pattern: "^[A-Z][A-Z0-9_]{0,127}$", description: "mcp add with command and key: the variable the server reads it from" }
+                keys:
+                  type: object
+                  maxProperties: 16
+                  additionalProperties: { type: string, maxLength: 4096 }
+                  description: "plugin add or keys, hermes keys: {NAME: value}; never stored by the bridge or audited (their fingerprints are)"
       responses:
         "200":
           description: Applied, or proposed for review

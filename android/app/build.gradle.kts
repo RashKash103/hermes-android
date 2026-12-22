@@ -152,6 +152,8 @@ dependencies {
   implementation(libs.androidx.biometric)
   implementation(libs.cron.descriptor)
   implementation(libs.androidx.work.runtime)
+  // GPT-Live calls (voice/LiveCall.kt).
+  implementation(libs.stream.webrtc)
   implementation(libs.androidx.glance.appwidget)
   implementation(libs.androidx.glance.material3)
   implementation(libs.androidx.core.ktx)

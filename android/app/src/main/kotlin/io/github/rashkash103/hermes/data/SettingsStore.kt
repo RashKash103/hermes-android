@@ -75,6 +75,13 @@ class SettingsStore(private val store: DataStore<Preferences>) {
     store.edit { it[AUTO_FILE] = on }
   }
 
+  /** Developer options are on (the app's version tapped seven times in Settings). This phone only. */
+  val developerMode: Flow<Boolean> = store.data.map { it[DEVELOPER] ?: false }
+
+  suspend fun setDeveloperMode(on: Boolean) {
+    store.edit { it[DEVELOPER] = on }
+  }
+
   /** The last skin Hermes sent, so its colours are there before the gateway connects. */
   val cachedSkin: Flow<HermesSkin?> = store.data.map { p -> p[SKIN]?.let(HermesSkin::decode) }
 
@@ -181,6 +188,7 @@ class SettingsStore(private val store: DataStore<Preferences>) {
     private val THINKING_WORDS = booleanPreferencesKey("thinking_words")
     private val THINKING_FACES = booleanPreferencesKey("thinking_faces")
     private val AUTO_FILE = booleanPreferencesKey("auto_file")
+    private val DEVELOPER = booleanPreferencesKey("developer_mode")
     private val PENDING_SYNC = stringSetPreferencesKey("pending_sync")
     private val HIDDEN_THREADS = stringSetPreferencesKey("hidden_threads")
 

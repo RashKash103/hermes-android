@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
@@ -144,6 +145,7 @@ fun ThreadRoute(
   }
   val state by viewModel.state.collectAsStateWithLifecycle()
   val pinned by viewModel.pinned.collectAsStateWithLifecycle()
+  var callAsked by remember { mutableStateOf(false) }
   val starred by viewModel.starred.collectAsStateWithLifecycle()
   val tracker by viewModel.tracker.collectAsStateWithLifecycle()
   LaunchedEffect(state.branchedTo) {
@@ -158,6 +160,7 @@ fun ThreadRoute(
     // Already in the thread: a form's "Open thread" is closing the viewer.
     io.github.rashkash103.hermes.ui.artifacts.LocalArtifactThread provides (state.transcript?.sessionId ?: sessionId)?.let { io.github.rashkash103.hermes.ui.artifacts.ArtifactThread(it) },
   ) {
+    Box(Modifier.fillMaxSize()) {
     ThreadScreen(
       state = state,
       openingTitle = if (sessionId == null) null else title ?: "Thread",
@@ -215,7 +218,61 @@ fun ThreadRoute(
       progress = tracker,
       progressActions = ProgressActions(viewModel::pinTracker, viewModel::hideTracker),
       chores = ThreadChoreActions(viewModel::compress, viewModel::reset, viewModel::closeChore),
+      onCall = viewModel.calls?.let { calls -> { callAsked = true } },
     )
+    viewModel.calls?.let { calls ->
+      ThreadCall(calls, asked = callAsked, onAsked = { callAsked = false }, title = if (state.isMain) "Main" else state.transcript?.title ?: title ?: "Thread")
+    }
+    }
+  }
+}
+
+/**
+ * A call with Hermes over the thread: asks for the microphone, starts the call, and shows it until
+ * it is put away. Hidden, it keeps going, with a bar to bring it back.
+ */
+@Composable
+private fun ThreadCall(calls: io.github.rashkash103.hermes.voice.CallManager, asked: Boolean, onAsked: () -> Unit, title: String) {
+  val context = androidx.compose.ui.platform.LocalContext.current
+  val call by calls.state.collectAsStateWithLifecycle()
+  var hidden by rememberSaveable { mutableStateOf(false) }
+  val askMic = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok ->
+    if (ok) {
+      hidden = false
+      calls.start()
+    }
+  }
+  LaunchedEffect(asked) {
+    if (!asked) return@LaunchedEffect
+    onAsked()
+    if (call?.let { it.phase != io.github.rashkash103.hermes.voice.CallPhase.Ended } == true) {
+      hidden = false
+    } else if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+      calls.dismiss()
+      hidden = false
+      calls.start()
+    } else {
+      askMic.launch(android.Manifest.permission.RECORD_AUDIO)
+    }
+  }
+  val c = call ?: return
+  val actions = io.github.rashkash103.hermes.ui.call.CallActions(
+    onMute = calls::setMuted,
+    onHangUp = calls::hangUp,
+    onHide = { hidden = true },
+    onGoLive = calls::goLive,
+    onDismiss = calls::dismiss,
+  )
+  if (!hidden) {
+    androidx.activity.compose.BackHandler { hidden = true }
+    io.github.rashkash103.hermes.ui.call.CallScreen(c, title, actions)
+  } else if (c.phase != io.github.rashkash103.hermes.voice.CallPhase.Ended) {
+    Box(Modifier.fillMaxSize().statusBarsPadding(), contentAlignment = Alignment.TopCenter) {
+      androidx.compose.material3.Button(onClick = { hidden = false }, modifier = Modifier.padding(top = 72.dp).testTag("call-return")) {
+        Icon(painterResource(R.drawable.ic_call), null, Modifier.padding(end = 8.dp))
+        Text("On a call with Hermes. Return.")
+      }
+    }
   }
 }
 
@@ -325,6 +382,8 @@ fun ThreadScreen(
   /** The top bar's title until the thread itself is here; null for a new thread. */
   openingTitle: String? = null,
   chores: ThreadChoreActions = ThreadChoreActions(),
+  /** Calls Hermes on this thread; null where calls can't be made. */
+  onCall: (() -> Unit)? = null,
 ) {
   var sheetOpen by rememberSaveable { mutableStateOf(initialSheetOpen) }
   var progressOpen by rememberSaveable { mutableStateOf(initialProgressOpen) }
@@ -515,6 +574,7 @@ fun ThreadScreen(
         onCheckpoints = events.onOpenCheckpoints,
           onFind = { finding = true },
           onExport = { exporting = true },
+          onCall = onCall?.takeIf { state.transcript != null },
         )
       }
     },
@@ -652,6 +712,7 @@ private fun ThreadTopBar(
   onCheckpoints: () -> Unit = {},
   onFind: () -> Unit = {},
   onExport: () -> Unit = {},
+  onCall: (() -> Unit)? = null,
 ) {
   var menu by remember { mutableStateOf(false) }
   TopAppBar(
@@ -676,6 +737,11 @@ private fun ThreadTopBar(
       }
     },
     actions = {
+      onCall?.let { call ->
+        IconButton(onClick = call, modifier = Modifier.testTag("thread-call")) {
+          Icon(painterResource(R.drawable.ic_call), contentDescription = "Call Hermes")
+        }
+      }
       IconButton(onClick = onNewThread, modifier = Modifier.testTag("new-thread")) {
         Icon(painterResource(R.drawable.ic_add), contentDescription = "New thread")
       }

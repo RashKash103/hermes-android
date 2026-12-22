@@ -1481,3 +1481,111 @@ fun PreviewPaneSites() = HermesTheme(dynamicColor = false) {
     }
   }
 }
+
+private val callActions = io.github.rashkash103.hermes.ui.call.CallActions({}, {}, {}, {}, {})
+
+/** A chained call, listening, with what was said so far. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun CallListening() = HermesTheme(dynamicColor = false) {
+  io.github.rashkash103.hermes.ui.call.CallScreen(
+    io.github.rashkash103.hermes.voice.CallState(
+      sessionId = "s1",
+      live = false,
+      phase = io.github.rashkash103.hermes.voice.CallPhase.Hearing,
+      canGoLive = true,
+      level = 0.55f,
+    ).said(true, "What should I plant in March?").said(false, "Peas, spinach and onions do well in March.")
+      .said(true, "And when do the tomatoes go in?"),
+    "Plan the garden",
+    callActions,
+    still = 1.3f,
+  )
+}
+
+/** A GPT-Live call while Hermes works, waiting on an approval the user gives on the screen. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun CallWaitingOnApproval() = HermesTheme(dynamicColor = false) {
+  io.github.rashkash103.hermes.ui.call.CallScreen(
+    io.github.rashkash103.hermes.voice.CallState(
+      sessionId = "s1",
+      live = true,
+      phase = io.github.rashkash103.hermes.voice.CallPhase.Thinking,
+      approval = true,
+      activity = "Running the tests",
+      muted = true,
+      asked = "Run the project's tests and fix whatever fails.",
+      thinking = "Two tests fail in the parser. The fixture lost its trailing newline when it was regenerated, " +
+        "so the tokenizer stops one line early. Restoring the newline should fix both; I'll run the suite again to be sure.",
+    ).said(true, "Run the tests and fix whatever fails."),
+    "Ship the fix",
+    callActions,
+    still = 0.6f,
+  )
+}
+
+/** Hermes answering: the ring follows its voice, in its own colour. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun CallSpeaking() = HermesTheme(dynamicColor = false) {
+  io.github.rashkash103.hermes.ui.call.CallScreen(
+    io.github.rashkash103.hermes.voice.CallState(
+      sessionId = "s1",
+      live = true,
+      phase = io.github.rashkash103.hermes.voice.CallPhase.Speaking,
+      level = 0.85f,
+    ).said(true, "What should I plant in March?").said(false, "Peas, spinach and onions do well in March."),
+    "Plan the garden",
+    callActions,
+    still = 2.1f,
+  )
+}
+
+/** Developer options, and the turtle gallery in them. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun DeveloperOptions() = HermesTheme(dynamicColor = false) {
+  io.github.rashkash103.hermes.ui.settings.DeveloperScreen(onBack = {}, onTurtles = {}, onTurnOff = {})
+}
+
+@PreviewTest
+@PhonePreviews
+@Composable
+fun TurtleGallery() = HermesTheme(dynamicColor = false) {
+  io.github.rashkash103.hermes.ui.settings.TurtleGalleryScreen(onBack = {})
+}
+
+private val apiKeys = io.github.rashkash103.hermes.ui.admin.ApiKeysState(
+  listOf(
+    io.github.rashkash103.hermes.data.HermesKey("VOICE_TOOLS_OPENAI_KEY", "voice", true, "f3ab-f2a6"),
+    io.github.rashkash103.hermes.data.HermesKey("ELEVENLABS_API_KEY", "voice", false, null),
+    io.github.rashkash103.hermes.data.HermesKey("GEMINI_LIVE_API_KEY", "voice", false, null),
+    io.github.rashkash103.hermes.data.HermesKey("OPENAI_API_KEY", "models", false, null),
+    io.github.rashkash103.hermes.data.HermesKey("XAI_API_KEY", "models", true, "0b1c-9e44"),
+    io.github.rashkash103.hermes.data.HermesKey("TAVILY_API_KEY", "tools", false, null),
+  ),
+  io.github.rashkash103.hermes.data.InstallerInfo("plugin:config-repo", keys = true),
+)
+
+/** Providers' keys Hermes uses, proposed for review through a config repository. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ApiKeys() = HermesTheme(dynamicColor = false) {
+  io.github.rashkash103.hermes.ui.admin.ApiKeysScreen(io.github.rashkash103.hermes.ui.admin.Loadable.Ready(apiKeys), {}, {}, false, { _, _ -> })
+}
+
+/** Typing a key: its fingerprint shows, to match the one the review shows. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ApiKeyTyped() = HermesTheme(dynamicColor = false) {
+  androidx.compose.material3.Surface {
+    io.github.rashkash103.hermes.ui.admin.ApiKeyForm(apiKeys.keys[0], proposes = true, busy = false, onSave = {}, initialValue = "sk-test")
+  }
+}

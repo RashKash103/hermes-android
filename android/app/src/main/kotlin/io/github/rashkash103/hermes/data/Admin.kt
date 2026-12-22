@@ -261,6 +261,9 @@ class AdminRepository(private val gateway: Gateway) {
   /** A catalog plugin's README, fetched by Hermes at the pinned commit. */
   suspend fun catalogReadme(name: String): CatalogReadme = CatalogReadme.parse(plugin("catalog_readme", buildJsonObject { put("name", name) }))
 
+  /** Hermes' own keys the phone may set, and whether each is set: never a value. */
+  suspend fun hermesKeys(): List<HermesKey> = plugin("hermes_keys").objects("keys").mapNotNull(HermesKey::parse)
+
   suspend fun pluginKeys(name: String): List<PluginKey> =
     plugin("plugin_keys", buildJsonObject { put("name", name) }).objects("keys").mapNotNull(PluginKey::parse)
 

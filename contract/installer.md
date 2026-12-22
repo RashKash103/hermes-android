@@ -19,16 +19,16 @@ The installer is chosen in config only, never discovered: a plugin can't make it
 
 | field | for | |
 | --- | --- | --- |
-| `kind` | all | `mcp` or `plugin` |
-| `action` | all | `add`, `remove`, `enable` or `disable`; for a plugin also `keys` (set an installed plugin's keys) |
-| `name` | all | the server's or plugin's name, as Hermes lists it |
+| `kind` | all | `mcp`, `plugin`, or `hermes` (Hermes' own keys) |
+| `action` | all | `add`, `remove`, `enable` or `disable`; for a plugin also `keys` (set an installed plugin's keys); for `hermes` only `keys` |
+| `name` | `mcp`, `plugin` | the server's or plugin's name, as Hermes lists it (`hermes` takes none) |
 | `url` | `mcp` `add` | an HTTP MCP server's URL |
 | `command`, `args` | `mcp` `add` | a stdio MCP server's command and arguments (instead of `url`) |
 | `source` | `plugin` `add` | a git URL, or `owner/repo`, to install from |
 | `ref` | `plugin` `add` | optional: a tag, branch or commit |
 | `key` | `mcp` `add` | optional: the server's API key (one line, up to 4 KiB) |
 | `key_env` | `mcp` `add` with `command` and `key` | optional: the variable the server reads its key from |
-| `keys` | `plugin` `add` (optional), `plugin` `keys` | the plugin's keys, `{"NAME": "value"}`: up to 16, each one line up to 4 KiB |
+| `keys` | `plugin` `add` (optional), `plugin` `keys`, `hermes` `keys` | `{"NAME": "value"}`: up to 16, each one line up to 4 KiB |
 
 A plugin's keys go only under variables its manifest asks for (`requires_env`, `optional_env`), and
 never under one Hermes reads itself: a model provider's key, a chat platform's token, a switch such
@@ -40,6 +40,23 @@ saves one. The `hermes` installer saves them through the hermes-android plugin's
 does when it prompts. The app's socket can read `plugin.hermes-android.plugin_keys` (`{name}`):
 which keys a plugin asks for, and whether each is set, never a value.
 
+Hermes' own keys (`kind: hermes`) are the one exception to that rule, and only for a fixed list of
+providers' API keys that the user chose: speech (`VOICE_TOOLS_OPENAI_KEY`, `ELEVENLABS_API_KEY`,
+`GEMINI_LIVE_API_KEY`), model providers (OpenAI, Gemini, xAI, Groq, Mistral, DeepInfra, MiniMax)
+and tools (web search, scraping, browsers, image generation). The list is
+`bridge/internal/hermesplugin/hermes-android/hermes_keys.txt`, one `group NAME` per line. Never on
+it: an address (`*_URL`, `*_BASE_URL`), a switch, the approval judge's key (`AUXILIARY_*`),
+`HERMES_*`, a GitHub or Google account credential, a messaging token, or Hermes' own access; a test
+holds the list to that, and to names Hermes reads. The `hermes` installer saves them through the
+plugin's `set_hermes_keys`, which only the bridge may call. The app's socket can read
+`plugin.hermes-android.hermes_keys` (no params): `{keys: [{name, group, set, fingerprint?}]}`.
+
+Every key has a fingerprint, safe to show: the first 32 bits of the SHA-256 of its UTF-8 bytes, as
+two groups of four lower-case hex digits (`sk-test` is `f3ab-f2a6`). The app shows it before sending
+a key, the audit log records it, and an installer plugin receives it with the ciphertext, to show
+in its pull request: so the key a change carries can be matched to the one typed, without either
+showing the key.
+
 A key goes no further than the bridge in the clear, and never into the audit log:
 - The `hermes` installer hands it to Hermes, which keeps it in its own `.env`: as the server's
   bearer token (HTTP), or through `mcp.servers.set_api_key` (stdio, under `key_env` if given).
@@ -47,10 +64,11 @@ A key goes no further than the bridge in the clear, and never into the audit log
   to the post-quantum public key in `HERMES_BRIDGE_KEY_RECIPIENT`, and sends instead:
   - `key_name`: the variable it's stored under, `MCP_<NAME>_API_KEY` (the name in capitals, with
     `-` and `.` as `_`);
-  - `key_age`: the armored ciphertext.
+  - `key_age`: the armored ciphertext;
+  - `key_fingerprint`: its fingerprint.
 
-  A plugin's `keys` go the same way, as `sealed_keys`: `[{"name": "NAME", "age": "..."}]`, one per
-  key, sorted by name.
+  A plugin's `keys`, and Hermes' own, go the same way, as `sealed_keys`:
+  `[{"name": "NAME", "age": "...", "fingerprint": "abcd-ef01"}]`, one per key, sorted by name.
 
   The plugin can store that anywhere, a config repository included. Without a public key, the
   bridge refuses requests that carry a key.
@@ -62,7 +80,9 @@ may carry a path before NAME, up to its last `..`, as a mounted ConfigMap's keys
 allowed prefix are taken, so a stored key can't replace an unrelated variable. With
 `--plugin-keys`, a plugin's keys are taken too, from `secrets/plugins/<plugin>/NAME.age`
 (`secrets..plugins..<plugin>..NAME.age` in a ConfigMap), under any name not on the reserved list.
-A file that doesn't decrypt is reported and skipped.
+With `--hermes-keys`, Hermes' own are taken too, from `secrets/hermes/NAME.age`
+(`secrets..hermes..NAME.age`), only names on `hermes_keys.txt`. A file that doesn't decrypt is
+reported and skipped.
 
 ## Result
 
@@ -100,6 +120,8 @@ What the bridge calls, in Hermes v1.0.8 (all served in serve mode):
 | `plugin` `add` | `plugins.manage` `{action: install, identifier: source, ref, enable: true}` |
 | `plugin` `remove` | `plugins.manage` `{action: remove, name}` |
 | `plugin` `enable`/`disable` | `plugins.manage` `{action: toggle, key: name, enable}` |
+| `plugin` `keys` | `plugin.hermes-android.set_plugin_keys` `{name, values}` |
+| `hermes` `keys` | `plugin.hermes-android.set_hermes_keys` `{values}`; Hermes uses a new key from its next restart |
 
 The reload is one-time consent, from the signed request, to reconnecting MCP. The bridge never
 sends `always`, which would turn that confirmation off for good. A plugin is installed without

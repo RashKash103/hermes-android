@@ -32,7 +32,7 @@ func TestInstallReplacesThePlugin(t *testing.T) {
 	for _, e := range got {
 		names = append(names, e.Name())
 	}
-	if strings.Join(names, ",") != "__init__.py,admin.py,catalog.py,images.py,inputs.py,install.py,keys.py,matrixfix.py,plugin.yaml,previews.py,progress.py,refresh.py,reserved_env.txt" {
+	if strings.Join(names, ",") != "__init__.py,admin.py,catalog.py,hermes_keys.txt,images.py,inputs.py,install.py,keys.py,matrixfix.py,plugin.yaml,previews.py,progress.py,refresh.py,reserved_env.txt,voice.py" {
 		t.Fatalf("files: %v", names)
 	}
 	manifest, _ := os.ReadFile(filepath.Join(dir, "hermes-android", "plugin.yaml"))

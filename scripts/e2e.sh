@@ -532,6 +532,21 @@ wait_for 'text="A fresh start"' 60
 tap "Done"
 sleep 2
 grep -qF "7738 /hold" <<<"$(dump)" && fail "the thread kept its conversation after starting over"
+
+echo "== Call Hermes on the thread; the emulator's mic is silent, so it listens until hung up"
+adb shell pm grant "$package" android.permission.RECORD_AUDIO
+tap "Call Hermes"
+wait_for 'text="Listening"' 30
+# Its notification, which keeps the mic with the screen off.
+grep -qF "Hermes" <<<"$(adb shell dumpsys notification --noredact | grep -A3 "pkg=$package" | grep -i "call")" ||
+  echo "(no call notification found in dumpsys; not fatal)" >&2
+tap "Mute"
+wait_for 'content-desc="Unmute"' 15
+tap "Hang up"
+wait_for 'text="Call ended"' 15
+tap "Close"
+sleep 1
+grep -qF 'content-desc="Hang up"' <<<"$(dump)" && fail "the call screen stayed after closing it"
 tap "Threads"
 wait_for 'text="Plan the garden"' 30
 # Read by now: opened above, and the dot goes once Hermes has it.
@@ -543,7 +558,9 @@ tap "Library"
 # The plugin's artifact list, through the bridge. The filter picked above didn't change what's kept.
 wait_for 'text="City air"' 30
 tap "City air"
-wait_for "Reading 2 for Oslo" 30
+# The kept copy, Oslo's, not the Lisbon filter's. Its reading number depends on time: a copy older
+# than the dashboard's five minutes runs again on opening, as it does on a slow emulator.
+wait_for " for Oslo" 30
 tap "Close"
 wait_for 'text="Library"' 15
 # Put away, back again, then deleted from Hermes for good.
@@ -711,6 +728,45 @@ done
 wait_for 'text="Edit"' 15
 wait_for "Be kind." 15
 leave "personality and standing instructions\""
+
+echo "== An API key for Hermes, with its fingerprint, saved with biometrics"
+scroll_to "API keys"
+tap "API keys"
+wait_for 'text="ElevenLabs"' 30
+tap "ElevenLabs"
+wait_for 'text="ELEVENLABS_API_KEY"' 15
+# The field has the keyboard as the sheet opens. A password field shows dots, so type_text can't
+# check it: the fingerprint below does.
+sleep 1
+adb shell input text "sk-test"
+wait_for "Fingerprint f3ab-f2a6" 15
+tap "Save"
+deadline=$((SECONDS + 60))
+until grep -qF "Set · f3ab-f2a6" <<<"$(dump)"; do
+  ((SECONDS < deadline)) || fail "the key wasn't saved"
+  adb emu finger touch 1 >/dev/null 2>&1 || true
+  sleep 2
+done
+grep -qF "sk-test" <<<"$(dump)" && fail "the key's value shows on screen"
+# The keyboard may still be up: leave takes it down first.
+leave "Providers' keys Hermes uses"
+wait_for 'text="API keys"' 15
+
+echo "== Seven taps on the app's version turn on developer options, with the turtle gallery"
+scroll_to "App"
+for _ in $(seq 7); do tap "App"; sleep 0.3; done
+scroll_to "Developer options"
+tap "Developer options"
+wait_for 'text="Turtle gallery"' 15
+tap "Turtle gallery"
+wait_for 'text="Every animation the turtle plays"' 15
+wait_for 'text="Worried"' 15
+adb shell input keyevent KEYCODE_BACK
+wait_for 'text="Turn off developer options"' 15
+tap "Turn off developer options"
+sleep 2
+scroll_to "App"
+grep -qF 'text="Developer options"' <<<"$(dump)" && fail "developer options stayed on after turning them off"
 
 echo "== Activity: what this phone did"
 sleep 2

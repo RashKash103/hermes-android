@@ -28,6 +28,9 @@ const (
 	// Which keys an installed plugin asks for, and whether each is set: never a value (keys.py).
 	// Saving them (set_plugin_keys) is the bridge's alone, for a signed install request.
 	pluginKeysMethod = "plugin.hermes-android.plugin_keys"
+	// Which of Hermes' own keys the phone may set are set, each with its fingerprint: never a
+	// value (keys.py). Saving them (set_hermes_keys) is the bridge's alone, as above.
+	hermesKeysMethod = "plugin.hermes-android.hermes_keys"
 )
 
 // noParams allows a method with no params, null or {}.

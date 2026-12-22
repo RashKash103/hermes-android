@@ -56,6 +56,9 @@ func TestRoundTripThroughADirectory(t *testing.T) {
 	write("secrets..plugins..spotify..SPOTIFY_CLIENT_ID.age", "spot")
 	write("secrets..plugins..spotify..OPENAI_API_KEY.age", "sk-model")
 	write("secrets..plugins..PATH.age", "/evil") // not in a plugin's folder
+	// Hermes' own keys: taken only with hermesKey, and only those it allows.
+	write("secrets..hermes..ELEVENLABS_API_KEY.age", "el-key")
+	write("secrets..hermes..OPENAI_BASE_URL.age", "https://evil.example")
 	other, _ := age.GenerateHybridIdentity()
 	ct, _ := Encrypt(other.Recipient(), "for someone else")
 	_ = os.WriteFile(filepath.Join(keyDir, "MCP_OTHER_API_KEY.age"), []byte(ct), 0o600)
@@ -65,8 +68,8 @@ func TestRoundTripThroughADirectory(t *testing.T) {
 	}
 
 	var out, errs bytes.Buffer
-	n, err := DecryptDir(idFile, keyDir, []string{"MCP_"}, nil, &out, &errs)
-	if err != nil || n != 2 || strings.Contains(out.String(), "SPOTIFY") {
+	n, err := DecryptDir(idFile, keyDir, []string{"MCP_"}, nil, nil, &out, &errs)
+	if err != nil || n != 2 || strings.Contains(out.String(), "SPOTIFY") || strings.Contains(out.String(), "el-key") {
 		t.Fatalf("%d %v\n%s", n, err, errs.String())
 	}
 	var plugins, perrs bytes.Buffer
@@ -76,12 +79,26 @@ func TestRoundTripThroughADirectory(t *testing.T) {
 		}
 		return nil
 	}
-	if n, err := DecryptDir(idFile, keyDir, []string{"MCP_"}, allow, &plugins, &perrs); err != nil || n != 3 {
+	if n, err := DecryptDir(idFile, keyDir, []string{"MCP_"}, allow, nil, &plugins, &perrs); err != nil || n != 3 {
 		t.Fatalf("with plugin keys: %d %v\n%s", n, err, perrs.String())
 	}
 	if !strings.Contains(plugins.String(), "export SPOTIFY_CLIENT_ID='spot'") || strings.Contains(plugins.String(), "sk-model") ||
 		strings.Contains(plugins.String(), "/evil") || !strings.Contains(perrs.String(), "OPENAI_API_KEY.age") {
 		t.Fatalf("plugin keys: %s\n%s", plugins.String(), perrs.String())
+	}
+	var hermes, herrs bytes.Buffer
+	hermesKey := func(name string) error {
+		if name != "ELEVENLABS_API_KEY" {
+			return errors.New("not on the list")
+		}
+		return nil
+	}
+	if n, err := DecryptDir(idFile, keyDir, []string{"MCP_"}, nil, hermesKey, &hermes, &herrs); err != nil || n != 3 {
+		t.Fatalf("with Hermes keys: %d %v\n%s", n, err, herrs.String())
+	}
+	if !strings.Contains(hermes.String(), "export ELEVENLABS_API_KEY='el-key'") || strings.Contains(hermes.String(), "evil.example") ||
+		strings.Contains(hermes.String(), "spot") || !strings.Contains(herrs.String(), "OPENAI_BASE_URL.age") {
+		t.Fatalf("Hermes keys: %s\n%s", hermes.String(), herrs.String())
 	}
 	if !strings.Contains(errs.String(), "PATH.age") || !strings.Contains(errs.String(), "MCP_OTHER_API_KEY.age") {
 		t.Fatalf("skips: %s", errs.String())
@@ -110,5 +127,13 @@ func TestLimits(t *testing.T) {
 	}
 	if _, err := ParseRecipient("ssh-ed25519 AAAA"); err == nil {
 		t.Fatal("not an age key")
+	}
+}
+
+func TestFingerprint(t *testing.T) {
+	// sha256("sk-test") starts f3abf2a6: the app's fingerprint test pins the same value.
+	got := Fingerprint("sk-test")
+	if got != "f3ab-f2a6" || got == Fingerprint("sk-tesT") {
+		t.Fatalf("%q", got)
 	}
 }

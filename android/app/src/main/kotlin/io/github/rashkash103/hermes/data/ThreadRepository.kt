@@ -399,7 +399,7 @@ class ThreadRepository(
    * Sends a prompt. The message shows immediately (as [display], when a command expanded into
    * [text]) and is marked sent when the turn starts.
    */
-  fun submit(text: String, display: String = text, images: List<String> = emptyList()) {
+  fun submit(text: String, display: String = text, images: List<String> = emptyList(), voice: VoiceTurn? = null, refused: (RpcException) -> Unit = {}) {
     val t = _transcript.value ?: return
     val submissionId = "app-" + UUID.randomUUID()
     _transcript.value = TranscriptReducer.localSubmit(t, submissionId, display, images)
@@ -411,9 +411,19 @@ class ThreadRepository(
             put("session_id", t.sessionId)
             put("text", text)
             put("submission_id", submissionId)
+            voice?.let { v ->
+              if (v.live) {
+                put("surface", "voice-live")
+                put("voice_context", v.context.takeLast(VoiceTurn.MAX_CONTEXT))
+              } else {
+                put("voice_turn", true)
+              }
+              if (v.interrupted) put("interrupted", true)
+            }
           },
         )
       } catch (e: Exception) {
+        (e as? RpcException)?.let(refused)
         _transcript.update { it?.let { cur -> TranscriptReducer.submitFailed(cur, submissionId, (e as? RpcException)?.describe() ?: "offline") } }
       }
     }
@@ -951,6 +961,18 @@ private const val COMPRESS_TIMEOUT_MS = 5 * 60_000L
  * messages"), the approximate request size in tokens [before] and [after] (equal when nothing
  * changed), and Hermes' [note], if any. [changed] is false when nothing was removed.
  */
+/**
+ * A turn said on a call. A [live] one is GPT-Live handing the user's words to Hermes: it carries
+ * the call's recent transcript as [context], which Hermes adds to the model's input only
+ * (surface voice-live). A chained one is the user's own words, transcribed: Hermes may answer it
+ * on its faster voice model (voice_turn). [interrupted]: the user talked over the last answer.
+ */
+data class VoiceTurn(val live: Boolean, val context: String = "", val interrupted: Boolean = false) {
+  companion object {
+    const val MAX_CONTEXT = 6000
+  }
+}
+
 data class Compression(
   val headline: String,
   val before: Long?,

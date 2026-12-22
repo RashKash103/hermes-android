@@ -93,6 +93,12 @@ var allowed = map[string]check{
 	"image.detach":       attachRule("image.detach"),
 	// A voice note to text, through the hermes-android plugin (voice.go).
 	transcribeMethod: transcribeRule,
+	// Voice calls: how Hermes talks, a GPT-Live call's answer, its hang-up, a reply in Hermes'
+	// voice (voice.go).
+	voiceStatusMethod:  voiceStatusRule,
+	voiceSessionMethod: voiceSessionRule,
+	voiceReleaseMethod: voiceReleaseRule,
+	speakMethod:        speakRule,
 	// An artifact's newest version, from the files show_artifact keeps (artifact.go).
 	artifactMethod:        artifactRule,
 	artifactsMethod:       artifactsRule,
@@ -125,6 +131,7 @@ var allowed = map[string]check{
 	previewFileMethod:    previewFileRule,
 	inputImageMethod:     inputImageRule,
 	pluginKeysMethod:     pluginKeysRule,
+	hermesKeysMethod:     noParams(hermesKeysMethod),
 	"learning.detail":    learningDetailRule,
 	"mcp.servers.list":   noParams("mcp.servers.list"),
 	"mcp.servers.status": noParams("mcp.servers.status"),
@@ -203,10 +210,15 @@ func configSet(_ *connState, params json.RawMessage) *refusal {
 
 func promptSubmit(c *connState, params json.RawMessage) *refusal {
 	var p struct {
-		SessionID string `json:"session_id"`
-		Text      string `json:"text"`
+		SessionID    string  `json:"session_id"`
+		Text         string  `json:"text"`
+		Surface      *string `json:"surface"`
+		VoiceContext *string `json:"voice_context"`
 	}
 	_ = json.Unmarshal(params, &p)
+	if r := voiceTurnRefusal(p.Surface, p.VoiceContext); r != nil {
+		return r
+	}
 	// Only into a thread this socket opened: its own view of open approvals covers only those.
 	if !c.isAttached(p.SessionID) {
 		return &refusal{"session_not_attached", "open the thread (session.create or session.resume) on this connection first"}

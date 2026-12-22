@@ -13,6 +13,7 @@ import (
 
 	"github.com/RashKash103/hermes-android/bridge/internal/gateway"
 	"github.com/RashKash103/hermes-android/bridge/internal/installer"
+	"github.com/RashKash103/hermes-android/bridge/internal/keys"
 )
 
 func get(t *testing.T, d *device, path string) string {
@@ -260,7 +261,8 @@ func TestPluginKeys(t *testing.T) {
 	}
 	var got installer.Request
 	_ = json.Unmarshal([]byte(sent), &got)
-	if len(got.SealedKeys) != 2 || got.SealedKeys[0].Name != "WEATHER_KEY" || got.SealedKeys[1].Name != "WEATHER_UNITS" {
+	if len(got.SealedKeys) != 2 || got.SealedKeys[0].Name != "WEATHER_KEY" || got.SealedKeys[1].Name != "WEATHER_UNITS" ||
+		got.SealedKeys[0].Fingerprint != keys.Fingerprint("w-1") {
 		t.Fatalf("sealed: %+v", got.SealedKeys)
 	}
 	r, err := age.Decrypt(armor.NewReader(strings.NewReader(got.SealedKeys[0].Age)), id)
@@ -279,9 +281,65 @@ func TestPluginKeys(t *testing.T) {
 				t.Fatalf("audit holds a key: %s", a.Detail)
 			}
 		}
-		names = names || strings.Contains(a.Detail, "(keys: WEATHER_KEY, WEATHER_UNITS)")
+		names = names || strings.Contains(a.Detail, "(keys: WEATHER_KEY "+keys.Fingerprint("w-1")+", WEATHER_UNITS "+keys.Fingerprint("metric")+")")
 	}
 	if !names {
+		t.Fatal("the audit doesn't say which keys were set")
+	}
+}
+
+// Hermes' own keys: only the fixed list, saved by Hermes itself or sealed for an installer plugin,
+// with fingerprints in the audit and for the plugin, and never a value.
+func TestHermesKeys(t *testing.T) {
+	e := newEnv(t)
+	d := e.pair("phone")
+	set := map[string]any{"kind": "hermes", "action": "keys", "keys": map[string]string{"ELEVENLABS_API_KEY": "el-1"}}
+	if res, body := d.doApproval("POST", "/v1/hermes/install", set); res.StatusCode != http.StatusOK {
+		t.Fatalf("%d %s", res.StatusCode, body)
+	}
+	if e.fake.PluginEnv("ELEVENLABS_API_KEY") != "el-1" {
+		t.Fatal("Hermes didn't save the key")
+	}
+	for _, bad := range []map[string]any{
+		{"kind": "hermes", "action": "keys", "keys": map[string]string{"AUXILIARY_APPROVAL_API_KEY": "k"}},
+		{"kind": "hermes", "action": "keys", "keys": map[string]string{"OPENAI_BASE_URL": "https://evil.example"}},
+		{"kind": "hermes", "action": "keys", "keys": map[string]string{"GITHUB_TOKEN": "g"}},
+		{"kind": "hermes", "action": "keys", "keys": map[string]string{"XAI_API_KEY": "two\nlines"}},
+		{"kind": "hermes", "action": "keys", "name": "x", "keys": map[string]string{"XAI_API_KEY": "k"}},
+		{"kind": "hermes", "action": "add", "keys": map[string]string{"XAI_API_KEY": "k"}},
+		{"kind": "hermes", "action": "keys"},
+		{"kind": "plugin", "action": "keys", "name": "weather", "keys": map[string]string{"XAI_API_KEY": "k"}},
+	} {
+		if res, body := d.doApproval("POST", "/v1/hermes/install", bad); res.StatusCode != http.StatusBadRequest {
+			t.Fatalf("%v: %d %s", bad, res.StatusCode, body)
+		}
+	}
+
+	id, _ := age.GenerateHybridIdentity()
+	e.api.Installer = &installer.Plugin{ID: "config-repo", Dialer: &gateway.Dialer{Control: &gateway.Control{SocketPath: e.fake.SocketPath()}}, Recipient: id.Recipient()}
+	two := map[string]any{"kind": "hermes", "action": "keys", "keys": map[string]string{"XAI_API_KEY": "xai-1", "TAVILY_API_KEY": "tv-1"}}
+	if res, body := d.doApproval("POST", "/v1/hermes/install", two); res.StatusCode != http.StatusOK {
+		t.Fatalf("%d %s", res.StatusCode, body)
+	}
+	reqs := e.fake.InstallRequests()
+	sent := reqs[len(reqs)-1]
+	if strings.Contains(sent, "xai-1") || strings.Contains(sent, "tv-1") || strings.Contains(sent, `"keys":`) {
+		t.Fatalf("the plugin saw a key: %s", sent)
+	}
+	var got installer.Request
+	_ = json.Unmarshal([]byte(sent), &got)
+	if got.Kind != "hermes" || len(got.SealedKeys) != 2 || got.SealedKeys[0].Name != "TAVILY_API_KEY" || got.SealedKeys[1].Fingerprint != keys.Fingerprint("xai-1") {
+		t.Fatalf("sent: %+v", got)
+	}
+	log, _ := e.store.AuditLog(context.Background(), 50)
+	found := false
+	for _, a := range log {
+		if strings.Contains(a.Detail, "xai-1") || strings.Contains(a.Detail, "el-1") {
+			t.Fatalf("audit holds a key: %s", a.Detail)
+		}
+		found = found || a.RequestID == "Hermes" && strings.Contains(a.Detail, "TAVILY_API_KEY "+keys.Fingerprint("tv-1"))
+	}
+	if !found {
 		t.Fatal("the audit doesn't say which keys were set")
 	}
 }

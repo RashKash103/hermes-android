@@ -38,6 +38,11 @@ Before pushing, `scripts/ci-local.sh` runs all of CI here, the e2e on an emulato
   (`tests/hermes_cli/serve_handler_ledger.json`, see docs/spikes/README.md); update `scripts/approval-words.py` and `scripts/reserved-env.py` output with Hermes.
 - A plugin's keys from the phone go only under names its manifest declares and Hermes never reads
   (`reserved_env.txt`); saving them (`set_plugin_keys`) is the bridge's, never the app socket's.
+  The one exception is Hermes' own keys on `hermes_keys.txt`, a fixed list of providers' API keys
+  the user chose (speech, model providers, tools); saving those (`set_hermes_keys`) is the bridge's
+  alone too. Never add an address (`*_URL`), a switch, `AUXILIARY_*` (the approval judge),
+  `HERMES_*`, a GitHub or Google account credential, a messaging token or Hermes' own access to it,
+  and add any other name only when the user asks.
 - Never commit `google-services.json`, keystores, or `HANDOFF.md`.
 - Hermes protocol facts come from the source at the pinned version. When the deployed version
   changes, re-check `docs/spikes` and the vendored contract before relying on them.

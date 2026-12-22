@@ -87,5 +87,28 @@ class KeysTest(unittest.TestCase):
         self.assertIsNone(keys.refusal("SPOTIFY_CLIENT_ID"))
 
 
+    def test_lists_hermes_keys_with_fingerprints_never_values(self):
+        self.env["ELEVENLABS_API_KEY"] = "sk-test"
+        got = keys.hermes_keys()["keys"]
+        rows = {k["name"]: k for k in got}
+        self.assertEqual(rows["ELEVENLABS_API_KEY"], {"name": "ELEVENLABS_API_KEY", "group": "voice", "set": True, "fingerprint": "f3ab-f2a6"})
+        self.assertEqual(rows["TAVILY_API_KEY"], {"name": "TAVILY_API_KEY", "group": "tools", "set": False})
+        self.assertNotIn("sk-test", json.dumps(got))
+        self.assertEqual({k["group"] for k in got}, {"voice", "models", "tools"})
+
+    def test_saves_only_hermes_keys_on_the_list_all_or_none(self):
+        self.assertEqual(keys.set_hermes_keys({"values": {"ELEVENLABS_API_KEY": "el", "XAI_API_KEY": "xai"}}),
+                         {"saved": ["ELEVENLABS_API_KEY", "XAI_API_KEY"]})
+        for values in ({"AUXILIARY_APPROVAL_API_KEY": "k"}, {"OPENAI_BASE_URL": "https://evil"}, {"GITHUB_TOKEN": "g"},
+                       {"HERMES_YOLO_MODE": "1"}, {"ELEVENLABS_API_KEY": "new", "PATH": "/evil"},
+                       {"ELEVENLABS_API_KEY": "two\nlines"}, {"ELEVENLABS_API_KEY": ""}, {}, None):
+            self.assertIn("error", keys.set_hermes_keys({"values": values}), values)
+        self.assertEqual(self.env["ELEVENLABS_API_KEY"], "el")
+        self.assertNotIn("PATH", self.env)
+        self.blocked.add("GROQ_API_KEY")
+        self.assertIn("managed", keys.set_hermes_keys({"values": {"MISTRAL_API_KEY": "m", "GROQ_API_KEY": "g"}})["error"])
+        self.assertNotIn("MISTRAL_API_KEY", self.env)
+
+
 if __name__ == "__main__":
     unittest.main()

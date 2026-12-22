@@ -34,14 +34,14 @@ data class InstallRequest(
     return copy(keys = given)
   }
 
-  enum class Kind(val wire: String) { MCP("mcp"), PLUGIN("plugin") }
+  enum class Kind(val wire: String) { MCP("mcp"), PLUGIN("plugin"), HERMES("hermes") }
 
   enum class Action(val wire: String) { ADD("add"), REMOVE("remove"), ENABLE("enable"), DISABLE("disable"), KEYS("keys") }
 
   fun toJson(): JsonObject = buildJsonObject {
     put("kind", kind.wire)
     put("action", action.wire)
-    put("name", name)
+    if (kind != Kind.HERMES) put("name", name)
     url?.let { put("url", it) }
     command?.let { put("command", it) }
     if (args.isNotEmpty()) putJsonArray("args") { args.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }
@@ -60,6 +60,10 @@ data class InstallRequest(
     /** Setting installed plugin [name]'s keys; null when there's nothing to set, or a value isn't one line. */
     fun pluginKeys(name: String, values: Map<String, String>): InstallRequest? =
       InstallRequest(Kind.PLUGIN, Action.KEYS, name).withKeys(values)?.takeIf { it.keys.isNotEmpty() }
+
+    /** Setting Hermes' own keys (those the bridge's list allows); null when there's nothing to set, or a value isn't one line. */
+    fun hermesKeys(values: Map<String, String>): InstallRequest? =
+      InstallRequest(Kind.HERMES, Action.KEYS, "").withKeys(values)?.takeIf { it.keys.isNotEmpty() }
 
     fun validName(name: String) = NAME.matches(name)
 
@@ -130,7 +134,7 @@ data class AuditEntry(
         "remove" -> "Removed $what"
         "enable" -> "Turned on $what"
         "disable" -> "Turned off $what"
-        "keys" -> "Set a plugin's keys"
+        "keys" -> if (kind == "hermes") "Set Hermes' API keys" else "Set a plugin's keys"
         else -> action
       }
     }
@@ -150,3 +154,36 @@ data class AuditEntry(
 
 @Serializable
 internal data class AuditBody(val entries: List<AuditEntry> = emptyList())
+
+/** One of Hermes' own keys the phone may set, as Hermes has it now: never its value. */
+data class HermesKey(
+  val name: String,
+  /** voice, models or tools. */
+  val group: String,
+  val set: Boolean,
+  /** The set value's [KeyFingerprint], to match against what was typed. */
+  val fingerprint: String?,
+) {
+  companion object {
+    fun parse(o: JsonObject): HermesKey? {
+      val name = (o["name"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { Regex("^[A-Z][A-Z0-9_]{1,63}$").matches(it) } ?: return null
+      val p = { k: String -> (o[k] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content }
+      return HermesKey(name, p("group") ?: "tools", (o["set"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "true", p("fingerprint")?.takeIf { KeyFingerprint.valid(it) })
+    }
+  }
+}
+
+/**
+ * A key's fingerprint, safe to show: the first 32 bits of its SHA-256 as `abcd-ef01`, as the bridge
+ * computes it (contract/installer.md). Shown before a key is sent, so it can be matched to the one a
+ * pull request carries without either showing the key.
+ */
+object KeyFingerprint {
+  fun of(value: String): String {
+    val d = java.security.MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+    val hex = d.take(4).joinToString("") { "%02x".format(it) }
+    return hex.take(4) + "-" + hex.drop(4)
+  }
+
+  fun valid(s: String) = Regex("^[0-9a-f]{4}-[0-9a-f]{4}$").matches(s)
+}

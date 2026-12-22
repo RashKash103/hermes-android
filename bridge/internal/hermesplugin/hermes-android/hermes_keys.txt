@@ -1,0 +1,31 @@
+# Hermes' own keys that a phone may set (the installer's "hermes_keys" requests): a group, then the
+# variable. The user chose these after an audit of the names Hermes v1.0.8 reads. Every one is a
+# provider's API key: never an address (*_URL, *_BASE_URL), a switch, the approval judge's key
+# (AUXILIARY_*), HERMES_*, a GitHub or Google account credential, a messaging token, or Hermes'
+# own access. hermesplugin_test.go and test_keys.py hold the list to that.
+#
+# Speech: Hermes uses these only for voice.
+voice VOICE_TOOLS_OPENAI_KEY
+voice ELEVENLABS_API_KEY
+voice GEMINI_LIVE_API_KEY
+# Model providers: voice, and also the account Hermes' chat models bill to.
+models OPENAI_API_KEY
+models GEMINI_API_KEY
+models XAI_API_KEY
+models GROQ_API_KEY
+models MISTRAL_API_KEY
+models DEEPINFRA_API_KEY
+models MINIMAX_API_KEY
+# Tools: web search, scraping, browsers and image generation.
+tools BRAVE_SEARCH_API_KEY
+tools TAVILY_API_KEY
+tools EXA_API_KEY
+tools FIRECRAWL_API_KEY
+tools SERPER_API_KEY
+tools JINA_API_KEY
+tools PARALLEL_API_KEY
+tools BROWSERBASE_API_KEY
+tools BROWSERBASE_PROJECT_ID
+tools BROWSER_USE_API_KEY
+tools FAL_KEY
+tools KREA_API_KEY

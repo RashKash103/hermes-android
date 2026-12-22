@@ -728,6 +728,26 @@ def preview_file(params=None, **kw) -> dict:
     return _submodule("previews").preview_file(params, **kw)
 
 
+def voice_status(params=None, **kw) -> dict:
+    """``plugin.hermes-android.voice_status``: voice.voice_status, how Hermes talks on a call."""
+    return _submodule("voice").voice_status(params, **kw)
+
+
+def voice_session(params=None, **kw) -> dict:
+    """``plugin.hermes-android.voice_session``: voice.voice_session, a GPT-Live call's answer."""
+    return _submodule("voice").voice_session(params, **kw)
+
+
+def voice_release(params=None, **kw) -> dict:
+    """``plugin.hermes-android.voice_release``: voice.voice_release, a GPT-Live call hung up."""
+    return _submodule("voice").voice_release(params, **kw)
+
+
+def speak(params=None, **kw) -> dict:
+    """``plugin.hermes-android.speak``: voice.speak, a reply in Hermes' voice for a chained call."""
+    return _submodule("voice").speak(params, **kw)
+
+
 def input_image(params=None, **kw) -> dict:
     """``plugin.hermes-android.input_image``: inputs.input_image, a picture the user sent, from
     Hermes' store of message inputs only."""
@@ -749,6 +769,18 @@ def set_plugin_keys(params=None, **kw) -> dict:
     """``plugin.hermes-android.set_plugin_keys``: keys.set_plugin_keys, for the bridge alone."""
     mod = _submodule("keys")
     return mod.set_plugin_keys(params, **kw)
+
+
+def hermes_keys(params=None, **kw) -> dict:
+    """``plugin.hermes-android.hermes_keys``: keys.hermes_keys, which of Hermes' own keys are set."""
+    mod = _submodule("keys")
+    return mod.hermes_keys(params, **kw)
+
+
+def set_hermes_keys(params=None, **kw) -> dict:
+    """``plugin.hermes-android.set_hermes_keys``: keys.set_hermes_keys, for the bridge alone."""
+    mod = _submodule("keys")
+    return mod.set_hermes_keys(params, **kw)
 
 
 def install(params=None, **kw) -> dict:
@@ -1055,8 +1087,14 @@ def register(ctx) -> None:
     ctx.register_rpc("catalog_readme", catalog_readme)
     ctx.register_rpc("preview_file", preview_file)
     ctx.register_rpc("input_image", input_image)
+    ctx.register_rpc("voice_status", voice_status)
+    ctx.register_rpc("voice_session", voice_session)
+    ctx.register_rpc("voice_release", voice_release)
+    ctx.register_rpc("speak", speak)
     ctx.register_rpc("plugin_keys", plugin_keys)
     ctx.register_rpc("set_plugin_keys", set_plugin_keys)
+    ctx.register_rpc("hermes_keys", hermes_keys)
+    ctx.register_rpc("set_hermes_keys", set_hermes_keys)
     ctx.register_rpc("install", install)
     ctx.register_system_prompt_section("hermes-android", prompt_section, max_chars=2500)
     # Only where the app can show it: gateway sessions run with the CLI's toolsets.

@@ -6,6 +6,8 @@ package keys
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -37,6 +39,16 @@ func EnvName(server string) string {
 		}
 		return r
 	}, server) + "_API_KEY"
+}
+
+// Fingerprint is a short, safe-to-show token of a key: the first 32 bits of its SHA-256, as two
+// groups of four hex digits. The app shows it before sending a key, and a pull request can show it
+// too, so the two can be matched without the key appearing anywhere. (contract/installer.md has
+// the same steps for the app.)
+func Fingerprint(value string) string {
+	sum := sha256.Sum256([]byte(value))
+	h := hex.EncodeToString(sum[:4])
+	return h[:4] + "-" + h[4:]
 }
 
 // ValidName reports whether name can be an environment variable a key is stored under.
@@ -102,7 +114,11 @@ func Decrypt(ids []age.Identity, armored []byte) (string, error) {
 // With pluginKey, a plugin's keys are taken too: secrets/plugins/<plugin>/<NAME>.age (in the
 // ConfigMap, secrets..plugins..<plugin>..<NAME>.age), whatever its prefix, when pluginKey(NAME)
 // allows it (hermesplugin.PluginKeyName: never a variable Hermes reads itself).
-func DecryptDir(identityFile, dir string, prefixes []string, pluginKey func(string) error, out io.Writer, errs io.Writer) (int, error) {
+//
+// With hermesKey, Hermes' own keys are taken too: secrets/hermes/<NAME>.age (secrets..hermes..<NAME>.age),
+// when hermesKey(NAME) allows it (hermesplugin.HermesKeyName: the fixed list of provider keys the
+// phone may set).
+func DecryptDir(identityFile, dir string, prefixes []string, pluginKey, hermesKey func(string) error, out io.Writer, errs io.Writer) (int, error) {
 	f, err := os.Open(identityFile) //nolint:gosec // the operator names this file on the command line
 	if err != nil {
 		return 0, err
@@ -135,6 +151,9 @@ func DecryptDir(identityFile, dir string, prefixes []string, pluginKey func(stri
 		allowed := hasPrefix(name, prefixes)
 		if len(segs) == 4 && segs[0] == "secrets" && segs[1] == "plugins" {
 			allowed = pluginKey != nil && pluginKey(name) == nil
+		}
+		if len(segs) == 3 && segs[0] == "secrets" && segs[1] == "hermes" {
+			allowed = hermesKey != nil && hermesKey(name) == nil
 		}
 		if !ValidName(name) || !allowed || seen[name] {
 			fmt.Fprintf(errs, "skipping %s: not an allowed key name\n", file)
