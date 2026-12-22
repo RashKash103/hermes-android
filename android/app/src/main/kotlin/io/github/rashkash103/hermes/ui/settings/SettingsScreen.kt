@@ -219,11 +219,16 @@ fun SettingsRoute(
     toast?.cancel()
     toast = android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).also { it.show() }
   }
-  // Whether Hermes is the phone's assistant, read again on return from Android's settings.
-  var assistant by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Boolean?>(null) }
-  androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+  // Whether Hermes is the phone's assistant: read before the first frame, so the row is there as the
+  // page opens rather than popping in and moving what's below it, and again on return from
+  // Android's settings.
+  fun assistantRole(): Boolean? {
     val roles = context.getSystemService(android.app.role.RoleManager::class.java)
-    assistant = roles?.takeIf { it.isRoleAvailable(android.app.role.RoleManager.ROLE_ASSISTANT) }?.isRoleHeld(android.app.role.RoleManager.ROLE_ASSISTANT)
+    return roles?.takeIf { it.isRoleAvailable(android.app.role.RoleManager.ROLE_ASSISTANT) }?.isRoleHeld(android.app.role.RoleManager.ROLE_ASSISTANT)
+  }
+  var assistant by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(assistantRole()) }
+  androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+    assistant = assistantRole()
     onPauseOrDispose {}
   }
   val openAssistant = {
