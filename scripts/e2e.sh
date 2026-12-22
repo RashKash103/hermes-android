@@ -482,7 +482,13 @@ tap "Hermes should"
 type_text "I%sam%shome"
 hide_keyboard
 tap "Use where I am now"
-wait_for "Got it" 60
+# One fix may land before the app asks for a fresh one: keep the emulator's GPS talking.
+deadline=$((SECONDS + 60))
+until grep -qF "Got it" <<<"$(dump)"; do
+  ((SECONDS < deadline)) || fail "the phone's location didn't come"
+  adb emu geo fix -122.0840 37.4220 >/dev/null
+  sleep 2
+done
 tap "Save"
 wait_for "Home · within 250 m" 15
 # Back to the top, for the morning brief's runs.
@@ -730,6 +736,24 @@ sleep 2
 scroll_to "Plugins &amp; MCP"
 tap "Plugins &amp; MCP"
 wait_for "41 tools" 30
+
+echo "== Sign Hermes in to an OAuth MCP server: the browser comes back to the phone"
+# A wiped emulator's Chrome opens on its first-run pages and a notifications prompt; skip both.
+adb shell am set-debug-app --persistent com.android.chrome >/dev/null
+adb shell "echo '_ --disable-fre --no-default-browser-check --no-first-run' > /data/local/tmp/chrome-command-line"
+adb shell pm grant com.android.chrome android.permission.POST_NOTIFICATIONS
+wait_for 'text="Sign-in needed"' 15
+tap "calendar"
+wait_for "Hermes needs you to sign in" 15
+tap "Sign in"
+# The fake provider approves at once: Chrome lands on the app's loopback, which hands Hermes the code.
+wait_for "go back to Hermes" 60
+adb shell input keyevent KEYCODE_BACK
+deadline=$((SECONDS + 30))
+while grep -qF 'text="Sign-in needed"' <<<"$(dump)"; do
+  ((SECONDS < deadline)) || fail "the server still needs a sign-in"
+  sleep 1
+done
 
 echo "== An MCP server, added with biometrics"
 tap "Add"

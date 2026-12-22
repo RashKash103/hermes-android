@@ -379,7 +379,19 @@ data class InstalledPlugin(
 )
 
 /** An MCP server from mcp.servers.list, with its cached status from mcp.servers.status. */
-data class McpServer(val name: String, val transport: String, val target: String?, val enabled: Boolean, val status: String?, val tools: Int?, val needsAuth: Boolean)
+data class McpServer(
+  val name: String,
+  val transport: String,
+  val target: String?,
+  val enabled: Boolean,
+  val status: String?,
+  val tools: Int?,
+  val needsAuth: Boolean,
+  /** Signs in with OAuth, which Hermes runs and the phone can start. */
+  val oauth: Boolean = false,
+  /** Hermes holds tokens for it (OAuth servers only). */
+  val signedIn: Boolean = false,
+)
 
 /** Reads behind the HermesUsage, Memory & learning, Soul and Plugins screens; the bridge allows only these reads. */
 class AdminRepository(private val gateway: Gateway) {
@@ -451,6 +463,7 @@ class AdminRepository(private val gateway: Gateway) {
       McpServer(
         name, s.string("transport") ?: "stdio", s.string("url") ?: s.string("command"), s.bool("enabled") != false,
         st?.string("status"), st?.double("tools")?.toInt(), st?.bool("needs_auth") == true,
+        oauth = s.string("auth") == "oauth" && s.string("transport") == "http", signedIn = s.bool("oauth_tokens_present") == true,
       )
     }
   }

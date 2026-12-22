@@ -195,7 +195,11 @@ class JobsViewModel @Inject constructor(
       val manager = context.getSystemService(android.location.LocationManager::class.java)
       val provider = listOf(android.location.LocationManager.FUSED_PROVIDER, android.location.LocationManager.GPS_PROVIDER, android.location.LocationManager.NETWORK_PROVIDER)
         .firstOrNull { manager?.isProviderEnabled(it) == true }
-      val found = if (manager == null || provider == null) null else kotlinx.coroutines.withTimeoutOrNull(30_000) {
+      // A fix from the last two minutes is where the phone is; otherwise wait for a fresh one.
+      val recent = manager?.getProviders(true).orEmpty().mapNotNull { runCatching { manager?.getLastKnownLocation(it) }.getOrNull() }
+        .filter { android.os.SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos < 120_000_000_000L }
+        .minByOrNull { if (it.hasAccuracy()) it.accuracy else Float.MAX_VALUE }
+      val found = recent ?: if (manager == null || provider == null) null else kotlinx.coroutines.withTimeoutOrNull(30_000) {
         kotlinx.coroutines.suspendCancellableCoroutine<android.location.Location?> { cont ->
           val cancel = android.os.CancellationSignal()
           cont.invokeOnCancellation { cancel.cancel() }

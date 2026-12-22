@@ -16,6 +16,8 @@ import (
 type fakeMCP struct {
 	Name, URL, Command string
 	Args               []string
+	// OAuth servers sign in (oauth.go).
+	OAuth bool
 }
 
 type fakePlugin struct {
@@ -40,7 +42,8 @@ func (a *adminState) initInstalls() {
 		return
 	}
 	a.mcpKeys = map[string]string{}
-	a.mcp = []fakeMCP{{Name: "github", URL: "https://api.githubcopilot.com/mcp/"}}
+	a.mcp = []fakeMCP{{Name: "github", URL: "https://api.githubcopilot.com/mcp/"}, {Name: "calendar", URL: "https://calendar.example/mcp", OAuth: true}}
+	a.oauth, a.signedIn = map[string]*fakeOAuth{}, map[string]bool{}
 	a.plugins = []fakePlugin{
 		{Name: "hermes-android", Description: "Tells the Hermes Android bridge which prompts are open.", Source: "user", Enabled: true},
 		{Name: "disk-cleanup", Description: "Auto-track and clean up ephemeral files.", Source: "bundled"},
@@ -107,8 +110,12 @@ func (s *Server) installCall(method string, params json.RawMessage) (any, *rpcEr
 			if m.Name == "github" {
 				auth, env = "bearer", []string{"MCP_GITHUB_API_KEY"}
 			}
+			var tokens any
+			if m.OAuth {
+				auth, tokens = "oauth", a.signedIn[m.Name]
+			}
 			rows = append(rows, map[string]any{"name": m.Name, "transport": transport, "url": nullable(m.URL), "command": nullable(m.Command),
-				"args": append([]string{}, m.Args...), "env": env, "auth": auth, "oauth_tokens_present": false,
+				"args": append([]string{}, m.Args...), "env": env, "auth": auth, "oauth_tokens_present": tokens,
 				"enabled": true, "tools": nil, "source": "config", "plugin": nil})
 		}
 		return map[string]any{"servers": rows}, nil, true
@@ -122,8 +129,12 @@ func (s *Server) installCall(method string, params json.RawMessage) (any, *rpcEr
 			if m.Name == "github" {
 				tools = 41
 			}
-			rows = append(rows, map[string]any{"name": m.Name, "transport": transport, "tools": tools, "connected": true,
-				"disabled": false, "status": "connected", "needs_auth": false, "source": "config", "plugin": nil})
+			connected, status := true, "connected"
+			if m.OAuth && !a.signedIn[m.Name] {
+				connected, status, tools = false, "needs_auth", 0
+			}
+			rows = append(rows, map[string]any{"name": m.Name, "transport": transport, "tools": tools, "connected": connected,
+				"disabled": false, "status": status, "needs_auth": !connected, "source": "config", "plugin": nil})
 		}
 		return map[string]any{"servers": rows, "checked_at": 1.79e9}, nil, true
 	case "mcp.servers.add":
@@ -180,6 +191,9 @@ func (s *Server) installCall(method string, params json.RawMessage) (any, *rpcEr
 			}
 		}
 		return nil, &rpcError{Code: 4004, Message: "server '" + p.Name + "' not found"}, true
+	case "mcp.servers.oauth.start", "mcp.servers.oauth.poll", "mcp.servers.oauth.callback", "mcp.servers.oauth.cancel":
+		result, err := a.oauthCall(method, params)
+		return result, err, true
 	case "reload.mcp":
 		var p struct {
 			Confirm bool `json:"confirm"`

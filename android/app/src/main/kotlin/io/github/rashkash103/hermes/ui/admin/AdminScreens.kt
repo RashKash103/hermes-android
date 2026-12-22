@@ -112,6 +112,7 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -162,11 +163,29 @@ sealed interface CatalogInstall {
   data class Failed(val name: String, val message: String) : CatalogInstall
 }
 
+/** An MCP server's sign-in: [name], and how far it got. */
+data class SignInState(val name: String, val phase: Phase) {
+  sealed interface Phase {
+    data object Starting : Phase
+
+    /** The sign-in page is open; [catches] if the phone hears the browser come back on its own. */
+    data class Waiting(val authUrl: String, val catches: Boolean) : Phase
+
+    data object Finishing : Phase
+
+    data class Failed(val why: String) : Phase
+  }
+}
+
 /** One line for the snackbar, with a link to open when a change was proposed somewhere. */
 data class Notice(val text: String, val url: String? = null)
 
 @HiltViewModel
-class AdminViewModel @Inject constructor(private val repo: AdminRepository, private val edits: AdminEdits) : ViewModel() {
+class AdminViewModel @Inject constructor(
+  private val repo: AdminRepository,
+  private val edits: AdminEdits,
+  private val signer: io.github.rashkash103.hermes.data.McpSignIn,
+) : ViewModel() {
   /** One line for the snackbar after an edit: what happened, or why nothing did. */
   private val _notice = MutableSharedFlow<Notice>(extraBufferCapacity = 4)
   val notice: SharedFlow<Notice> = _notice.asSharedFlow()
@@ -267,6 +286,102 @@ class AdminViewModel @Inject constructor(private val repo: AdminRepository, priv
   fun loadActivity() = load(_activity) { edits.activity() }
 
   fun loadExtensions() = load(_extensions) { ExtensionsState(repo.plugins(), repo.mcpServers(), edits.installer()) }
+
+  private val _signIn = MutableStateFlow<SignInState?>(null)
+
+  /** An MCP server's sign-in in flight, for its sheet. */
+  val signIn: StateFlow<SignInState?> = _signIn.asStateFlow()
+  private var signInJob: kotlinx.coroutines.Job? = null
+  private var pasted: kotlinx.coroutines.CompletableDeferred<io.github.rashkash103.hermes.data.Redirect>? = null
+
+  /**
+   * Signs Hermes in to OAuth MCP server [name]. Hermes makes the sign-in page; the browser comes back
+   * to a receiver on the phone's own loopback (or the address it ended on is pasted), and Hermes
+   * takes the code and keeps the tokens.
+   */
+  fun signIn(name: String) {
+    signInJob?.cancel()
+    signInJob = viewModelScope.launch {
+      _signIn.value = SignInState(name, SignInState.Phase.Starting)
+      var catcher: io.github.rashkash103.hermes.data.LoopbackCatcher? = null
+      var start: io.github.rashkash103.hermes.data.SignInStart? = null
+      try {
+        catcher = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { io.github.rashkash103.hermes.data.LoopbackCatcher.open() }
+        start = signer.start(name, catcher.redirectUri)
+        // A server set up with its own client may name a fixed loopback port: listen there instead.
+        val back = start.redirectUri
+        val port = io.github.rashkash103.hermes.data.SignInStart.loopbackPort(back)
+        if (port != catcher.port) {
+          catcher.close()
+          catcher = port?.let { p ->
+            runCatching { io.github.rashkash103.hermes.data.LoopbackCatcher.open(p, localhost = back.orEmpty().contains("localhost")) }.getOrNull()
+          }
+        }
+        val paste = kotlinx.coroutines.CompletableDeferred<io.github.rashkash103.hermes.data.Redirect>().also { pasted = it }
+        _signIn.value = SignInState(name, SignInState.Phase.Waiting(start.authUrl, catches = catcher != null))
+        val listening = catcher
+        val redirect = kotlinx.coroutines.withTimeoutOrNull(10 * 60_000L) {
+          kotlinx.coroutines.coroutineScope {
+            val caught = listening?.let { c -> async { c.await() } }
+            val r = kotlinx.coroutines.selects.select<io.github.rashkash103.hermes.data.Redirect?> {
+              caught?.onAwait { it }
+              paste.onAwait { it }
+            }
+            caught?.cancel()
+            r
+          }
+        }
+        when {
+          redirect == null -> fail(name, start, "The sign-in timed out. Try again.")
+          start.state != null && redirect.state != start.state -> fail(name, start, "That address is from another sign-in. Start again, and paste the address this one ends on.")
+          else -> {
+            _signIn.value = SignInState(name, SignInState.Phase.Finishing)
+            signer.finish(name, start.sessionId, redirect)?.let { return@launch fail(name, start, it) }
+            if (redirect.error != null) return@launch fail(name, start, "The sign-in was turned down (${redirect.error}).")
+            repeat(90) {
+              val (status, why) = signer.poll(name, start.sessionId)
+              when (status) {
+                "approved" -> {
+                  _signIn.value = null
+                  _notice.tryEmit(Notice("Hermes is signed in to $name."))
+                  loadExtensions()
+                  return@launch
+                }
+                "error" -> return@launch fail(name, null, why ?: "Hermes couldn't finish the sign-in.")
+              }
+              kotlinx.coroutines.delay(1_000)
+            }
+            fail(name, start, "Hermes didn't finish the sign-in in time.")
+          }
+        }
+      } catch (e: kotlinx.coroutines.CancellationException) {
+        start?.let { s -> kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { signer.cancel(name, s.sessionId) } }
+        throw e
+      } catch (e: Exception) {
+        fail(name, start, e.message ?: "Couldn't reach Hermes")
+      } finally {
+        catcher?.close()
+        pasted = null
+      }
+    }
+  }
+
+  private suspend fun fail(name: String, start: io.github.rashkash103.hermes.data.SignInStart?, why: String) {
+    start?.let { signer.cancel(name, it.sessionId) }
+    _signIn.value = SignInState(name, SignInState.Phase.Failed(why))
+  }
+
+  /** The address the browser ended on, pasted: false if it carries no sign-in. */
+  fun pasteRedirect(text: String): Boolean {
+    val r = io.github.rashkash103.hermes.data.Redirect.parse(text) ?: return false
+    return pasted?.complete(r) == true
+  }
+
+  fun cancelSignIn() {
+    signInJob?.cancel()
+    signInJob = null
+    _signIn.value = null
+  }
 
   private val _apiKeys = MutableStateFlow<Loadable<ApiKeysState>>(Loadable.Loading)
 
@@ -909,10 +1024,12 @@ fun ExtensionsRoute(onBack: () -> Unit, onBrowse: () -> Unit = {}, viewModel: Ad
   val snackbar = remember { SnackbarHostState() }
   NoticeEffect(viewModel, snackbar)
   val keys by viewModel.pluginKeys.collectAsStateWithLifecycle()
+  val signIn by viewModel.signIn.collectAsStateWithLifecycle()
   ExtensionsScreen(
     state, onBack, viewModel::loadExtensions, snackbar = snackbar, busy = busy, onInstall = viewModel::install, onBrowse = onBrowse,
-    pluginKeys = keys, onLoadKeys = viewModel::loadPluginKeys,
+    pluginKeys = keys, onLoadKeys = viewModel::loadPluginKeys, onSignIn = viewModel::signIn,
   )
+  signIn?.let { SignInSheet(it, onRetry = { viewModel.signIn(it.name) }, onPaste = viewModel::pasteRedirect, onDismiss = viewModel::cancelSignIn) }
 }
 
 /** Which row's sheet is open: a server or a plugin, by name. */
@@ -942,6 +1059,7 @@ fun ExtensionsScreen(
   pluginKeys: Loadable<List<PluginKey>>? = null,
   onLoadKeys: (String?) -> Unit = {},
   startPicked: String? = null,
+  onSignIn: (String) -> Unit = {},
 ) {
   val ready = (state as? Loadable.Ready)?.value
   val subtitle = ready?.let { s -> "${s.plugins.count { it.enabled }} of ${s.plugins.size} plugins on · ${plural(s.servers.size, "MCP server")}" }
@@ -1013,13 +1131,14 @@ fun ExtensionsScreen(
         itemsIndexed(servers, key = { _, m -> "mcp-" + m.name }) { i, m ->
           SegmentedListItem(
             onClick = { picked = Picked.Server(m.name) },
-            enabled = s.canChange,
+            // An OAuth server opens to sign in, which needs no installer.
+            enabled = s.canChange || m.oauth,
             shapes = ListItemDefaults.segmentedShapes(index = i, count = servers.size),
             leadingContent = { Icon(painterResource(R.drawable.ic_cable), null) },
             supportingContent = {
               Text(listOfNotNull(m.transport.uppercase(), m.tools?.let { plural(it, "tool") }, m.target).joinToString(" · "), maxLines = 1, overflow = TextOverflow.Ellipsis)
             },
-            trailingContent = { StatusText(mcpStatus(m), m.enabled && !m.needsAuth && m.status != "error") },
+            trailingContent = { StatusText(mcpStatus(m), m.enabled && !m.needsAuth && !(m.oauth && !m.signedIn) && m.status != "error") },
             modifier = Modifier.testTag("mcp-${m.name}"),
           ) { Text(m.name) }
         }
@@ -1050,10 +1169,20 @@ fun ExtensionsScreen(
         title = m.name,
         detail = listOfNotNull(m.transport.uppercase(), m.target).joinToString(" · "),
         on = m.enabled,
-        canToggle = s.installer?.mcpToggle == true,
-        canRemove = true,
+        canToggle = s.canChange && s.installer?.mcpToggle == true,
+        canRemove = s.canChange,
         busy = busy,
+        note = if (m.oauth) (if (m.signedIn) "Hermes is signed in. Sign in again to use another account." else "Hermes needs you to sign in to use it.") else null,
         onDismiss = { picked = null },
+        onSignIn = if (m.oauth) {
+          {
+            picked = null
+            onSignIn(m.name)
+          }
+        } else {
+          null
+        },
+        signedIn = m.signedIn,
       ) { action -> onInstall(InstallRequest(InstallRequest.Kind.MCP, action, m.name)) { picked = null } }
     } ?: run { picked = null }
     is Picked.Plugin -> s.plugins.firstOrNull { it.key == p.key }?.let { pl ->
@@ -1310,6 +1439,8 @@ private fun ItemSheet(
   note: String? = null,
   onDismiss: () -> Unit,
   onKeys: (() -> Unit)? = null,
+  onSignIn: (() -> Unit)? = null,
+  signedIn: Boolean = false,
   onAction: (InstallRequest.Action) -> Unit,
 ) {
   ModalBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.testTag("extension-sheet")) {
@@ -1318,6 +1449,14 @@ private fun ItemSheet(
       if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
       note?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (onSignIn != null) {
+          val label = if (signedIn) "Sign in again" else "Sign in"
+          if (signedIn) {
+            OutlinedButton(onClick = onSignIn, enabled = !busy, modifier = Modifier.testTag("extension-sign-in")) { Text(label) }
+          } else {
+            Button(onClick = onSignIn, enabled = !busy, modifier = Modifier.testTag("extension-sign-in")) { Text(label) }
+          }
+        }
         if (onKeys != null) {
           OutlinedButton(onClick = onKeys, enabled = !busy, modifier = Modifier.testTag("extension-keys")) {
             Icon(painterResource(R.drawable.ic_key), null, Modifier.size(18.dp))
@@ -1531,7 +1670,7 @@ internal fun AddForm(proposes: Boolean, busy: Boolean, keys: Boolean = false, on
 
 private fun mcpStatus(m: McpServer) = when {
   !m.enabled -> "Off"
-  m.needsAuth -> "Sign-in needed"
+  m.needsAuth || (m.oauth && !m.signedIn) -> "Sign-in needed"
   m.status.isNullOrBlank() -> "On"
   else -> m.status.replace('_', ' ').replaceFirstChar { it.uppercase() }
 }

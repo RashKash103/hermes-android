@@ -39,6 +39,9 @@ type adminState struct {
 	// voice is what set_voice_settings saved, by dotted key.
 	voice    map[string]string
 	installs []string
+	// oauth.go's: sign-ins in flight, and the servers signed in.
+	oauth    map[string]*fakeOAuth
+	signedIn map[string]bool
 }
 
 func (a *adminState) init() {

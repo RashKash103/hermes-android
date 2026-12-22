@@ -133,6 +133,10 @@ object AppModule {
 
   @Provides
   @Singleton
+  fun mcpSignIn(gateway: Gateway) = io.github.rashkash103.hermes.data.McpSignIn(gateway)
+
+  @Provides
+  @Singleton
   fun globalEvents(gateway: Gateway, @AppScope scope: CoroutineScope, settings: SettingsStore) = GlobalEvents(gateway, scope, settings)
 
   @Provides

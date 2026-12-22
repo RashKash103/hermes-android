@@ -147,6 +147,11 @@ var allowed = map[string]check{
 	"mcp.servers.list":   noParams("mcp.servers.list"),
 	"mcp.servers.status": noParams("mcp.servers.status"),
 	"plugins.manage":     pluginsListRule,
+	// Signing in to an OAuth MCP server, the redirect caught by the phone (mcpoauth.go).
+	mcpOAuthStartMethod:    mcpOAuthStartRule,
+	mcpOAuthPollMethod:     mcpOAuthFlowRule(mcpOAuthPollMethod),
+	mcpOAuthCallbackMethod: mcpOAuthCallbackRule,
+	mcpOAuthCancelMethod:   mcpOAuthFlowRule(mcpOAuthCancelMethod),
 	// Settings the app may change, and reading them.
 	"config.get": nil,
 	"config.set": configSet,

@@ -1088,6 +1088,19 @@ private fun ScheduledJobs(oneOffsOpen: Boolean, open: Set<String> = emptySet()) 
   )
 }
 
+/** Signing Hermes in to an OAuth MCP server: the browser is open, and the address can be pasted. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun McpSignInWaiting() = HermesTheme(dynamicColor = false) {
+  androidx.compose.material3.Surface {
+    io.github.rashkash103.hermes.ui.admin.SignInForm(
+      io.github.rashkash103.hermes.ui.admin.SignInState("calendar", io.github.rashkash103.hermes.ui.admin.SignInState.Phase.Waiting("https://accounts.example/auth", catches = true)),
+      onOpen = {}, onRetry = {}, onPaste = { true }, onCancel = {},
+    )
+  }
+}
+
 /** Routines that run on arriving somewhere; location only while the app is open, so a nudge to allow it always. */
 @PreviewTest
 @PhonePreviews
