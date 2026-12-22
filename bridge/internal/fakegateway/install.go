@@ -314,9 +314,19 @@ func (s *Server) installCall(method string, params json.RawMessage) (any, *rpcEr
 	case "plugin.hermes-android.voice_settings":
 		rows := []map[string]any{}
 		for _, v := range hermesplugin.VoiceSettings() {
-			row := map[string]any{"key": v.Key, "group": strings.SplitN(v.Key, ".", 2)[0], "label": v.Key, "value": a.voice[v.Key], "default": ""}
+			// As voice_settings.py lists them: the file's entry, with the value Hermes has now.
+			row := map[string]any{"key": v.Key, "group": v.Group, "label": v.Label, "value": a.voice[v.Key], "default": v.Default}
 			if len(v.Choices) > 0 {
 				row["choices"] = v.Choices
+			}
+			if len(v.Suggest) > 0 {
+				row["suggest"] = v.Suggest
+			}
+			if v.When != "" {
+				row["when"] = v.When
+			}
+			if v.Language {
+				row["language"] = true
 			}
 			rows = append(rows, row)
 		}

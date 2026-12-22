@@ -144,7 +144,12 @@ func HermesKeyName(name string) error {
 // VoiceSetting is one of Hermes' voice settings the phone may change (voice_settings.json).
 type VoiceSetting struct {
 	Key      string   `json:"key"`
+	Group    string   `json:"group"`
+	Label    string   `json:"label"`
+	Default  string   `json:"default"`
 	Choices  []string `json:"choices"`
+	Suggest  []string `json:"suggest"`
+	When     string   `json:"when"`
 	Language bool     `json:"language"`
 }
 
