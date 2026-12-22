@@ -469,8 +469,24 @@ scroll_to "Show one-offs, 2"
 tap "Show one-offs, 2"
 scroll_to "Dentist reminder"
 scroll_to "Check the parcel"
+
+echo "== A place for an arrival routine, read from where the phone is"
+adb shell pm grant "$package" android.permission.ACCESS_FINE_LOCATION
+adb emu geo fix -122.0840 37.4220 >/dev/null
+scroll_to "Add a place"
+tap "Add a place"
+wait_for 'text="Place"' 15
+tap "Place"
+type_text "Home"
+tap "Hermes should"
+type_text "I%sam%shome"
+hide_keyboard
+tap "Use where I am now"
+wait_for "Got it" 60
+tap "Save"
+wait_for "Home · within 250 m" 15
 # Back to the top, for the morning brief's runs.
-for _ in 1 2 3 4; do adb shell input swipe 540 700 540 1900 300; done
+for _ in 1 2 3 4 5 6; do adb shell input swipe 540 700 540 1900 300; done
 wait_for "Morning brief" 15
 tap "Morning brief"
 # The newest run's reply, through the plugin's cron_runs and the run's transcript.

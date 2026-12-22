@@ -258,6 +258,13 @@ object AppModule {
 
   @Provides
   @Singleton
+  fun arrivals(@ApplicationContext context: Context) = io.github.rashkash103.hermes.data.ArrivalStore(
+    file = java.io.File(context.filesDir, "arrivals.json"),
+    onChange = { io.github.rashkash103.hermes.arrival.ArrivalAlerts.sync(context, it) },
+  )
+
+  @Provides
+  @Singleton
   fun fileReader(@ApplicationContext context: Context): io.github.rashkash103.hermes.data.FileReader =
     io.github.rashkash103.hermes.data.AndroidFileReader(context.contentResolver)
 

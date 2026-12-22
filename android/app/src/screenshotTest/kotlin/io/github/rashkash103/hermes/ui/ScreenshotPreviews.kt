@@ -1088,6 +1088,38 @@ private fun ScheduledJobs(oneOffsOpen: Boolean, open: Set<String> = emptySet()) 
   )
 }
 
+/** Routines that run on arriving somewhere; location only while the app is open, so a nudge to allow it always. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun RoutinesArrivals() = HermesTheme(dynamicColor = false) {
+  io.github.rashkash103.hermes.ui.jobs.JobsScreen(
+    io.github.rashkash103.hermes.ui.jobs.JobsUiState(
+      jobs = emptyList(),
+      arrivals = listOf(
+        io.github.rashkash103.hermes.data.Arrival("arr_1", "Home", 0.0, 0.0, 250, "I'm home. What's left for today, and is anything waiting on me?"),
+        io.github.rashkash103.hermes.data.Arrival("arr_2", "Gym", 0.0, 0.0, 100, "Log a workout for today.", enabled = false),
+      ),
+      canSendArrivals = true,
+      arrivalsWhenClosed = false,
+    ),
+    onBack = null, onRefresh = {}, onPause = { _, _ -> }, onRemove = {},
+  )
+}
+
+/** A new arrival, its place read from where the phone is. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ArrivalFormFound() = HermesTheme(dynamicColor = false) {
+  androidx.compose.material3.Surface {
+    io.github.rashkash103.hermes.ui.jobs.ArrivalForm(
+      io.github.rashkash103.hermes.ui.jobs.Here.Found(0.0, 0.0, 12), onLocate = {}, onSave = { _, _, _ -> },
+      startName = "Home", startPrompt = "I'm home. What's left for today?",
+    )
+  }
+}
+
 @PreviewTest
 @PhonePreviews
 @Composable

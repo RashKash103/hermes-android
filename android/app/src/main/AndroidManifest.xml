@@ -8,6 +8,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Arrival routines: the phone's proximity alerts for places the user saved. The place stays on the phone. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- A run in progress as a Live Update (Android 16). -->
@@ -50,6 +55,18 @@
         <receiver
             android:name=".push.AnswerReceiver"
             android:exported="false" />
+        <!-- Arriving at a saved place, and setting the alerts again after a reboot or an update. -->
+        <receiver
+            android:name=".arrival.ArrivalReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".arrival.ArrivalBootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <!-- A reply to a finished run, or Stop on one in progress. -->
         <receiver
             android:name=".push.ThreadReceiver"

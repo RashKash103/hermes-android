@@ -94,6 +94,14 @@ data class JobsUiState(
   val busy: Set<String> = emptySet(),
   /** What just happened, once: shown in a snackbar. */
   val notice: String? = null,
+  /** Routines the phone runs on arriving somewhere. */
+  val arrivals: List<io.github.rashkash103.hermes.data.Arrival> = emptyList(),
+  /** Main is known: arrivals send their prompt there. */
+  val canSendArrivals: Boolean = false,
+  /** Location is allowed all the time, so arrivals fire with the app closed. */
+  val arrivalsWhenClosed: Boolean = false,
+  /** Where the phone is, for a new arrival. */
+  val here: Here = Here.Unknown,
 )
 
 @HiltViewModel
@@ -101,11 +109,17 @@ class JobsViewModel @Inject constructor(
   private val jobs: ScheduledJobs,
   gateway: Gateway,
   global: GlobalEvents,
+  private val arrivals: io.github.rashkash103.hermes.data.ArrivalStore,
+  settings: io.github.rashkash103.hermes.data.SettingsStore,
+  @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
 ) : ViewModel() {
   private val _state = MutableStateFlow(JobsUiState())
   val state: StateFlow<JobsUiState> = _state.asStateFlow()
 
   init {
+    viewModelScope.launch { arrivals.items.collect { list -> _state.update { it.copy(arrivals = list) } } }
+    viewModelScope.launch { settings.mainSessionId.collect { id -> _state.update { it.copy(canSendArrivals = id != null) } } }
+    permissionsChanged()
     // Read on each (re)connection and whenever Hermes says the jobs changed (cron.changed).
     viewModelScope.launch {
       combine(
@@ -161,6 +175,63 @@ class JobsViewModel @Inject constructor(
   }
 
   fun noticeShown() = _state.update { it.copy(notice = null) }
+
+  /** Location permissions may have changed: set the alerts again and say whether they work closed. */
+  fun permissionsChanged() {
+    _state.update { it.copy(arrivalsWhenClosed = io.github.rashkash103.hermes.arrival.ArrivalAlerts.canWatchClosed(context)) }
+    io.github.rashkash103.hermes.arrival.ArrivalAlerts.sync(context, arrivals.items.value)
+  }
+
+  fun locationDenied() = _state.update { it.copy(here = Here.Failed("Arrivals need the phone's location.")) }
+
+  fun startArrival() = _state.update { it.copy(here = Here.Unknown) }
+
+  /** Reads where the phone is now, for a new arrival's place. */
+  @android.annotation.SuppressLint("MissingPermission") // asked for by the route before this
+  fun locate() {
+    if (!io.github.rashkash103.hermes.arrival.ArrivalAlerts.canWatch(context)) return locationDenied()
+    _state.update { it.copy(here = Here.Locating) }
+    viewModelScope.launch {
+      val manager = context.getSystemService(android.location.LocationManager::class.java)
+      val provider = listOf(android.location.LocationManager.FUSED_PROVIDER, android.location.LocationManager.GPS_PROVIDER, android.location.LocationManager.NETWORK_PROVIDER)
+        .firstOrNull { manager?.isProviderEnabled(it) == true }
+      val found = if (manager == null || provider == null) null else kotlinx.coroutines.withTimeoutOrNull(30_000) {
+        kotlinx.coroutines.suspendCancellableCoroutine<android.location.Location?> { cont ->
+          val cancel = android.os.CancellationSignal()
+          cont.invokeOnCancellation { cancel.cancel() }
+          manager.getCurrentLocation(provider, cancel, context.mainExecutor) { cont.resumeWith(Result.success(it)) }
+        }
+      }
+      _state.update {
+        it.copy(
+          here = when {
+            provider == null -> Here.Failed("Location is off. Turn it on in the quick settings.")
+            found == null -> Here.Failed("Couldn't tell where you are. Try again outside or by a window.")
+            else -> Here.Found(found.latitude, found.longitude, found.accuracy.takeIf { found.hasAccuracy() }?.toInt())
+          },
+        )
+      }
+    }
+  }
+
+  fun addArrival(name: String, radiusM: Int, prompt: String) {
+    val here = _state.value.here as? Here.Found ?: return
+    viewModelScope.launch {
+      arrivals.add(name, here.lat, here.lon, radiusM, prompt)
+      _state.update { it.copy(here = Here.Unknown, notice = "Hermes hears from you when you get to ${name.trim()}") }
+    }
+  }
+
+  fun setArrivalEnabled(a: io.github.rashkash103.hermes.data.Arrival, enabled: Boolean) {
+    viewModelScope.launch { arrivals.setEnabled(a.id, enabled) }
+  }
+
+  fun removeArrival(a: io.github.rashkash103.hermes.data.Arrival) {
+    viewModelScope.launch {
+      arrivals.remove(a.id)
+      _state.update { it.copy(notice = "Removed ${a.name}") }
+    }
+  }
 }
 
 @Composable
@@ -171,6 +242,18 @@ fun JobsRoute(
   viewModel: JobsViewModel = hiltViewModel(),
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
+  androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+    viewModel.permissionsChanged()
+    onPauseOrDispose {}
+  }
+  val askLocation = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+    if (granted[android.Manifest.permission.ACCESS_FINE_LOCATION] == true) viewModel.locate() else viewModel.locationDenied()
+    viewModel.permissionsChanged()
+  }
+  // Android takes "all the time" on its own settings page; the result comes back on resume.
+  val askAlways = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {
+    viewModel.permissionsChanged()
+  }
   JobsScreen(
     state,
     onBack = onBack,
@@ -180,6 +263,16 @@ fun JobsRoute(
     onPause = viewModel::setPaused,
     onRemove = viewModel::remove,
     onNoticeShown = viewModel::noticeShown,
+    arrivalActions = remember(viewModel) {
+      ArrivalActions(
+        onAdd = viewModel::startArrival,
+        onEnabled = viewModel::setArrivalEnabled,
+        onRemove = viewModel::removeArrival,
+        onAllowAlways = { askAlways.launch(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION) },
+      )
+    },
+    onLocate = { askLocation.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION)) },
+    onSaveArrival = viewModel::addArrival,
   )
 }
 
@@ -202,7 +295,25 @@ fun JobsScreen(
   zone: ZoneId = ZoneId.systemDefault(),
   oneOffsOpen: Boolean = false,
   openPrompts: Set<String> = emptySet(),
+  arrivalActions: ArrivalActions = ArrivalActions(),
+  onLocate: () -> Unit = {},
+  onSaveArrival: (String, Int, String) -> Unit = { _, _, _ -> },
 ) {
+  var addingArrival by rememberSaveable { mutableStateOf(false) }
+  if (addingArrival) {
+    ArrivalSheet(
+      state.here,
+      onLocate = onLocate,
+      onSave = { name, radius, prompt ->
+        addingArrival = false
+        onSaveArrival(name, radius, prompt)
+      },
+      onDismiss = { addingArrival = false },
+    )
+  }
+  val arrivals = remember(arrivalActions) {
+    ArrivalActions({ addingArrival = true; arrivalActions.onAdd() }, arrivalActions.onEnabled, arrivalActions.onRemove, arrivalActions.onAllowAlways)
+  }
   val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
   // One-offs sit in their own section at the end, closed until asked for.
   var showOneOffs by rememberSaveable { mutableStateOf(oneOffsOpen) }
@@ -260,7 +371,9 @@ fun JobsScreen(
     PullToRefreshBox(state.refreshing, onRefresh, Modifier.fillMaxSize().padding(padding)) {
       when {
         jobs == null -> io.github.rashkash103.hermes.ui.components.SyncBar(true, tag = "jobs-loading")
-        jobs.isEmpty() -> NoJobs(state.error)
+        jobs.isEmpty() && state.arrivals.isEmpty() -> NoJobs(state.error) {
+          ArrivalsSection(emptyList(), state.arrivalsWhenClosed, state.canSendArrivals, arrivals, Modifier.padding(horizontal = 16.dp))
+        }
         else -> LazyColumn(
           contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
           verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -291,6 +404,9 @@ fun JobsScreen(
             }
             if (showOneOffs) items(oneOffs, key = { it.id }) { job -> Card(job, Modifier.animateItem()) }
           }
+          item(key = "arrivals") {
+            ArrivalsSection(state.arrivals, state.arrivalsWhenClosed, state.canSendArrivals, arrivals, Modifier.animateItem())
+          }
           item(key = "how") {
             Text(
               "To make a new routine, ask Hermes in a thread: \"every weekday at 8, brief me on…\".",
@@ -307,7 +423,7 @@ fun JobsScreen(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun NoJobs(error: String?) {
+private fun NoJobs(error: String?, extra: @Composable () -> Unit = {}) {
   // Scrollable, so pull-to-refresh works on it.
   LazyColumn(Modifier.fillMaxSize().testTag("jobs-empty"), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
     item {
@@ -325,6 +441,8 @@ private fun NoJobs(error: String?) {
         textAlign = TextAlign.Center,
         modifier = Modifier.padding(horizontal = 48.dp),
       )
+      Spacer(Modifier.size(32.dp))
+      extra()
     }
   }
 }
