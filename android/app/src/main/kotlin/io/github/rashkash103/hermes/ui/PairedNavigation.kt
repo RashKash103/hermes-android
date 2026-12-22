@@ -95,6 +95,9 @@ data object ActivityKey : NavKey
 @Serializable
 data object ApiKeysKey : NavKey
 
+@Serializable
+data object VoiceKey : NavKey
+
 /** Developer options, and the turtle gallery in them. */
 @Serializable
 data object DeveloperKey : NavKey
@@ -303,6 +306,12 @@ private fun PairedDisplay(
   panes: androidx.navigation3.scene.SceneStrategy<NavKey>,
   onUnpair: () -> Unit,
 ) {
+  // Unpairing from a thread's menu asks twice, as Settings does: one tap there used to unpair.
+  var unpairing by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+  if (unpairing) {
+    io.github.rashkash103.hermes.ui.settings.UnpairConfirm(onDismiss = { unpairing = false }, onUnpair = { unpairing = false; onUnpair() })
+  }
+  val askUnpair = { unpairing = true }
   // Forward slides in from the end and back slides out to it, on the theme's expressive springs
   // (Material's shared X axis), rather than Navigation 3's default crossfade. Changing tabs fades
   // through instead: the places are peers, not one on top of another.
@@ -331,7 +340,7 @@ private fun PairedDisplay(
         ThreadListRoute(
           onOpen = { thread, isMain -> open(ThreadKey(thread.id, isMain, title = thread.label)) },
           onNewThread = { folder -> open(ThreadKey(null, folderId = folder)) },
-          onUnpair = onUnpair,
+          onUnpair = askUnpair,
           onOpenMemory = { open(MemoryKey) },
           onOpenArchived = { push(ArchivedKey) },
           selectedId = backStack.filterIsInstance<ThreadKey>().lastOrNull()?.sessionId,
@@ -350,6 +359,7 @@ private fun PairedDisplay(
           onActivity = { push(ActivityKey) },
           onDeveloper = { push(DeveloperKey) },
           onApiKeys = { push(ApiKeysKey) },
+          onVoice = { push(VoiceKey) },
         )
       }
       entry<ArchivedKey>(metadata = ListDetailSceneStrategy.listPane(detailPlaceholder = { NoThreadOpen() })) {
@@ -369,6 +379,9 @@ private fun PairedDisplay(
       }
       entry<SoulKey>(metadata = ListDetailSceneStrategy.detailPane()) {
         io.github.rashkash103.hermes.ui.admin.SoulRoute(onBack = pop)
+      }
+      entry<VoiceKey>(metadata = ListDetailSceneStrategy.detailPane()) {
+        io.github.rashkash103.hermes.ui.admin.VoiceSettingsRoute(onBack = pop)
       }
       entry<ApiKeysKey>(metadata = ListDetailSceneStrategy.detailPane()) {
         io.github.rashkash103.hermes.ui.admin.ApiKeysRoute(onBack = pop)
@@ -421,7 +434,7 @@ private fun PairedDisplay(
           sharedFiles = key.files,
           dictate = key.dictate,
           onBack = pop,
-          onUnpair = onUnpair,
+          onUnpair = askUnpair,
           onOpenSubagent = { session, agent -> push(SubagentKey(session, agent.id, agent.goal)) },
           onReviewMemory = { push(MemoryKey) },
           onOpenThread = { push(ThreadKey(it)) },

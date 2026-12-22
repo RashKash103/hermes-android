@@ -19,9 +19,10 @@ The installer is chosen in config only, never discovered: a plugin can't make it
 
 | field | for | |
 | --- | --- | --- |
-| `kind` | all | `mcp`, `plugin`, or `hermes` (Hermes' own keys) |
-| `action` | all | `add`, `remove`, `enable` or `disable`; for a plugin also `keys` (set an installed plugin's keys); for `hermes` only `keys` |
-| `name` | `mcp`, `plugin` | the server's or plugin's name, as Hermes lists it (`hermes` takes none) |
+| `kind` | all | `mcp`, `plugin`, `hermes` (Hermes' own keys) or `voice` (Hermes' voice settings) |
+| `action` | all | `add`, `remove`, `enable` or `disable`; for a plugin also `keys` (set an installed plugin's keys); for `hermes` only `keys`; for `voice` only `set` |
+| `name` | `mcp`, `plugin` | the server's or plugin's name, as Hermes lists it (`hermes` and `voice` take none) |
+| `settings` | `voice` `set` | `{"voice.voice_chat_mode": "gpt-live"}`: up to 24 of the settings on `voice_settings.json`, each to one of its choices or a plain voice name (never a path, an address or a command) |
 | `url` | `mcp` `add` | an HTTP MCP server's URL |
 | `command`, `args` | `mcp` `add` | a stdio MCP server's command and arguments (instead of `url`) |
 | `source` | `plugin` `add` | a git URL, or `owner/repo`, to install from |
@@ -146,3 +147,16 @@ above as its params and returns the result. Return `failed` with a message for a
 do; an exception reaches the app as `failed` with the exception's message. A `url` must be https,
 or the bridge drops it. Keep the plugin's own credentials (a token for the config repository, say)
 in Hermes' environment, never in the request or the result.
+
+## Voice settings
+
+`kind: voice`, `action: set` changes Hermes' voice settings: how calls run (`voice.voice_chat_mode`),
+each live engine's voice, where Hermes' own voice comes from (`tts.provider` and that provider's
+voice) and how Hermes hears (`stt.provider`, `stt.language`). Only the settings on
+`bridge/internal/hermesplugin/hermes-android/voice_settings.json`, each to one of its choices or a
+plain voice name; nothing that runs a command (`stt` `local_command`, `tts` command providers) and
+nothing about approvals. The bridge checks them, and so does the plugin. They aren't secret, so an
+installer plugin gets them as they are. The `hermes` installer saves them through the plugin's
+`set_voice_settings`, which only the bridge may call, merged into `config.yaml` as Hermes' dashboard
+saves. The app's socket can read `plugin.hermes-android.voice_settings` (no params):
+`{settings: [{key, group, label, value, default, choices?, suggest?, when?, language?}], managed}`.

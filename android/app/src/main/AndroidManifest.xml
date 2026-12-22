@@ -82,6 +82,12 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- The phone's assistant, once picked in Android's default apps: long-press power (or
+                 the corner swipe) opens a new thread listening. -->
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
             <!-- Shared from another app: text (an email, a page) opens as a new thread's draft, and
                  photos and files as its attachments. -->
             <intent-filter>
@@ -106,6 +112,19 @@
                 <data android:scheme="io.github.rashkash103.hermes" />
             </intent-filter>
         </activity>
+        <!-- "Ask Hermes" in other apps' text selection menu: the selection, quoted, in a new
+             thread's draft. An alias so the menu says what it does rather than the app's name. -->
+        <activity-alias
+            android:name=".AskHermes"
+            android:exported="true"
+            android:label="@string/ask_hermes"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity-alias>
         <receiver
             android:name=".widget.HermesWidgetReceiver"
             android:exported="true"

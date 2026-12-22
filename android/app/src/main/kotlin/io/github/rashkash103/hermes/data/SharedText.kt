@@ -17,6 +17,18 @@ object SharedText {
 
   private const val SEND = "android.intent.action.SEND"
   private const val SEND_MULTIPLE = "android.intent.action.SEND_MULTIPLE"
+  private const val PROCESS_TEXT = "android.intent.action.PROCESS_TEXT"
+
+  /**
+   * Text selected in another app, from "Ask Hermes" in its selection menu: a new thread's draft
+   * that quotes it, with room under the quote for the question.
+   */
+  fun selected(action: String?, text: CharSequence?): Shared? {
+    if (action != PROCESS_TEXT) return null
+    val body = text?.toString()?.trim().orEmpty().take(MAX_CHARS)
+    if (body.isEmpty()) return null
+    return Shared(body.lines().joinToString("\n") { if (it.isBlank()) ">" else "> $it" } + "\n\n", emptyList())
+  }
 
   /**
    * A share (ACTION_SEND or ACTION_SEND_MULTIPLE), or null for any other intent or an empty one.

@@ -355,6 +355,27 @@ for _ in 1 2 3 4 5 6; do
 done
 wait_for 'text="City air"' 10
 
+echo "== Repeat on a loop, built in a sheet and sent as /loop"
+tap "More options"
+tap "Repeat on a loop"
+wait_for 'text="Each time, Hermes should"' 15
+tap "Each time, Hermes should"
+type_text "Water the tomatoes"
+hide_keyboard
+tap "Every hour"
+tap "Start loop"
+wait_for "Loop every 1 h" 30
+wait_for "Loop started: Water the tomatoes" 30
+
+echo "== A thread's menu asks twice before unpairing, as Settings does"
+tap "More options"
+tap "Unpair this phone"
+wait_for 'text="Unpair this phone?"' 15
+tap "Keep paired"
+sleep 1
+grep -qF 'text="Unpair this phone?"' <<<"$(dump)" && fail "the unpair dialog stayed after Keep paired"
+grep -qF 'text="City air"' <<<"$(dump)" || fail "Keep paired left the thread"
+
 echo "== A picture shared in, shown in the message, and again from Hermes once this phone's copy is gone"
 # A file in the app's own storage, shared by file://: a shell intent can't grant a content:// read.
 # run-as needs a debuggable app, so the minified one skips this.
@@ -393,6 +414,26 @@ PY
 else
   echo "   (skipped: run-as needs a debuggable app)"
 fi
+
+echo "== Ask Hermes about text selected in another app"
+hide_keyboard
+adb shell am start -a android.intent.action.PROCESS_TEXT -t text/plain \
+  --es android.intent.extra.PROCESS_TEXT "'Ferry leaves 07:40 from pier 3'" \
+  -n "$package/io.github.rashkash103.hermes.AskHermes" >/dev/null
+# The dump is XML: the quote mark shows as &gt;.
+wait_for "&gt; Ferry leaves 07:40 from pier 3" 30
+# The draft isn't sent: Back leaves it.
+hide_keyboard
+# The assistant: Android offers Hermes for long-press power once it handles ACTION_ASSIST. Made the
+# assistant, the app opens a new thread when Android sends it.
+adb shell cmd package query-activities -a android.intent.action.ASSIST | grep -qF "$package" ||
+  fail "Android doesn't offer Hermes as the assistant"
+adb shell cmd role add-role-holder android.app.role.ASSISTANT "$package" >/dev/null 2>&1 || true
+adb shell am start -a android.intent.action.ASSIST --ez android.intent.extra.ASSIST_INPUT_HINT_KEYBOARD true \
+  -n "$package/io.github.rashkash103.hermes.MainActivity" >/dev/null
+wait_for 'text="Message Hermes"' 30
+grep -qF "Ferry leaves" <<<"$(dump)" && fail "the assistant opened the old draft rather than a new thread"
+hide_keyboard
 
 echo "== A routine's runs as one timeline"
 hide_keyboard
@@ -767,6 +808,25 @@ grep -qF "sk-test" <<<"$(dump)" && fail "the key's value shows on screen"
 # The keyboard may still be up: leave takes it down first.
 leave "Providers' keys Hermes uses"
 wait_for 'text="API keys"' 15
+
+echo "== Voice settings: GPT-Live for calls, saved with biometrics"
+scroll_to "Voice"
+tap "Voice"
+wait_for 'text="How calls run"' 30
+wait_for "Hermes picks" 15
+tap "GPT-Live"
+wait_for 'text="Save 1 change"' 10
+tap "Save 1 change"
+deadline=$((SECONDS + 60))
+until ! grep -qF 'text="Save 1 change"' <<<"$(dump)"; do
+  ((SECONDS < deadline)) || fail "the voice setting wasn't saved"
+  adb emu finger touch 1 >/dev/null 2>&1 || true
+  sleep 2
+done
+# Read again from Hermes: the call mode it saved, not just what was tapped.
+wait_for "OpenAI's live voice talks with you" 15
+leave "How Hermes talks and listens"
+wait_for 'text="Voice"' 15
 
 echo "== Seven taps on the app's version turn on developer options, with the turtle gallery"
 scroll_to "App"

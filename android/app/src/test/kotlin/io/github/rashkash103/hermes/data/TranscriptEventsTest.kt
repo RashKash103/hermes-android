@@ -348,6 +348,16 @@ class TranscriptEventsTest {
     )
     assertEquals("Ship v1", t.control!!.goal!!.title)
     assertEquals(600L, t.control!!.loop!!.intervalSeconds)
+    // As Hermes sends them: float intervals, and a self-paced loop's 0.0.
+    val floats = started().apply(
+      ev("session.control.update", """{"control":{"loop":{"prompt":"a","status":"active","mode":"interval","interval_seconds":3600.0},"heartbeat":{"prompt":"b","status":"active","interval_seconds":900.0},"revision":"f"}}"""),
+    )
+    assertEquals(3600L, floats.control!!.loop!!.intervalSeconds)
+    assertEquals(900L, floats.control!!.heartbeat!!.intervalSeconds)
+    val selfPaced = started().apply(
+      ev("session.control.update", """{"control":{"loop":{"prompt":"a","status":"active","mode":"self_paced","interval_seconds":0.0},"revision":"s"}}"""),
+    )
+    assertNull(selfPaced.control!!.loop!!.intervalSeconds)
     assertEquals(listOf("Saved again"), t.notifications.map { it.text })
     assertEquals(ProcessOutput("p1", "npm test", open = false), t.processes["p1"])
     // The suggestion waits for the turn to finish, then clears when a new one starts.

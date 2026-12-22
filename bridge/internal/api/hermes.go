@@ -227,9 +227,23 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request) {
 		}
 		detail = strings.TrimSpace(detail + " (keys: " + strings.Join(names, ", ") + ")")
 	}
+	if len(req.Settings) > 0 {
+		names := make([]string, 0, len(req.Settings))
+		for k := range req.Settings {
+			names = append(names, k)
+		}
+		sort.Strings(names)
+		for i, k := range names {
+			names[i] = k + "=" + req.Settings[k]
+		}
+		detail = strings.TrimSpace(detail + " (" + strings.Join(names, ", ") + ")")
+	}
 	subject := req.Name
-	if req.Kind == installer.KindHermes {
+	switch req.Kind {
+	case installer.KindHermes:
 		subject = "Hermes"
+	case installer.KindVoice:
+		subject = "Hermes' voice"
 	}
 	if res.URL != "" {
 		detail += "\n" + res.URL

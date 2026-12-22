@@ -264,6 +264,10 @@ class AdminRepository(private val gateway: Gateway) {
   /** Hermes' own keys the phone may set, and whether each is set: never a value. */
   suspend fun hermesKeys(): List<HermesKey> = plugin("hermes_keys").objects("keys").mapNotNull(HermesKey::parse)
 
+  /** Hermes' voice settings the phone may change, with their values now, and whether its config is managed elsewhere. */
+  suspend fun voiceSettings(): Pair<List<VoiceSetting>, Boolean> =
+    plugin("voice_settings").let { it.objects("settings").mapNotNull(VoiceSetting::parse) to (it.bool("managed") == true) }
+
   suspend fun pluginKeys(name: String): List<PluginKey> =
     plugin("plugin_keys", buildJsonObject { put("name", name) }).objects("keys").mapNotNull(PluginKey::parse)
 

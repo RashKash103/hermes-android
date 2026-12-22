@@ -217,7 +217,7 @@ fun ThreadRoute(
       folders = ThreadFolderActions(viewModel::rename, viewModel::loadFolders, viewModel::moveToFolder, viewModel::createFolderAndMove, viewModel::undoFiling, viewModel::filedShown),
       progress = tracker,
       progressActions = ProgressActions(viewModel::pinTracker, viewModel::hideTracker),
-      chores = ThreadChoreActions(viewModel::compress, viewModel::reset, viewModel::closeChore),
+      chores = ThreadChoreActions(viewModel::compress, viewModel::reset, viewModel::closeChore, viewModel::startLoop),
       onCall = viewModel.calls?.let { calls -> { callAsked = true } },
     )
     viewModel.calls?.let { calls ->
@@ -281,6 +281,8 @@ data class ThreadChoreActions(
   val onCompress: () -> Unit = {},
   val onReset: () -> Unit = {},
   val onClose: () -> Unit = {},
+  /** Starts a loop: the /loop command the loop sheet built. */
+  val onLoop: (String) -> Unit = {},
 )
 
 /** What the tracker over the composer can ask for. */
@@ -415,6 +417,10 @@ fun ThreadScreen(
     )
   }
   state.chore?.let { ThreadChoreDialog(it, chores.onClose) }
+  var looping by rememberSaveable { mutableStateOf(false) }
+  if (looping) {
+    LoopSheet(replacing = state.transcript?.control?.loop != null, onStart = chores.onLoop, onDismiss = { looping = false })
+  }
   if (renaming) {
     io.github.rashkash103.hermes.ui.threads.RenameThreadDialog(
       current = state.transcript?.title.orEmpty(),
@@ -571,6 +577,7 @@ fun ThreadScreen(
         onRename = { renaming = true },
         onCompress = { confirming = ChoreKind.Compress },
         onReset = { confirming = ChoreKind.Reset },
+        onLoop = { looping = true },
         onCheckpoints = events.onOpenCheckpoints,
           onFind = { finding = true },
           onExport = { exporting = true },
@@ -709,6 +716,7 @@ private fun ThreadTopBar(
   onRename: () -> Unit = {},
   onCompress: () -> Unit = {},
   onReset: () -> Unit = {},
+  onLoop: () -> Unit = {},
   onCheckpoints: () -> Unit = {},
   onFind: () -> Unit = {},
   onExport: () -> Unit = {},
@@ -799,6 +807,18 @@ private fun ThreadTopBar(
               },
               modifier = Modifier.testTag("thread-checkpoints"),
             )
+            // Main is the Matrix chat: a loop there would post into it.
+            if (!state.isMain) {
+              DropdownMenuItem(
+                text = { Text("Repeat on a loop") },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_repeat), contentDescription = null) },
+                onClick = {
+                  menu = false
+                  onLoop()
+                },
+                modifier = Modifier.testTag("thread-loop"),
+              )
+            }
             // What /compress and /new do, here as actions; Hermes refuses both while a turn runs.
             DropdownMenuItem(
               text = { Text("Compress") },

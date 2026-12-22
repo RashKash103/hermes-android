@@ -99,6 +99,9 @@ class SettingsActions(
   val onExtensions: () -> Unit = {},
   val onActivity: () -> Unit = {},
   val onApiKeys: () -> Unit = {},
+  val onVoice: () -> Unit = {},
+  /** Opens Android's default apps, where the assistant is picked: an app can't ask for that role. */
+  val onAssistant: () -> Unit = {},
   /** A tap on the app's version: seven turn developer options on. */
   val onVersionTap: () -> Unit = {},
   val onDeveloper: () -> Unit = {},
@@ -197,6 +200,7 @@ fun SettingsRoute(
   onActivity: () -> Unit = {},
   onDeveloper: () -> Unit = {},
   onApiKeys: () -> Unit = {},
+  onVoice: () -> Unit = {},
   viewModel: SettingsViewModel = hiltViewModel(),
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
@@ -206,18 +210,38 @@ fun SettingsRoute(
     toast?.cancel()
     toast = android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).also { it.show() }
   }
+  // Whether Hermes is the phone's assistant, read again on return from Android's settings.
+  var assistant by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Boolean?>(null) }
+  androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+    val roles = context.getSystemService(android.app.role.RoleManager::class.java)
+    assistant = roles?.takeIf { it.isRoleAvailable(android.app.role.RoleManager.ROLE_ASSISTANT) }?.isRoleHeld(android.app.role.RoleManager.ROLE_ASSISTANT)
+    onPauseOrDispose {}
+  }
+  val openAssistant = {
+    runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }
+      .recoverCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_VOICE_INPUT_SETTINGS)) }
+    Unit
+  }
   SettingsScreen(
     state,
     onBack,
     SettingsActions(viewModel::setUseHermesColors, viewModel::setThinkingWords, viewModel::setThinkingFaces, viewModel::setAutoFile, onUnpair, onDevices, onMemory, onUsage, onLearning, onSoul, onExtensions, onActivity,
-      onApiKeys = onApiKeys, onVersionTap = { viewModel.tapVersion(say) }, onDeveloper = onDeveloper,
+      onApiKeys = onApiKeys, onVoice = onVoice, onAssistant = openAssistant, onVersionTap = { viewModel.tapVersion(say) }, onDeveloper = onDeveloper,
     ),
     certificate = { ClientCertificateSection(Modifier.padding(bottom = 16.dp)) },
+    assistant = assistant,
   )
 }
 
 @Composable
-fun SettingsScreen(state: SettingsUiState, onBack: (() -> Unit)?, actions: SettingsActions, certificate: @Composable () -> Unit = {}) {
+fun SettingsScreen(
+  state: SettingsUiState,
+  onBack: (() -> Unit)?,
+  actions: SettingsActions,
+  certificate: @Composable () -> Unit = {},
+  /** Whether Hermes is the phone's assistant; null where the phone has no such role. */
+  assistant: Boolean? = null,
+) {
   val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
   Scaffold(
     modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -297,6 +321,24 @@ fun SettingsScreen(state: SettingsUiState, onBack: (() -> Unit)?, actions: Setti
         modifier = Modifier.testTag("settings-auto-file"),
       ) { Text("File new threads") }
 
+      if (assistant != null) {
+        SectionHeader("This phone")
+        SegmentedListItem(
+          onClick = actions.onAssistant,
+          shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
+          supportingContent = {
+            Text(
+              if (assistant) "Long-press power, or swipe in from a bottom corner, to start a thread by voice."
+              else "Pick Hermes under Digital assistant app, then long-press power to start a thread by voice.",
+            )
+          },
+          trailingContent = {
+            if (assistant) Text("On", color = MaterialTheme.colorScheme.primary) else Icon(painterResource(R.drawable.ic_chevron_right), null)
+          },
+          modifier = Modifier.testTag("settings-assistant"),
+        ) { Text("Hermes as your assistant") }
+      }
+
       SectionHeader("Hermes")
       val hermesRows = listOf(
         HermesRow("Memory to review", "What Hermes asked to remember, waiting for your yes or no.", R.drawable.ic_psychology, "settings-memory", actions.onMemory),
@@ -304,6 +346,7 @@ fun SettingsScreen(state: SettingsUiState, onBack: (() -> Unit)?, actions: Setti
         HermesRow("Soul", "Hermes' personality and standing instructions.", R.drawable.ic_neurology, "settings-soul", actions.onSoul),
         HermesRow("Usage", "What Hermes spent, and on what.", R.drawable.ic_bar_chart, "settings-usage", actions.onUsage),
         HermesRow("Plugins & MCP", "What Hermes has installed and connected.", R.drawable.ic_extension, "settings-extensions", actions.onExtensions),
+        HermesRow("Voice", "How calls run, Hermes' voice, and how it hears you.", R.drawable.ic_mic, "settings-voice", actions.onVoice),
         HermesRow("API keys", "Providers' keys for voice, models and tools.", R.drawable.ic_key, "settings-api-keys", actions.onApiKeys),
       )
       hermesRows.forEachIndexed { i, row ->

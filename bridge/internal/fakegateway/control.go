@@ -1,6 +1,11 @@
 package fakegateway
 
-import "time"
+import (
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
 
 // sessionControl is the goal and loop a session runs ("/control" starts both), as
 // tui_gateway/methods_session_control.py reports them.
@@ -21,8 +26,12 @@ func (c *sessionControl) snapshot() map[string]any {
 			"max_turns": c.maxTurns, "contract": map[string]any{}, "subgoals": []string{"Tests pass"}, "gates": []any{}}
 	}
 	if c.loopStat != "" && c.loopStat != "cleared" {
-		out["loop"] = map[string]any{"prompt": c.loopPrompt, "status": c.loopStat, "mode": "interval",
-			"interval_seconds": c.loopEvery, "ticks_fired": c.loopTicks,
+		mode := "interval"
+		if c.loopEvery == 0 {
+			mode = "self_paced"
+		}
+		out["loop"] = map[string]any{"prompt": c.loopPrompt, "status": c.loopStat, "mode": mode,
+			"interval_seconds": float64(c.loopEvery), "ticks_fired": c.loopTicks,
 			"next_due_at": float64(time.Now().Add(time.Duration(c.loopEvery) * time.Second).Unix())}
 	}
 	out["revision"] = c.goalStatus + "/" + c.loopStat
@@ -113,4 +122,29 @@ func (s *Server) contextBreakdown(id string) (any, *rpcError) {
 		"context_source": "provider_usage", "context_estimated": false, "model": "fake-model",
 		"context_files": []any{},
 	}, nil
+}
+
+var (
+	loopFlags    = regexp.MustCompile(`(?:^|\s)--(?:forever|later)(?:\s|$)`)
+	loopTimes    = regexp.MustCompile(`\s--times\s+\S+`)
+	loopUntil    = regexp.MustCompile(`(?s)\s--until\s+.+$`)
+	loopInterval = regexp.MustCompile(`^(\d+)([smhd])$`)
+)
+
+// parseLoop reads "/loop [interval] <prompt> [flags]" as hermes_cli/loops.py does, in short:
+// the prompt and the interval in seconds (0 for self-paced).
+func parseLoop(arg string) (prompt string, every int) {
+	raw := strings.TrimSpace(arg)
+	for loopFlags.MatchString(raw) {
+		raw = strings.TrimSpace(loopFlags.ReplaceAllString(raw, " "))
+	}
+	raw = strings.TrimSpace(loopTimes.ReplaceAllString(raw, ""))
+	raw = strings.TrimSpace(loopUntil.ReplaceAllString(raw, ""))
+	parts := strings.SplitN(raw, " ", 2)
+	if m := loopInterval.FindStringSubmatch(parts[0]); m != nil && len(parts) == 2 {
+		n, _ := strconv.Atoi(m[1])
+		every = n * map[string]int{"s": 1, "m": 60, "h": 3600, "d": 86400}[m[2]]
+		raw = strings.TrimSpace(parts[1])
+	}
+	return raw, every
 }

@@ -23,6 +23,8 @@ data class InstallRequest(
   val keyEnv: String? = null,
   /** A plugin's keys by variable, with adding it or as [Action.KEYS]: sent once, signed, never kept here. */
   val keys: Map<String, String> = emptyMap(),
+  /** Hermes' voice settings to change ([Kind.VOICE]): not secret, by dotted key. */
+  val settings: Map<String, String> = emptyMap(),
 ) {
   override fun toString() =
     "InstallRequest($kind, $action, $name${if (key != null) ", with a key" else ""}${if (keys.isNotEmpty()) ", keys ${keys.keys.sorted()}" else ""})"
@@ -34,14 +36,14 @@ data class InstallRequest(
     return copy(keys = given)
   }
 
-  enum class Kind(val wire: String) { MCP("mcp"), PLUGIN("plugin"), HERMES("hermes") }
+  enum class Kind(val wire: String) { MCP("mcp"), PLUGIN("plugin"), HERMES("hermes"), VOICE("voice") }
 
-  enum class Action(val wire: String) { ADD("add"), REMOVE("remove"), ENABLE("enable"), DISABLE("disable"), KEYS("keys") }
+  enum class Action(val wire: String) { ADD("add"), REMOVE("remove"), ENABLE("enable"), DISABLE("disable"), KEYS("keys"), SET("set") }
 
   fun toJson(): JsonObject = buildJsonObject {
     put("kind", kind.wire)
     put("action", action.wire)
-    if (kind != Kind.HERMES) put("name", name)
+    if (kind != Kind.HERMES && kind != Kind.VOICE) put("name", name)
     url?.let { put("url", it) }
     command?.let { put("command", it) }
     if (args.isNotEmpty()) putJsonArray("args") { args.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }
@@ -50,6 +52,7 @@ data class InstallRequest(
     key?.let { put("key", it) }
     keyEnv?.let { put("key_env", it) }
     if (keys.isNotEmpty()) put("keys", buildJsonObject { keys.toSortedMap().forEach { (k, v) -> put(k, v) } })
+    if (settings.isNotEmpty()) put("settings", buildJsonObject { settings.toSortedMap().forEach { (k, v) -> put(k, v) } })
   }
 
   companion object {
@@ -64,6 +67,10 @@ data class InstallRequest(
     /** Setting Hermes' own keys (those the bridge's list allows); null when there's nothing to set, or a value isn't one line. */
     fun hermesKeys(values: Map<String, String>): InstallRequest? =
       InstallRequest(Kind.HERMES, Action.KEYS, "").withKeys(values)?.takeIf { it.keys.isNotEmpty() }
+
+    /** Changing Hermes' voice settings; null when there's nothing to change. The bridge checks each one. */
+    fun voice(settings: Map<String, String>): InstallRequest? =
+      settings.takeIf { it.isNotEmpty() && it.size <= 24 }?.let { InstallRequest(Kind.VOICE, Action.SET, "", settings = it) }
 
     fun validName(name: String) = NAME.matches(name)
 

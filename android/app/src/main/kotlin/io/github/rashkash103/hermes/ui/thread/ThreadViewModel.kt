@@ -499,6 +499,11 @@ class ThreadViewModel @Inject constructor(
     if (first && folderId == null && mainSession.value == null) fileNewThread(message)
   }
 
+  /** A loop from the loop sheet: its /loop command, through the proxy's check like any other. */
+  fun startLoop(command: String) {
+    if (SlashCommands.parse(command)?.first?.let(SlashCommands::key) == "loop") runCommand(command)
+  }
+
   private fun runCommand(text: String) {
     when (SlashCommands.parse(text)?.first?.let(SlashCommands::key)) {
       "stop" -> stop()

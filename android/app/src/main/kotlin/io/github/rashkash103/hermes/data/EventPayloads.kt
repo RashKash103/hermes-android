@@ -64,13 +64,14 @@ internal object Payloads {
         prompt = l.string("prompt").orEmpty(),
         status = l.string("status") ?: "active",
         mode = l.string("mode"),
-        intervalSeconds = l.long("interval_seconds"),
+        // Hermes sends a float (3600.0), which longOrNull won't read.
+        intervalSeconds = l.double("interval_seconds")?.toLong()?.takeIf { it > 0 && l.string("mode") != "self_paced" },
         ticksFired = l.long("ticks_fired")?.toInt(),
         nextDueAtMillis = l.double("next_due_at")?.let { (it * 1000).toLong() },
       )
     }
     val heartbeat = c.obj("heartbeat")?.let { h ->
-      Heartbeat(h.string("prompt").orEmpty(), h.string("status") ?: "active", h.long("interval_seconds"), h.long("fire_count")?.toInt())
+      Heartbeat(h.string("prompt").orEmpty(), h.string("status") ?: "active", h.double("interval_seconds")?.toLong()?.takeIf { it > 0 }, h.long("fire_count")?.toInt())
     }
     return SessionControl(goal, loop, heartbeat, c.string("revision").orEmpty()).takeUnless { it.isEmpty }
   }

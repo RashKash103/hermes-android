@@ -62,6 +62,13 @@ func (s *Server) PluginEnv(name string) string {
 	return s.admin.pluginEnv[name]
 }
 
+// VoiceSetting is what set_voice_settings saved under key, for tests.
+func (s *Server) VoiceSetting(key string) string {
+	s.admin.mu.Lock()
+	defer s.admin.mu.Unlock()
+	return s.admin.voice[key]
+}
+
 // MCPReloads is how many times reload.mcp ran (with consent), for tests.
 func (s *Server) MCPReloads() int {
 	s.admin.mu.Lock()

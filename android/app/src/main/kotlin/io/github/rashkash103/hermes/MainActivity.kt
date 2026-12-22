@@ -138,12 +138,15 @@ class MainActivity : ComponentActivity() {
     // The tile and the shortcut: a new, empty thread.
     if (it.action == NewThreadTile.ACTION_NEW_THREAD) return@let Shared(null, emptyList())
     if (it.action == NewThreadTile.ACTION_NEW_VOICE_THREAD) return@let Shared(null, emptyList(), dictate = true)
+    // The phone's assistant: listening, unless Android asked for the keyboard (a hardware key, say).
+    if (it.action == Intent.ACTION_ASSIST) return@let Shared(null, emptyList(), dictate = !it.getBooleanExtra(Intent.EXTRA_ASSIST_INPUT_HINT_KEYBOARD, false))
     val streams = when (it.action) {
       Intent.ACTION_SEND -> listOfNotNull(it.getParcelableExtra(Intent.EXTRA_STREAM, android.net.Uri::class.java))
       Intent.ACTION_SEND_MULTIPLE -> it.getParcelableArrayListExtra(Intent.EXTRA_STREAM, android.net.Uri::class.java).orEmpty()
       else -> emptyList()
     }
-    SharedText.of(it.action, it.getCharSequenceExtra(Intent.EXTRA_SUBJECT), it.getCharSequenceExtra(Intent.EXTRA_TEXT), streams.map(android.net.Uri::toString))
+    SharedText.selected(it.action, it.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT))
+      ?: SharedText.of(it.action, it.getCharSequenceExtra(Intent.EXTRA_SUBJECT), it.getCharSequenceExtra(Intent.EXTRA_TEXT), streams.map(android.net.Uri::toString))
   }
 
   private fun pairingLinkOf(intent: Intent?): String? =

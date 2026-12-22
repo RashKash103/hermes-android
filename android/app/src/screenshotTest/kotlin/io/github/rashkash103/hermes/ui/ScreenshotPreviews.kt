@@ -428,7 +428,7 @@ fun Settings() = HermesTheme(dynamicColor = false) {
 @PhonePreviews
 @Composable
 fun SettingsNoSkin() = HermesTheme(dynamicColor = false) {
-  SettingsScreen(SettingsUiState(bridgeUrl = "https://hermes-bridge.example.com"), null, SettingsActions())
+  SettingsScreen(SettingsUiState(bridgeUrl = "https://hermes-bridge.example.com"), null, SettingsActions(), assistant = false)
 }
 
 /** All of Settings, down to About's versions. */
@@ -450,9 +450,9 @@ fun SettingsAbout() = HermesTheme(dynamicColor = false) {
 @PhonePreviews
 @Composable
 fun SettingsClientCertificate() = HermesTheme(dynamicColor = false) {
-  SettingsScreen(SettingsUiState(bridgeUrl = "https://hermes-bridge.example.com"), null, SettingsActions()) {
+  SettingsScreen(SettingsUiState(bridgeUrl = "https://hermes-bridge.example.com"), null, SettingsActions(), certificate = {
     io.github.rashkash103.hermes.ui.settings.ClientCertificateRow("my-phone", {}, {}, {}, androidx.compose.ui.Modifier.padding(bottom = 16.dp))
-  }
+  })
 }
 
 /** The running thread in the colours of Hermes' "ares" skin. */
@@ -1623,4 +1623,46 @@ fun UnpairFirstStep() = HermesTheme(dynamicColor = false) {
 @Composable
 fun UnpairSecondStep() = HermesTheme(dynamicColor = false) {
   io.github.rashkash103.hermes.ui.settings.UnpairConfirm(onDismiss = {}, onUnpair = {}, initialStep = 2, initialTyped = "unpair")
+}
+
+/** Voice settings: a GPT-Live call with one change waiting to be saved. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun VoiceSettings() = HermesTheme(dynamicColor = false) {
+  fun s(key: String, group: String, label: String, value: String, default: String, choices: List<String> = emptyList(), suggest: List<String> = emptyList(), whenProvider: String? = null) =
+    io.github.rashkash103.hermes.data.VoiceSetting(key, group, label, value, default, choices, suggest, whenProvider)
+  io.github.rashkash103.hermes.ui.admin.VoiceSettingsScreen(
+    io.github.rashkash103.hermes.ui.admin.Loadable.Ready(
+      io.github.rashkash103.hermes.ui.admin.VoiceState(
+        listOf(
+          s("voice.voice_chat_mode", "call", "How calls run", "gpt-live", "auto", listOf("auto", "chained", "gpt-live", "grok-live", "gemini-live", "elevenlabs-live")),
+          s("voice.gpt_live.voice", "call", "GPT-Live's voice", "", "cedar", suggest = listOf("cedar", "marin", "ash", "coral")),
+          s("tts.provider", "speak", "Hermes' voice comes from", "openai", "edge", listOf("edge", "openai", "elevenlabs", "gemini")),
+          s("tts.openai.voice", "speak", "OpenAI voice", "nova", "", whenProvider = "openai"),
+          s("tts.edge.voice", "speak", "Edge voice", "", "en-US-AriaNeural", whenProvider = "edge"),
+          s("stt.provider", "hear", "Hermes hears you with", "", "local", listOf("local", "groq", "openai")),
+        ),
+        io.github.rashkash103.hermes.data.InstallerInfo(installer = "hermes", keys = true),
+      ),
+    ),
+    onBack = {}, onRefresh = {}, busy = false, onSave = { _, _ -> },
+    initialEdits = mapOf("voice.gpt_live.voice" to "marin"),
+  )
+}
+
+/** Repeat on a loop: hourly, until something happens. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun LoopSheetForm() = HermesTheme(dynamicColor = false) {
+  androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow) {
+    io.github.rashkash103.hermes.ui.thread.LoopForm(
+      replacing = true,
+      onStart = {},
+      initialPrompt = "Check the nightly build and tell me if it broke",
+      initialEvery = "1h",
+      initialStop = "until",
+    )
+  }
 }

@@ -118,6 +118,8 @@ class AdminEdits(
       InstallRequest.Action.REMOVE -> "Remove ${r.name}?" to if (mcp) "Hermes stops using its tools." else "Hermes uninstalls the plugin."
       InstallRequest.Action.ENABLE -> "Turn on ${r.name}?" to "Hermes loads it again."
       InstallRequest.Action.DISABLE -> "Turn off ${r.name}?" to "Hermes stops loading it, until you turn it back on."
+      InstallRequest.Action.SET -> "Change Hermes' voice settings?" to
+        r.settings.toSortedMap().entries.joinToString(", ") { (k, v) -> "${VoiceSetting.short(k)}: $v" } + "."
       InstallRequest.Action.KEYS -> if (r.kind == InstallRequest.Kind.HERMES) {
         "Set Hermes' API keys?" to r.keys.keys.sorted().joinToString(", ") { "$it (${KeyFingerprint.of(r.keys.getValue(it))})" } + "."
       } else {

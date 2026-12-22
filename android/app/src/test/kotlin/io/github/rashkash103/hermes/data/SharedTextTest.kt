@@ -45,6 +45,15 @@ class SharedTextTest {
   }
 
   @Test
+  fun selectedTextIsQuotedWithRoomForTheQuestion() {
+    val action = "android.intent.action.PROCESS_TEXT"
+    assertEquals("> High tide 06:12\n>\n> Low 12:30\n\n", SharedText.selected(action, "  High tide 06:12\n\nLow 12:30 ")!!.draft)
+    assertNull(SharedText.selected(action, "  "))
+    assertNull(SharedText.selected(send, "x"))
+    assertNull(SharedText.of(action, null, "x"))
+  }
+
+  @Test
   fun aHugeShareIsCut() {
     assertEquals(SharedText.MAX_CHARS, draft(null, "a".repeat(SharedText.MAX_CHARS + 5))!!.length)
   }

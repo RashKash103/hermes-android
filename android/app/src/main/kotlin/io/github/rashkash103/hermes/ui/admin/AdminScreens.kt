@@ -270,6 +270,21 @@ class AdminViewModel @Inject constructor(private val repo: AdminRepository, priv
 
   fun loadApiKeys() = load(_apiKeys) { ApiKeysState(repo.hermesKeys(), edits.installer()) }
 
+  private val _voice = MutableStateFlow<Loadable<VoiceState>>(Loadable.Loading)
+
+  /** Hermes' voice settings, for the Voice screen. */
+  val voice: StateFlow<Loadable<VoiceState>> = _voice.asStateFlow()
+
+  fun loadVoice() = load(_voice) { repo.voiceSettings().let { (settings, managed) -> VoiceState(settings, edits.installer(), managed) } }
+
+  /** Saves (or proposes) voice setting changes, after biometrics. */
+  fun setVoice(request: InstallRequest, onDone: () -> Unit = {}) {
+    val proposes = (_voice.value as? Loadable.Ready)?.value?.installer?.proposes == true
+    viewModelScope.launch {
+      if (edit("Saved. Hermes uses them from its next call.", ::loadVoice) { edits.install(request, proposes) }) onDone()
+    }
+  }
+
   /** Sets Hermes' own keys through the installer; [onDone] runs once they're saved or proposed. */
   fun setApiKeys(request: InstallRequest, onDone: () -> Unit = {}) {
     val proposes = (_apiKeys.value as? Loadable.Ready)?.value?.installer?.proposes == true

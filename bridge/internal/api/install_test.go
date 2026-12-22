@@ -343,3 +343,38 @@ func TestHermesKeys(t *testing.T) {
 		t.Fatal("the audit doesn't say which keys were set")
 	}
 }
+
+func TestVoiceSettings(t *testing.T) {
+	e := newEnv(t)
+	d := e.pair("phone")
+	set := map[string]any{"kind": "voice", "action": "set", "settings": map[string]string{"voice.voice_chat_mode": "gpt-live", "voice.gpt_live.voice": "marin"}}
+	if res, body := d.doApproval("POST", "/v1/hermes/install", set); res.StatusCode != http.StatusOK {
+		t.Fatalf("%d %s", res.StatusCode, body)
+	}
+	if e.fake.VoiceSetting("voice.voice_chat_mode") != "gpt-live" || e.fake.VoiceSetting("voice.gpt_live.voice") != "marin" {
+		t.Fatal("Hermes didn't save the settings")
+	}
+	for _, bad := range []map[string]any{
+		{"kind": "voice", "action": "set", "settings": map[string]string{"approvals.mode": "off"}},
+		{"kind": "voice", "action": "set", "settings": map[string]string{"stt.provider": "local_command"}},
+		{"kind": "voice", "action": "set", "settings": map[string]string{"tts.edge.voice": "../x"}},
+		{"kind": "voice", "action": "set", "name": "x", "settings": map[string]string{"tts.provider": "edge"}},
+		{"kind": "voice", "action": "keys", "settings": map[string]string{"tts.provider": "edge"}},
+		{"kind": "voice", "action": "set"},
+		{"kind": "plugin", "action": "add", "name": "x", "source": "https://github.com/a/b", "settings": map[string]string{"tts.provider": "edge"}},
+	} {
+		if res, body := d.doApproval("POST", "/v1/hermes/install", bad); res.StatusCode != http.StatusBadRequest {
+			t.Fatalf("%v: %d %s", bad, res.StatusCode, body)
+		}
+	}
+	log, _ := e.store.AuditLog(context.Background(), 50)
+	found := false
+	for _, a := range log {
+		if strings.Contains(a.Detail, "voice.voice_chat_mode=gpt-live") && a.RequestID == "Hermes' voice" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("the audit doesn't say what changed: %+v", log)
+	}
+}

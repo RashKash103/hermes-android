@@ -76,6 +76,17 @@ func (s *Server) slashExec(params json.RawMessage) (any, *rpcError) {
 			state = "running"
 		}
 		return exec(fmt.Sprintf("Session: %s\nTitle: %s\nModel: fake-model\nState: %s", sess.id, sess.title, state)), nil
+	case "loop":
+		prompt, every := parseLoop(arg)
+		if prompt == "" {
+			return exec("Usage: /loop [interval] <prompt> [--times N] [--until ...]"), nil
+		}
+		if sess.control == nil {
+			sess.control = &sessionControl{}
+		}
+		sess.control.loopPrompt, sess.control.loopStat, sess.control.loopEvery, sess.control.loopTicks = prompt, "active", every, 0
+		s.publishLocked(sess, "session.control.update", map[string]any{"control": sess.control.snapshot()})
+		return exec("Loop started: " + prompt), nil
 	case "title":
 		if arg == "" {
 			return exec("Title: " + sess.title), nil
