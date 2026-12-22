@@ -6,7 +6,6 @@ import io.github.rashkash103.hermes.core.rpc.string
 import java.io.Closeable
 import java.net.InetAddress
 import java.net.ServerSocket
-import java.net.SocketException
 import java.net.URI
 import java.net.URLDecoder
 import kotlinx.coroutines.CompletableDeferred
@@ -76,9 +75,16 @@ class LoopbackCatcher private constructor(private val sockets: List<ServerSocket
     val got = CompletableDeferred<Redirect?>()
     val threads = sockets.map { server ->
       Thread {
-        try {
-          while (!got.isCompleted) {
-            server.accept().use { s ->
+        while (!got.isCompleted) {
+          val s = try {
+            server.accept()
+          } catch (_: java.io.IOException) {
+            got.complete(null) // closed
+            break
+          }
+          // A broken or silent request (a browser's speculative connection): keep listening.
+          runCatching {
+            s.use { s ->
               s.soTimeout = 10_000
               val line = s.getInputStream().bufferedReader().readLine().orEmpty()
               val target = line.split(' ').getOrNull(1).orEmpty()
@@ -99,10 +105,6 @@ class LoopbackCatcher private constructor(private val sockets: List<ServerSocket
               if (redirect != null) got.complete(redirect)
             }
           }
-        } catch (_: SocketException) {
-          got.complete(null) // closed
-        } catch (_: java.io.IOException) {
-          // a broken request: keep listening on the others
         }
       }.apply {
         isDaemon = true

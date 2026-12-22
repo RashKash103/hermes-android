@@ -96,6 +96,8 @@ class PhoneShell(private val bash: File?, val home: File, val temp: File) {
           put("LANG", "C.UTF-8")
           put("TERM", "dumb")
           put("USER", USERNAME)
+          // Marks this script's processes, which inherit it, so a stop finds them all (killTree).
+          put(MARK, execId)
         }
       }.start()
       running[execId] = process
@@ -117,7 +119,7 @@ class PhoneShell(private val bash: File?, val home: File, val temp: File) {
           process.outputStream.use { if (stdin != null) it.write(stdin.toByteArray()) }
         }
         val finished = runInterruptible { process.waitFor(timeoutS.toLong(), TimeUnit.SECONDS) }
-        if (!finished) killTree(process)
+        if (!finished) killTree(execId, process)
         runInterruptible { reader.join(2_000) }
         val code = when {
           !finished -> 124
@@ -127,38 +129,49 @@ class PhoneShell(private val bash: File?, val home: File, val temp: File) {
         ExecResult(out.text() + note, code, out.dropped)
       } finally {
         running.remove(execId)
-        if (process.isAlive) killTree(process)
+        if (process.isAlive) killTree(execId, process)
       }
     }
 
   /** Stops a running script and what it started: true if it was running. */
   fun cancel(execId: String): Boolean {
     val process = running[execId] ?: return false
-    killTree(process)
+    killTree(execId, process)
     return true
   }
 
-  private fun killTree(process: Process) {
-    val root = runCatching { process.pid() }.getOrNull()?.toInt()
-    if (root != null) descendants(root).forEach { runCatching { android.os.Process.sendSignal(it, SIGKILL) } }
-    process.destroyForcibly()
-  }
-
-  /** The processes under [root], from /proc: an app sees its own. */
-  private fun descendants(root: Int): List<Int> {
-    val parents = File("/proc").listFiles().orEmpty().mapNotNull { f ->
+  /** Stops the script and everything it started: each process of this app's that carries its mark, and what those started. */
+  private fun killTree(execId: String, process: Process) {
+    val mark = "$MARK=$execId".toByteArray()
+    val procs = File("/proc").listFiles().orEmpty().mapNotNull { f ->
       val pid = f.name.toIntOrNull() ?: return@mapNotNull null
       val stat = runCatching { File(f, "stat").readText() }.getOrNull() ?: return@mapNotNull null
       val ppid = stat.substringAfterLast(')').trim().split(' ').getOrNull(1)?.toIntOrNull() ?: return@mapNotNull null
-      pid to ppid
+      val env = runCatching { File(f, "environ").readBytes() }.getOrNull() ?: ByteArray(0)
+      Triple(pid, ppid, env.split0().any { it.contentEquals(mark) })
     }
-    val found = mutableListOf<Int>()
-    var frontier = listOf(root)
+    val found = procs.filter { it.third }.map { it.first }.toMutableSet()
+    // A child that cleared its environment is still found as a descendant.
+    var frontier = found.toList()
     while (frontier.isNotEmpty()) {
-      frontier = parents.filter { it.second in frontier }.map { it.first }.filterNot { it in found }
+      frontier = procs.filter { it.second in frontier && it.first !in found }.map { it.first }
       found += frontier
     }
-    return found
+    found.forEach { runCatching { android.os.Process.sendSignal(it, SIGKILL) } }
+    process.destroyForcibly()
+  }
+
+  private fun ByteArray.split0(): List<ByteArray> {
+    val parts = mutableListOf<ByteArray>()
+    var from = 0
+    for (i in indices) {
+      if (this[i] == 0.toByte()) {
+        parts += copyOfRange(from, i)
+        from = i + 1
+      }
+    }
+    if (from < size) parts += copyOfRange(from, size)
+    return parts
   }
 
   companion object {
@@ -166,6 +179,7 @@ class PhoneShell(private val bash: File?, val home: File, val temp: File) {
     const val USERNAME = "hermes"
     const val VERSION = "bash 5.2.37 (bundled)"
     private const val SIGKILL = 9
+    private const val MARK = "HERMES_PHONE_EXEC"
   }
 }
 

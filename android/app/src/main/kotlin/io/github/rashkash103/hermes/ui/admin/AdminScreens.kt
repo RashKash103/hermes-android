@@ -310,8 +310,9 @@ class AdminViewModel @Inject constructor(
         start = signer.start(name, catcher.redirectUri)
         // A server set up with its own client may name a fixed loopback port: listen there instead.
         val back = start.redirectUri
+        // An auth page that names no redirect at all goes back to the one Hermes was given: ours.
         val port = io.github.rashkash103.hermes.data.SignInStart.loopbackPort(back)
-        if (port != catcher.port) {
+        if (back != null && port != catcher.port) {
           catcher.close()
           catcher = port?.let { p ->
             runCatching { io.github.rashkash103.hermes.data.LoopbackCatcher.open(p, localhost = back.orEmpty().contains("localhost")) }.getOrNull()
