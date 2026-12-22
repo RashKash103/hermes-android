@@ -116,6 +116,8 @@ var allowed = map[string]check{
 	// The same archive and delete, for a Hermes whose serve mode refuses those methods (archive.go).
 	archiveSessionMethod: sessionArchiveRule,
 	deleteSessionMethod:  sessionDeleteRule,
+	// Full-text search of what was said, read-only (search.go).
+	searchMethod: searchRule,
 	// Progress trackers the show_progress tool keeps, read-only (progress.go).
 	progressMethod: progressRule,
 	// Which Hermes is running, for the app's About section (about.go).

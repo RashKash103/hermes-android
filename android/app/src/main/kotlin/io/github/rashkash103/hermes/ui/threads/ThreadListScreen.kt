@@ -365,7 +365,7 @@ fun ThreadListScreen(
             threads.isEmpty() && folder != null && !state.searching -> item(key = "none") {
               EmptyNote("Nothing in this folder yet. Long-press a thread to move it here, or start one.")
             }
-            threads.isEmpty() && state.searching -> item(key = "none") {
+            threads.isEmpty() && state.searching && state.messageHits.isEmpty() -> item(key = "none") {
               EmptyNote("No threads match “${state.query.trim()}”.")
             }
             threads.isEmpty() -> item(key = "none") {
@@ -399,6 +399,27 @@ fun ThreadListScreen(
                   modifier = Modifier.animateItem(),
                 )
               }
+            }
+          }
+          if (state.searching && state.messageHits.isNotEmpty()) {
+            item(key = "hits-header") {
+              Text(
+                "In messages",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 8.dp).semantics { heading() }.animateItem(),
+              )
+            }
+            itemsIndexed(state.messageHits, key = { i, h -> "hit-${h.sessionId}-${h.rowId ?: i}" }) { index, hit ->
+              MessageHitRow(
+                hit,
+                shape = segmentShape(index, state.messageHits.size),
+                onClick = {
+                  val known = (listOfNotNull(main) + threads).firstOrNull { it.id == hit.sessionId }
+                  onOpen(known ?: ThreadSummary(hit.sessionId, hit.title.ifBlank { null }, "", "", null, false, null), hit.sessionId == main?.id)
+                },
+                modifier = Modifier.animateItem(),
+              )
             }
           }
           val hiddenThreads = state.hiddenThreads
@@ -793,4 +814,32 @@ private fun UnreadDot() {
       .background(MaterialTheme.colorScheme.primary, androidx.compose.foundation.shape.CircleShape)
       .semantics { contentDescription = "Unread" },
   )
+}
+
+/** A message that matched the search: its thread, who said it, and the excerpt with matches in bold. */
+@Composable
+private fun MessageHitRow(hit: io.github.rashkash103.hermes.data.MessageHit, shape: androidx.compose.ui.graphics.Shape, onClick: () -> Unit, modifier: Modifier = Modifier) {
+  val colors = MaterialTheme.colorScheme
+  val (text, ranges) = hit.parts
+  val excerpt = androidx.compose.ui.text.buildAnnotatedString {
+    append(text)
+    ranges.forEach { r -> addStyle(androidx.compose.ui.text.SpanStyle(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = colors.primary), r.first, r.last + 1) }
+  }
+  androidx.compose.material3.Surface(
+    onClick = onClick,
+    shape = shape,
+    color = colors.surfaceContainer,
+    modifier = modifier.fillMaxWidth().padding(bottom = 2.dp).testTag("thread-hit-${hit.sessionId}"),
+  ) {
+    androidx.compose.foundation.layout.Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+      Text(
+        (hit.title.ifBlank { "Untitled thread" }) + " · " + if (hit.fromYou) "You" else "Hermes",
+        style = MaterialTheme.typography.labelLarge,
+        color = colors.onSurfaceVariant,
+        maxLines = 1,
+        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+      )
+      Text(excerpt, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+    }
+  }
 }

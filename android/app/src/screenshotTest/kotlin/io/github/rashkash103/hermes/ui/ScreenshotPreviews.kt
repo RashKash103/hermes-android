@@ -415,6 +415,20 @@ fun ThreadListBanners() = Threads(
   ),
 )
 
+/** Searching: a title match, then what was said in other threads, matches in bold. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ThreadListSearch() = Threads(
+  ThreadListUiState(
+    sampleMain, sampleThreads.take(1), query = "tomatoes", loading = false, connection = ConnectionState.Connected,
+    messageHits = listOf(
+      io.github.rashkash103.hermes.data.MessageHit(12, "s7", "Garden plan", false, "Plant the >>>tomatoes<<< by the south fence, they love the afternoon sun.", null),
+      io.github.rashkash103.hermes.data.MessageHit(30, "s8", "Weekend shopping", true, "and a bag of compost for the >>>tomatoes<<<", null),
+    ),
+  ),
+)
+
 private val aresSkin = HermesSkin("ares", mapOf("primary" to "#C0392B"), emptyMap(), mapOf("primary" to "#FF8A80"))
 
 @PreviewTest

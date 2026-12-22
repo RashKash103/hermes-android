@@ -3,6 +3,7 @@ package fakegateway
 import (
 	"encoding/json"
 	"sort"
+	"strings"
 )
 
 // archiveOrDelete is Hermes v1.0.7's session.archive (set or clear the archived flag; the session
@@ -129,4 +130,60 @@ func (s *Server) threadFlags(params json.RawMessage) (any, *rpcError) {
 		}
 	}
 	return map[string]any{"flags": flags}, nil
+}
+
+// searchMessages is the hermes-android plugin's search_messages: what was said in any thread, as
+// Hermes' full-text search answers it, matches between >>> and <<<. Here every word must appear,
+// case-insensitively, in a user or assistant message.
+func (s *Server) searchMessages(params []byte) (any, *rpcError) {
+	var p struct {
+		Query  string `json:"query"`
+		Limit  int    `json:"limit"`
+		Offset int    `json:"offset"`
+	}
+	if e := decode(params, []string{"query", "limit", "offset"}, &p); e != nil {
+		return nil, e
+	}
+	if p.Limit == 0 {
+		p.Limit = 20
+	}
+	words := strings.Fields(strings.ToLower(p.Query))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	hits := []map[string]any{}
+	for _, id := range s.order {
+		sess := s.sessions[id]
+		if sess == nil || sess.deleted {
+			continue
+		}
+		for _, m := range sess.messages {
+			if m.Role != "user" && m.Role != "assistant" {
+				continue
+			}
+			lower := strings.ToLower(m.Content)
+			all := len(words) > 0
+			for _, w := range words {
+				all = all && strings.Contains(lower, w)
+			}
+			if !all {
+				continue
+			}
+			snippet := m.Content
+			for _, w := range words {
+				if i := strings.Index(strings.ToLower(snippet), w); i >= 0 {
+					snippet = snippet[:i] + ">>>" + snippet[i:i+len(w)] + "<<<" + snippet[i+len(w):]
+				}
+			}
+			hits = append(hits, map[string]any{"row_id": m.RowID, "session_id": sess.id, "title": sess.title, "role": m.Role,
+				"snippet": snippet, "timestamp": m.Timestamp, "source": sess.source})
+		}
+	}
+	if p.Offset > len(hits) {
+		p.Offset = len(hits)
+	}
+	hits = hits[p.Offset:]
+	if len(hits) > p.Limit {
+		hits = hits[:p.Limit]
+	}
+	return map[string]any{"hits": hits}, nil
 }

@@ -325,3 +325,49 @@ def curator_pause(params=None, **_ignored) -> dict:
     if now != paused:
         return {"error": "Hermes didn't save the curator's state"}
     return {"ok": True, "paused": now}
+
+
+MAX_QUERY = 512
+MAX_HITS = 50
+
+
+def search_messages(params=None, **_ignored) -> dict:
+    """``plugin.hermes-android.search_messages``: ``{query, limit?: 1-50, offset?}`` → ``{hits: [{row_id,
+    session_id, title, role, snippet, timestamp, source}]}``. What you and Hermes said in any thread,
+    through the store's own full-text search (persistence/conversation/search.py: its query syntax,
+    snippets with matches between >>> and <<<), read-only. Tool output and subagents' threads stay out."""
+    p = params if isinstance(params, dict) else {}
+    query, limit, offset = p.get("query"), p.get("limit", 20), p.get("offset", 0)
+    if not isinstance(query, str) or not query.strip() or len(query) > MAX_QUERY:
+        return {"error": f"search_messages takes a query of up to {MAX_QUERY} characters"}
+    for n, top in ((limit, MAX_HITS), (offset, 10_000)):
+        if isinstance(n, bool) or not isinstance(n, int) or not 0 <= n <= top:
+            return {"error": "search_messages takes an optional limit (1-50) and offset"}
+    if limit < 1:
+        return {"error": "search_messages takes an optional limit (1-50) and offset"}
+    try:
+        from hermes_constants import get_hermes_home
+        from persistence.conversation.search import SearchSort
+        from persistence_assembly import open_persistence_reader
+        with open_persistence_reader(get_hermes_home()) as reader:
+            hits = reader.search.search_messages(
+                query.strip(), role_filter=("user", "assistant"), exclude_sources=("subagent",), limit=limit, offset=offset,
+                sort=SearchSort.RELEVANCE, fields=("id", "session_id", "role", "snippet", "timestamp", "source"))
+            titles: dict[str, str] = {}
+            out = []
+            for h in hits:
+                sid = str(h.session_id or "")
+                if not sid:
+                    continue
+                if sid not in titles:
+                    try:
+                        titles[sid] = reader.sessions.get_title(sid) or ""
+                    except Exception:
+                        titles[sid] = ""
+                out.append({"row_id": int(h.message_id) if h.message_id is not None else None, "session_id": sid,
+                            "title": titles[sid], "role": str(h.role or ""), "snippet": str(h.snippet or "")[:400],
+                            "timestamp": _num(h.timestamp), "source": str(h.source or "")})
+    except Exception as exc:
+        logger.debug("hermes-android: search failed: %s", exc)
+        return {"error": "Hermes' session store can't be searched right now"}
+    return {"hits": out}

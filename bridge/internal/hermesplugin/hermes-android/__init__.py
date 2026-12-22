@@ -806,6 +806,11 @@ def usage(params=None, **kw) -> dict:
     return _admin().usage(params, **kw)
 
 
+def search_messages(params=None, **kw) -> dict:
+    """``plugin.hermes-android.search_messages``: admin.search_messages."""
+    return _admin().search_messages(params, **kw)
+
+
 def learning(params=None, **kw) -> dict:
     """``plugin.hermes-android.learning``: admin.learning."""
     return _admin().learning(params, **kw)
@@ -1119,6 +1124,7 @@ def register(ctx) -> None:
     ctx.register_rpc("progress", list_progress)
     ctx.register_rpc("about", about)
     ctx.register_rpc("usage", usage)
+    ctx.register_rpc("search_messages", search_messages)
     ctx.register_rpc("memory_status", memory_status)
     ctx.register_rpc("learning", learning)
     ctx.register_rpc("soul", soul)

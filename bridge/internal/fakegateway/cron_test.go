@@ -74,3 +74,20 @@ func TestCronJobsSendsWholeInstructions(t *testing.T) {
 		t.Errorf("one-offs: %v", jobs)
 	}
 }
+
+func TestSearchFindsWhatWasSaid(t *testing.T) {
+	s, err := Start(Options{Dir: t.TempDir(), DeltaDelay: time.Microsecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	id := s.CreateSession("gui", "Garden", "Where do tomatoes go?", "By the south fence.")
+	got, rerr := s.dispatch(nil, "plugin.hermes-android.search_messages", []byte(`{"query":"South fence"}`))
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	hits := got.(map[string]any)["hits"].([]map[string]any)
+	if len(hits) != 1 || hits[0]["session_id"] != id || hits[0]["snippet"] != "By the >>>south<<< >>>fence<<<." {
+		t.Fatalf("hits: %v", hits)
+	}
+}

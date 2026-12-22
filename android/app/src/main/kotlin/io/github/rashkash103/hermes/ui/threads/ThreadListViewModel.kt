@@ -72,6 +72,8 @@ data class ThreadListUiState(
   val showHidden: Boolean = false,
   /** What Hermes' open threads are doing, by id. */
   val activity: Map<String, ThreadActivity> = emptyMap(),
+  /** Messages that match [query], best first: what was said, beyond the titles. */
+  val messageHits: List<io.github.rashkash103.hermes.data.MessageHit> = emptyList(),
 ) {
   /** What [thread] is doing: as Hermes last said, else as it was listed. */
   fun activityOf(thread: ThreadSummary): ThreadActivity =
@@ -211,9 +213,18 @@ class ThreadListViewModel @Inject constructor(
   }
 
   fun setQuery(query: String) {
-    _state.update { it.copy(query = query) }
+    _state.update { it.copy(query = query, messageHits = if (query.isBlank()) emptyList() else it.messageHits) }
     load(showRefresh = false, debounceMillis = SEARCH_DEBOUNCE)
+    searchJob?.cancel()
+    if (query.isBlank()) return
+    searchJob = viewModelScope.launch {
+      delay(SEARCH_DEBOUNCE)
+      val hits = runCatching { repository.searchMessages(query) }.getOrNull().orEmpty()
+      _state.update { if (it.query == query) it.copy(messageHits = hits) else it }
+    }
   }
+
+  private var searchJob: kotlinx.coroutines.Job? = null
 
   fun loadMore() {
     val s = _state.value

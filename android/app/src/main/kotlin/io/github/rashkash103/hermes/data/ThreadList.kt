@@ -64,7 +64,8 @@ data class ThreadPage(
 
 /**
  * Lists stored sessions (session.list scope=stored, picker rows) and pins the Main thread on top.
- * Searching uses the gateway's own query, which matches titles and message text.
+ * Searching uses the gateway's own query, which matches ids and titles; what was said is searched
+ * apart ([searchMessages]).
  */
 class ThreadListRepository(
   private val gateway: Gateway,
@@ -99,6 +100,22 @@ class ThreadListRepository(
   suspend fun withReplies(rows: List<ThreadSummary>): List<ThreadSummary> = rows.map { t ->
     val newest = listOfNotNull(replies[t.id], cache?.reply(t.id)).maxByOrNull { it.at }
     if (newest == null) t else t.copy(lastReply = newest.text)
+  }
+
+  /**
+   * What you and Hermes said that matches [query], in any thread (the plugin's search_messages, the
+   * store's full-text search), best first; null when this Hermes or bridge can't search messages.
+   */
+  suspend fun searchMessages(query: String): List<MessageHit>? {
+    val q = query.trim().take(MAX_QUERY)
+    if (q.isEmpty()) return emptyList()
+    return try {
+      val out = gateway.call(SEARCH_METHOD, buildJsonObject { put("query", q); put("limit", MAX_HITS) }).jsonObject
+      if (out.string("error") != null) return null
+      out.objects("hits").mapNotNull(MessageHit::parse)
+    } catch (e: RpcException) {
+      if (e.code == METHOD_NOT_FOUND || e.reason == "method_not_allowed") null else throw e
+    }
   }
 
   suspend fun load(query: String? = null, cursor: String? = null): ThreadPage {
@@ -232,6 +249,8 @@ class ThreadListRepository(
   companion object {
     const val PAGE = 50
     const val FLAGS_METHOD = "plugin.hermes-android.thread_flags"
+    const val SEARCH_METHOD = "plugin.hermes-android.search_messages"
+    private const val MAX_HITS = 30
     private const val MAX_FLAGS = 200
     private const val METHOD_NOT_FOUND = -32601
 
@@ -283,3 +302,43 @@ internal const val ROUTINE_SOURCE = "cron"
 
 /** Hermes sessions started by its scheduler or a webhook route, not by a person. */
 internal val AUTOMATED_SOURCES = setOf(ROUTINE_SOURCE, "webhook")
+
+/**
+ * One message that matched a search: its thread, who said it, and an excerpt with each match
+ * between >>> and <<< (Hermes' snippet markers).
+ */
+data class MessageHit(val rowId: Long?, val sessionId: String, val title: String, val fromYou: Boolean, val snippet: String, val at: Double?) {
+  /** The excerpt as plain text and the ranges of its matches. */
+  val parts: Pair<String, List<IntRange>> get() = marks(snippet)
+
+  companion object {
+    fun parse(o: JsonObject): MessageHit? = MessageHit(
+      o.double("row_id")?.toLong(),
+      o.string("session_id")?.takeIf { it.isNotBlank() } ?: return null,
+      o.string("title").orEmpty(),
+      o.string("role") == "user",
+      o.string("snippet")?.takeIf { it.isNotBlank() } ?: return null,
+      o.double("timestamp")?.takeIf { it > 0 },
+    )
+
+    /** "a >>>b<<< c" → ("a b c", [2..2]). A stray marker is dropped. */
+    internal fun marks(snippet: String): Pair<String, List<IntRange>> {
+      val text = StringBuilder()
+      val ranges = mutableListOf<IntRange>()
+      var i = 0
+      var open = -1
+      while (i < snippet.length) {
+        when {
+          snippet.startsWith(">>>", i) -> { open = text.length; i += 3 }
+          snippet.startsWith("<<<", i) -> {
+            if (open in 0 until text.length) ranges += open until text.length
+            open = -1
+            i += 3
+          }
+          else -> { text.append(snippet[i]); i++ }
+        }
+      }
+      return text.toString().replace('\n', ' ') to ranges
+    }
+  }
+}

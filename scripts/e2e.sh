@@ -444,6 +444,15 @@ for _ in 1 2 3; do
   sleep 1
 done
 wait_for 'text="Search threads"' 30
+
+echo "== Search finds what was said, not just titles"
+tap "Search threads"
+type_text "7738"
+hide_keyboard
+wait_for 'text="In messages"' 30
+wait_for "Plan the garden · Hermes" 15
+tap "Clear search"
+wait_for 'text="Search threads"' 15
 # Routines is a tab of its own.
 tap "Routines"
 wait_for "Morning brief" 30
