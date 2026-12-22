@@ -473,25 +473,25 @@ private fun edit(base: List<String>, vararg rows: Pair<Int, String>): List<Strin
   base.toMutableList().also { m -> rows.forEach { (i, r) -> m[i] = r } }
 
 /** Rows above the sprite for a "!", z's, a sparkle or a dream. */
-private const val OVERHEAD = 5
-private const val GRID_W = 26
-private const val GRID_H = TurtleSprites.HEIGHT + OVERHEAD
+internal const val OVERHEAD = 5
+internal const val GRID_W = 26
+internal const val GRID_H = TurtleSprites.HEIGHT + OVERHEAD
 internal val HOP = listOf(1, 2, 3, 3, 4, 4, 4, 3, 3, 2, 1, 0)
 /** As high as the grid lets it: [OVERHEAD] rows above the turtle. */
-private val BIG_JUMP = listOf(1, 2, 3, 4, 5, 5, 5, 5, 4, 3, 2, 1, 0)
+internal val BIG_JUMP = listOf(1, 2, 3, 4, 5, 5, 5, 5, 4, 3, 2, 1, 0)
 /** Confetti, a pixel each, in the palette's brightest. */
-private val CONFETTI = listOf('R', 'Y', 'G', 'J', 'O', 'D', 'L')
+internal val CONFETTI = listOf('R', 'Y', 'G', 'J', 'O', 'D', 'L')
 /** The waving flipper, beside the chin. */
-private val WAVE_UP = Overlay(TurtleSprites.flipperUp, 22, OVERHEAD + 5)
-private val WAVE_OUT = Overlay(TurtleSprites.flipperOut, 22, OVERHEAD + 5)
+internal val WAVE_UP = Overlay(TurtleSprites.flipperUp, 22, OVERHEAD + 5)
+internal val WAVE_OUT = Overlay(TurtleSprites.flipperOut, 22, OVERHEAD + 5)
 
 /** Thought dots rising from the head, smallest first. */
-private val THOUGHT = listOf(
+internal val THOUGHT = listOf(
   Overlay(listOf("#"), 19, 4, Ink.Accent),
   Overlay(listOf("#"), 21, 2, Ink.Accent),
   Overlay(listOf("##", "##"), 23, 0, Ink.Accent),
 )
-private val SHIVER = listOf(1, 0, -1, 0, 1, 0)
+internal val SHIVER = listOf(1, 0, -1, 0, 1, 0)
 
 /** The dots that lead from the shell up to a dream, clear of the shell and the bubble. */
 private val DREAM_DOTS = listOf(Overlay(TurtleSprites.bubbleDots[0], 18, 10), Overlay(TurtleSprites.bubbleDots[1], 19, 8))

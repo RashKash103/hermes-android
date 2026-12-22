@@ -1132,6 +1132,8 @@ def about(params=None, **_ignored) -> dict:
 def register(ctx) -> None:
     # Hermes' Matrix replies to a turn sent from the app are unreadable there; see matrixfix.py.
     _submodule("matrixfix").apply()
+    # The turtle, as a pet Hermes' terminal and desktop can show (pet.py).
+    _submodule("pet").install_in_hermes()
     ctx.register_hook("on_session_prompt", on_prompt)
     ctx.register_hook("on_session_prompt_settled", on_prompt_settled)
     ctx.register_hook("on_session_end", on_turn_end)
