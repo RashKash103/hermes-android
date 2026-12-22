@@ -84,6 +84,7 @@ data class SettingsUiState(
   val developer: Boolean = false,
   /** Whether Hermes may run commands on this phone. */
   val deviceMode: io.github.rashkash103.hermes.data.DeviceMode = io.github.rashkash103.hermes.data.DeviceMode.Off,
+  val locationMode: io.github.rashkash103.hermes.data.DeviceMode = io.github.rashkash103.hermes.data.DeviceMode.Ask,
 )
 
 /** What the settings screen can change. */
@@ -129,6 +130,7 @@ class SettingsViewModel @Inject constructor(
       .combine(versions) { s, v -> s.copy(versions = v) }
       .combine(settings.developerMode) { s, d -> s.copy(developer = d) }
       .combine(settings.deviceMode) { s, m -> s.copy(deviceMode = m) }
+      .combine(settings.locationMode) { s, m -> s.copy(locationMode = m) }
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState(loaded = false))
 
   init {
@@ -341,21 +343,14 @@ fun SettingsScreen(
         onClick = actions.onPhoneDevice,
         shapes = ListItemDefaults.segmentedShapes(index = 0, count = phoneRows),
         supportingContent = {
-          Text(
-            when (state.deviceMode) {
-              io.github.rashkash103.hermes.data.DeviceMode.Off -> "Let Hermes run commands here, in the app's own storage."
-              io.github.rashkash103.hermes.data.DeviceMode.Ask -> "Hermes asks you each time."
-              io.github.rashkash103.hermes.data.DeviceMode.Always -> "Hermes runs commands here without asking you."
-            },
-          )
-        },
-        trailingContent = {
-          if (state.deviceMode != io.github.rashkash103.hermes.data.DeviceMode.Off) {
-            Text("On", color = MaterialTheme.colorScheme.primary)
-          } else {
-            Icon(painterResource(R.drawable.ic_chevron_right), null)
+          fun said(m: io.github.rashkash103.hermes.data.DeviceMode) = when (m) {
+            io.github.rashkash103.hermes.data.DeviceMode.Off -> "off"
+            io.github.rashkash103.hermes.data.DeviceMode.Ask -> "asks first"
+            io.github.rashkash103.hermes.data.DeviceMode.Always -> "doesn't ask"
           }
+          Text("Commands: ${said(state.deviceMode)} · Location: ${said(state.locationMode)}")
         },
+        trailingContent = { Icon(painterResource(R.drawable.ic_chevron_right), null) },
         modifier = Modifier.testTag("settings-phone-device"),
       ) { Text("Hermes on this phone") }
       if (assistant != null) {

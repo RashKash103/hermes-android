@@ -319,7 +319,8 @@ func (c *connState) fromApp(raw []byte) (reply, forward []byte) {
 	}
 	if f.method == "" {
 		// A response to a server request. The app may decline one, and answer only Hermes' device.*
-		// requests for this phone, which the phone itself authorizes (device.go): a sudo password or
+		// requests for this phone, which the phone itself authorizes (device.go), and its own plugin's
+		// phone tools (phonetools.go): a sudo password or
 		// secret goes through POST /v1/requests/{id}/value, signed with the approval key.
 		if f.hasResult {
 			return nil, c.deviceAnswer(f)
@@ -405,7 +406,7 @@ func (c *connState) fromGateway(raw []byte) {
 	awaiting := len(c.snapshots) > 0
 	c.mu.Unlock()
 	if !awaiting && !strings.Contains(s, "approval") && !strings.Contains(s, `"prompts"`) && !strings.Contains(s, `"skills"`) &&
-		!strings.Contains(s, `"device.`) {
+		!strings.Contains(s, `"device.`) && !strings.Contains(s, `"plugin.request"`) {
 		return
 	}
 	var f gateway.Frame
@@ -416,6 +417,10 @@ func (c *connState) fromGateway(raw []byte) {
 	defer c.mu.Unlock()
 	if strings.HasPrefix(f.Method, "device.") && len(f.ID) > 0 {
 		c.sawDeviceRequest(string(f.ID), f.Method)
+		return
+	}
+	if f.Method == "plugin.request" && len(f.ID) > 0 {
+		c.sawPluginRequest(string(f.ID), f.Params)
 		return
 	}
 	if f.Method == "event" {

@@ -871,6 +871,19 @@ def _progress_dir() -> str:
     return os.path.join(os.path.dirname(_artifacts_dir()), "progress")
 
 
+#: The plugin context Hermes registered this plugin with: phone tools ask through it (phone.py).
+_ctx = None
+
+
+def phone_location(args=None, session_id=None, **_ignored) -> str:
+    """The ``phone_location`` tool (phone.py): asks the phone showing the thread where it is."""
+    try:
+        return _submodule("phone").location(_ctx, args, session_id)
+    except Exception:
+        logger.warning("hermes-android: phone_location failed", exc_info=True)
+        return json.dumps({"error": "couldn't ask the phone"})
+
+
 def show_progress(args=None, session_id=None, **_ignored) -> str:
     """The ``show_progress`` tool (progress.py): makes or updates a tracker, and tells the app."""
     try:
@@ -1130,6 +1143,8 @@ def about(params=None, **_ignored) -> dict:
 
 
 def register(ctx) -> None:
+    global _ctx
+    _ctx = ctx
     # Hermes' Matrix replies to a turn sent from the app are unreadable there; see matrixfix.py.
     _submodule("matrixfix").apply()
     # The turtle, as a pet Hermes' terminal and desktop can show (pet.py).
@@ -1193,5 +1208,10 @@ def register(ctx) -> None:
         name="show_progress", toolset="hermes-android", schema=_progress().SCHEMA, handler=show_progress,
         description="Show the user a progress bar over this thread in the Android app, and keep it current.",
         emoji="📶", default_platforms=("cli",),
+    )
+    ctx.register_tool(
+        name="phone_location", toolset="hermes-android", schema=_submodule("phone").LOCATION_SCHEMA, handler=phone_location,
+        description="Ask the user's phone where it is, after the user allows it there.",
+        emoji="📍", default_platforms=("cli",),
     )
 

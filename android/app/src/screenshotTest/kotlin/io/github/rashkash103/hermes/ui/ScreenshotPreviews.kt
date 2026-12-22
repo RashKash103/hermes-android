@@ -1862,5 +1862,18 @@ fun DeviceAsking() = HermesTheme(dynamicColor = false) {
 @PhonePreviews
 @Composable
 fun PhoneDeviceSetting() = HermesTheme(dynamicColor = false) {
-  io.github.rashkash103.hermes.ui.device.PhoneDeviceScreen(io.github.rashkash103.hermes.data.DeviceMode.Ask, {}, {})
+  io.github.rashkash103.hermes.ui.device.PhoneDeviceScreen(io.github.rashkash103.hermes.data.DeviceMode.Ask, io.github.rashkash103.hermes.data.DeviceMode.Ask, {}, {}, {})
+}
+
+/** Hermes asks where the phone is, saying why: Share, after biometrics, or not. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun LocationAsking() = HermesTheme(dynamicColor = false) {
+  androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow) {
+    io.github.rashkash103.hermes.ui.device.LocationAskCard(
+      io.github.rashkash103.hermes.data.ToolAsk("r1", "s1", "location", "To find coffee open now near you"),
+      waiting = 0, onShare = {}, onDeny = {},
+    )
+  }
 }

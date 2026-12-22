@@ -404,6 +404,12 @@ func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen in
 			return
 		}
 	}
+	if i := strings.Index(text, "/where "); i >= 0 {
+		if !stream(s.whereTurn(ctx, sess, strings.TrimSpace(text[i+len("/where "):]))) {
+			cancelled()
+			return
+		}
+	}
 	if i := strings.Index(text, "/phone "); i >= 0 {
 		if !stream(s.phoneTurn(ctx, sess, strings.TrimSpace(text[i+len("/phone "):]))) {
 			cancelled()

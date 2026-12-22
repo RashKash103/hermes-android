@@ -51,7 +51,7 @@ interface Gateway {
   /** Refuses a server request (sudo, secret) that the app cannot answer yet. */
   fun decline(request: ServerRequest)
 
-  /** Answers a device.* request for this phone (PhoneDevice); the bridge forwards no other answer. */
+  /** Answers a device.* request for this phone (PhoneDevice) or a phone tool's (PhoneTools); the bridge forwards no other answer. */
   fun respond(request: ServerRequest, result: JsonObject) {}
 
   /** Refuses a device.* request with Hermes' [code] (4403: no such grant; 4404: not this phone). */
@@ -139,8 +139,8 @@ class ThreadRepository(
       gateway.serverRequests.collect { r ->
         if (r.method in TranscriptReducer.VALUE_REQUESTS) {
           _transcript.update { t -> t?.let { TranscriptReducer.serverRequest(it, r.id, r.method, r.params) } }
-        } else if (r.method.startsWith("device.")) {
-          // This phone as Hermes' device: PhoneDevice answers those.
+        } else if (r.method.startsWith("device.") || PhoneTools.isOurs(r)) {
+          // This phone as Hermes' device, and the plugin's phone tools: PhoneDevice and PhoneTools answer those.
         } else {
           gateway.decline(r)
         }

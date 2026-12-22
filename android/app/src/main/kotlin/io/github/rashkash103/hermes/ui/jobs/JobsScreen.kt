@@ -192,26 +192,14 @@ class JobsViewModel @Inject constructor(
     if (!io.github.rashkash103.hermes.arrival.ArrivalAlerts.canWatch(context)) return locationDenied()
     _state.update { it.copy(here = Here.Locating) }
     viewModelScope.launch {
-      val manager = context.getSystemService(android.location.LocationManager::class.java)
-      val provider = listOf(android.location.LocationManager.FUSED_PROVIDER, android.location.LocationManager.GPS_PROVIDER, android.location.LocationManager.NETWORK_PROVIDER)
-        .firstOrNull { manager?.isProviderEnabled(it) == true }
-      // A fix from the last two minutes is where the phone is; otherwise wait for a fresh one.
-      val recent = manager?.getProviders(true).orEmpty().mapNotNull { runCatching { manager?.getLastKnownLocation(it) }.getOrNull() }
-        .filter { android.os.SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos < 120_000_000_000L }
-        .minByOrNull { if (it.hasAccuracy()) it.accuracy else Float.MAX_VALUE }
-      val found = recent ?: if (manager == null || provider == null) null else kotlinx.coroutines.withTimeoutOrNull(30_000) {
-        kotlinx.coroutines.suspendCancellableCoroutine<android.location.Location?> { cont ->
-          val cancel = android.os.CancellationSignal()
-          cont.invokeOnCancellation { cancel.cancel() }
-          manager.getCurrentLocation(provider, cancel, context.mainExecutor) { cont.resumeWith(Result.success(it)) }
-        }
-      }
+      val found = io.github.rashkash103.hermes.data.PhoneLocation(context).here()
       _state.update {
         it.copy(
-          here = when {
-            provider == null -> Here.Failed("Location is off. Turn it on in the quick settings.")
-            found == null -> Here.Failed("Couldn't tell where you are. Try again outside or by a window.")
-            else -> Here.Found(found.latitude, found.longitude, found.accuracy.takeIf { found.hasAccuracy() }?.toInt())
+          here = when (found) {
+            is io.github.rashkash103.hermes.data.Located.Found -> Here.Found(found.fix.latitude, found.fix.longitude, found.fix.accuracyM)
+            is io.github.rashkash103.hermes.data.Located.Failed ->
+              if (found.why.startsWith("Location is off")) Here.Failed("Location is off. Turn it on in the quick settings.")
+              else Here.Failed("Couldn't tell where you are. Try again outside or by a window.")
           },
         )
       }

@@ -137,6 +137,15 @@ object AppModule {
 
   @Provides
   @Singleton
+  fun phoneLocation(@ApplicationContext context: Context) = io.github.rashkash103.hermes.data.PhoneLocation(context)
+
+  @Provides
+  @Singleton
+  fun phoneTools(gateway: Gateway, settings: SettingsStore, location: io.github.rashkash103.hermes.data.PhoneLocation, @AppScope scope: CoroutineScope) =
+    io.github.rashkash103.hermes.data.PhoneTools(gateway, scope, settings.locationMode) { location.here(address = true) }
+
+  @Provides
+  @Singleton
   fun phoneDevice(@ApplicationContext context: Context, gateway: Gateway, settings: SettingsStore, @AppScope scope: CoroutineScope) =
     io.github.rashkash103.hermes.data.PhoneDevice(
       gateway = gateway,

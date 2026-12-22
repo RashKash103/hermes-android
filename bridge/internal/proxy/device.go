@@ -3,6 +3,7 @@ package proxy
 import (
 	"encoding/json"
 	"regexp"
+	"strings"
 )
 
 // This phone as Hermes' device (docs/device.md): the app declares it with client.capabilities
@@ -44,7 +45,14 @@ func (c *connState) deviceAnswer(f *appFrame) []byte {
 		delete(c.devices, id)
 	}
 	c.mu.Unlock()
-	if !ok || !deviceResults[method].fits(f.result) || !deviceResultOK(method, f.result.(map[string]any)) {
+	if !ok {
+		return nil
+	}
+	if name, tool := strings.CutPrefix(method, pluginRequestMethod); tool {
+		if !phoneToolResultOK(name, f.result) {
+			return nil
+		}
+	} else if !deviceResults[method].fits(f.result) || !deviceResultOK(method, f.result.(map[string]any)) {
 		return nil
 	}
 	return encode(map[string]any{"jsonrpc": "2.0", "id": f.id, "result": f.result})

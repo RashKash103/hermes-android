@@ -127,6 +127,19 @@ type_text() {
   fail "couldn't type \"$want\""
 }
 
+# Lets the app read the phone's location, and puts the phone at 37.4220,-122.0840. The emulator's
+# `geo fix` reaches GPS only while something listens; Android's test providers hold a place for
+# every provider instead (the shell may mock locations once allowed to).
+fake_location() {
+  adb shell pm grant "$package" android.permission.ACCESS_FINE_LOCATION
+  adb shell appops set com.android.shell android:mock_location allow
+  for p in gps fused network; do
+    adb shell cmd location providers add-test-provider "$p" >/dev/null 2>&1 || true
+    adb shell cmd location providers set-test-provider-enabled "$p" true
+    adb shell cmd location providers set-test-provider-location "$p" --location 37.4220,-122.0840 --accuracy 10
+  done
+}
+
 # Scrolls down until something called $1 is on screen (a list longer than the phone).
 scroll_to() {
   local screen last=
@@ -558,15 +571,7 @@ return 0
 
 STEPS+=("A place for an arrival routine, read from where the phone is")
 step_14() {
-adb shell pm grant "$package" android.permission.ACCESS_FINE_LOCATION
-# The emulator's `geo fix` reaches GPS only while something listens; Android's test providers hold a
-# place for every provider instead (the shell may mock locations once allowed to).
-adb shell appops set com.android.shell android:mock_location allow
-for p in gps fused network; do
-  adb shell cmd location providers add-test-provider "$p" >/dev/null 2>&1 || true
-  adb shell cmd location providers set-test-provider-enabled "$p" true
-  adb shell cmd location providers set-test-provider-location "$p" --location 37.4220,-122.0840 --accuracy 10
-done
+fake_location
 scroll_to "Add a place"
 tap "Add a place"
 wait_for 'text="Place"' 15
@@ -1144,6 +1149,35 @@ until grep -qF "Your phone said: phone-7741" <<<"$(dump)"; do
   adb emu finger touch 1 >/dev/null 2>&1 || true
   sleep 2
 done
+return 0
+}
+
+STEPS+=("Hermes asks where you are: the phone says why, and shares only after biometrics")
+step_41() {
+fake_location
+hide_keyboard
+wait_for "Message Hermes" 30
+tap "Message Hermes"
+type_text "7742%s/where%sTo%sfind%scoffee%snearby"
+hide_keyboard
+tap "Send"
+wait_for "Hermes wants to know where you are" 60
+wait_for "To find coffee nearby" 15
+tap "Share my location"
+deadline=$((SECONDS + 60))
+until grep -qF "You're at 37.4220, -122.0840" <<<"$(dump)"; do
+  ((SECONDS < deadline)) || fail "the phone didn't share its location"
+  adb emu finger touch 1 >/dev/null 2>&1 || true
+  sleep 2
+done
+# No is an answer too, and Hermes hears it.
+tap "Message Hermes"
+type_text "7743%s/where%sAgain"
+hide_keyboard
+tap "Send"
+wait_for "Hermes wants to know where you are" 60
+tap "Don't share"
+wait_for "Your phone didn't share it: The user didn't share their location." 30
 return 0
 }
 

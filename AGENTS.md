@@ -35,7 +35,8 @@ Before pushing, `scripts/ci-local.sh` runs all of CI here, the e2e on an emulato
   an approval (`approval.respond`, `/approve` or `/yolo` by command or message, `config.set` of the
   approval mode, a bare "yes" while an approval is open). The app socket may answer a server request only for the
   `device.*` requests Hermes sent it (`bridge/internal/proxy/device.go`): the phone mints and checks
-  those grants itself; every other request it may only decline. Add a method only after checking in the
+  those grants itself; and for the `plugin.request`s of this app's own plugin's phone tools
+  (`phonetools.go`), whose answers only that tool reads; every other request it may only decline. Add a method only after checking in the
   Hermes source that it can't do either, and that serve mode serves it
   (`tests/hermes_cli/serve_handler_ledger.json`, see docs/spikes/README.md); update `scripts/approval-words.py` and `scripts/reserved-env.py` output with Hermes.
 - A plugin's keys from the phone go only under names its manifest declares and Hermes never reads
