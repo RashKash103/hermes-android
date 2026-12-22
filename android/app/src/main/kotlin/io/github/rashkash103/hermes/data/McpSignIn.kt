@@ -10,6 +10,7 @@ import java.net.URI
 import java.net.URLDecoder
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -133,7 +134,24 @@ class LoopbackCatcher private constructor(private val sockets: List<ServerSocket
 
 /** Hermes' sign-in to an OAuth MCP server (mcp.servers.oauth.*): Hermes runs it and keeps the tokens. */
 class McpSignIn(private val gateway: Gateway) {
-  private suspend fun call(method: String, params: JsonObject): JsonObject = gateway.call(method, params).jsonObject
+  /**
+   * Calls Hermes once the app is connected. The browser hands the code back while the app is in
+   * the background, its socket closed (push takes over), so the call waits for the user to come
+   * back, and is tried again if the socket closes under it.
+   */
+  private suspend fun call(method: String, params: JsonObject): JsonObject {
+    repeat(2) {
+      kotlinx.coroutines.withTimeoutOrNull(10 * 60_000L) {
+        gateway.state.first { it is io.github.rashkash103.hermes.core.rpc.ConnectionState.Connected }
+      } ?: throw io.github.rashkash103.hermes.core.rpc.ConnectionClosedException()
+      try {
+        return gateway.call(method, params).jsonObject
+      } catch (_: io.github.rashkash103.hermes.core.rpc.ConnectionClosedException) {
+        // closed under the call: wait for the next connection
+      }
+    }
+    throw io.github.rashkash103.hermes.core.rpc.ConnectionClosedException()
+  }
 
   suspend fun start(name: String, redirectUri: String): SignInStart {
     val o = call("mcp.servers.oauth.start", buildJsonObject { put("name", name); put("client_redirect_uri", redirectUri) })

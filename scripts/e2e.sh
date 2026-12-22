@@ -774,8 +774,10 @@ tap "Sign in"
 # The fake provider approves at once: Chrome lands on the app's loopback, which hands Hermes the code.
 wait_for "go back to Hermes" 60
 adb shell input keyevent KEYCODE_BACK
-deadline=$((SECONDS + 30))
-while grep -qF 'text="Sign-in needed"' <<<"$(dump)"; do
+# Back in the app, it reconnects and hands Hermes the code: the sheet closes on its own.
+deadline=$((SECONDS + 60))
+while screen=$(dump); grep -qF 'text="Sign in to calendar"' <<<"$screen" || grep -qF 'text="Sign-in needed"' <<<"$screen"; do
+  grep -qF 'text="Try again"' <<<"$screen" && fail "the sign-in failed: $(grep -o 'text="[^"]*"' <<<"$screen" | head -8 | tr '\n' ' ')"
   ((SECONDS < deadline)) || fail "the server still needs a sign-in"
   sleep 1
 done
