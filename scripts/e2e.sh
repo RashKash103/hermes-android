@@ -360,7 +360,7 @@ tap "More options"
 tap "Repeat on a loop"
 wait_for 'text="Each time, Hermes should"' 15
 tap "Each time, Hermes should"
-type_text "Water the tomatoes"
+type_text "Water%sthe%stomatoes"
 hide_keyboard
 tap "Every hour"
 tap "Start loop"
