@@ -629,6 +629,11 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 			return nil, unknownMethod(method)
 		}
 		return s.archivedSessions(params)
+	case "plugin.hermes-android.thread_flags":
+		if s.opts.NoPlugin {
+			return nil, unknownMethod(method)
+		}
+		return s.threadFlags(params)
 	case "plugin.hermes-android.cron_runs":
 		if s.opts.NoPlugin {
 			return nil, unknownMethod(method)

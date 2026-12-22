@@ -80,7 +80,7 @@ class PluginTest(unittest.TestCase):
 
     def test_registers_hooks_and_rpc(self):
         self.assertEqual(set(self.ctx.hooks), {"on_session_prompt", "on_session_prompt_settled", "on_session_end"})
-        self.assertEqual(set(self.ctx.rpcs), {"prompts", "transcribe", "artifact", "refresh_artifact", "image", "cron_runs", "memory_verdict", "artifacts", "archive_artifact", "delete_artifact", "archived_sessions", "archive_session", "delete_session", "progress", "about", "usage", "memory_status", "learning", "soul", "soul_write", "memory_change", "curator_pause", "install", "catalog", "catalog_readme", "preview_file", "input_image", "plugin_keys", "set_plugin_keys"})
+        self.assertEqual(set(self.ctx.rpcs), {"prompts", "transcribe", "artifact", "refresh_artifact", "image", "cron_runs", "memory_verdict", "artifacts", "archive_artifact", "delete_artifact", "archived_sessions", "thread_flags", "archive_session", "delete_session", "progress", "about", "usage", "memory_status", "learning", "soul", "soul_write", "memory_change", "curator_pause", "install", "catalog", "catalog_readme", "preview_file", "input_image", "plugin_keys", "set_plugin_keys"})
         toolset, schema, _, kw = self.ctx.tools["show_artifact"]
         self.assertEqual(schema["name"], "show_artifact")
         # Only on the surface that can show it, never on messaging platforms.
@@ -529,6 +529,72 @@ class ArchivedSessionsTest(unittest.TestCase):
     def test_an_unreadable_store_is_an_error_not_a_crash(self):
         self.broken = True
         self.assertIn("error", self.mod.archived_sessions({}))
+
+
+class ThreadFlagsTest(unittest.TestCase):
+    """thread_flags reads hidden and unread through Hermes' own reader; a fake one stands in."""
+
+    def setUp(self):
+        self.mod = load()
+        self.read = []
+        test = self
+        rows = {
+            "s1": (False, True),  # unread
+            "s2-tip": (True, False),  # hidden, compressed: its tip carries the flags
+            "s2": (False, True),
+        }
+
+        class Reader:
+            class lineage:
+                @staticmethod
+                def tip(sid):
+                    if sid == "gone":
+                        raise LookupError(sid)
+                    return "s2-tip" if sid == "s2" else sid
+
+            class sessions:
+                @staticmethod
+                def summary(sid, compact_rows=False):
+                    test.read.append((sid, compact_rows))
+                    if sid not in rows:
+                        return None
+                    hidden, unread = rows[sid]
+                    return types.SimpleNamespace(session=types.SimpleNamespace(hidden=hidden), unread=unread)
+
+        class Open:
+            def __init__(self, home):
+                pass
+
+            def __enter__(self):
+                if getattr(test, "broken", False):
+                    raise OSError("state.db is locked")
+                return Reader
+
+            def __exit__(self, *exc):
+                return False
+
+        modules = {
+            "hermes_constants": types.SimpleNamespace(get_hermes_home=lambda: "/home/h"),
+            "persistence_assembly": types.SimpleNamespace(open_persistence_reader=Open),
+        }
+        for name, m in modules.items():
+            sys.modules[name] = m
+            self.addCleanup(sys.modules.pop, name, None)
+
+    def test_reads_each_thread_at_its_current_segment(self):
+        out = self.mod.thread_flags({"session_ids": ["s1", "s2", "gone", "s1"]})
+        self.assertEqual(out, {"flags": {"s1": {"hidden": False, "unread": True}, "s2": {"hidden": True, "unread": False}}})
+        self.assertEqual(self.read, [("s1", True), ("s2-tip", True), ("gone", True)])
+
+    def test_refuses_bad_input_without_reading(self):
+        for params in ({}, {"session_ids": []}, {"session_ids": "s1"}, {"session_ids": ["a/b"]},
+                       {"session_ids": [1]}, {"session_ids": ["s"] * 201}):
+            self.assertIn("error", self.mod.thread_flags(params), params)
+        self.assertEqual(self.read, [])
+
+    def test_an_unreadable_store_is_an_error_not_a_crash(self):
+        self.broken = True
+        self.assertIn("error", self.mod.thread_flags({"session_ids": ["s1"]}))
 
 
 class ArchiveAndDeleteTest(unittest.TestCase):

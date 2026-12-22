@@ -77,6 +77,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -150,6 +151,7 @@ fun ThreadListRoute(
     ),
     pinActions = PinActions(onRefresh = viewModel::refreshPin, onUnpin = viewModel::unpin, onPinTracker = viewModel::pinTracker),
     hideActions = HideActions(viewModel::hideThread, viewModel::toggleHidden),
+    threadActions = ThreadActions(onRename = viewModel::renameThread, onPin = viewModel::pinThread, onMarkUnread = viewModel::markUnread),
     archiveActions = ArchiveActions(
       onArchive = viewModel::archiveThread,
       onUndo = viewModel::unarchiveThread,
@@ -158,6 +160,13 @@ fun ThreadListRoute(
     ),
   )
 }
+
+/** What a long-pressed thread can do besides moving: Hermes' own rename, pin and unread mark. */
+data class ThreadActions(
+  val onRename: (ThreadSummary, String) -> Unit = { _, _ -> },
+  val onPin: (ThreadSummary, Boolean) -> Unit = { _, _ -> },
+  val onMarkUnread: (ThreadSummary, Boolean) -> Unit = { _, _ -> },
+)
 
 /** Hiding from the list: long-press a thread to hide it (or show it again), and open the Hidden section. */
 data class HideActions(
@@ -199,7 +208,9 @@ fun ThreadListScreen(
   pinActions: PinActions = PinActions(),
   archiveActions: ArchiveActions = ArchiveActions(),
   hideActions: HideActions = HideActions(),
+  threadActions: ThreadActions = ThreadActions(),
 ) {
+  var renaming by remember { mutableStateOf<ThreadSummary?>(null) }
   // Folder dialogs: the thread being filed, the folder being made (and for which thread) or edited.
   var moving by remember { mutableStateOf<ThreadSummary?>(null) }
   var creatingFor by remember { mutableStateOf<String?>(null) }
@@ -465,6 +476,30 @@ fun ThreadListScreen(
         moving = null
         hideActions.onHide(thread, hide)
       },
+      onRename = {
+        moving = null
+        renaming = thread
+      },
+      pinned = thread.pinned,
+      onPin = { pin ->
+        moving = null
+        threadActions.onPin(thread, pin)
+      },
+      unread = thread.unread,
+      onMarkUnread = { unread ->
+        moving = null
+        threadActions.onMarkUnread(thread, unread)
+      },
+    )
+  }
+  renaming?.let { thread ->
+    RenameThreadDialog(
+      current = thread.title?.takeIf { it.isNotBlank() } ?: thread.label,
+      onConfirm = { title ->
+        renaming = null
+        threadActions.onRename(thread, title)
+      },
+      onDismiss = { renaming = null },
     )
   }
   if (creating) {
@@ -545,7 +580,7 @@ private fun ThreadRow(
       contentColor = if (isMain) colors.onPrimaryContainer else colors.onSurface,
       modifier = Modifier.fillMaxWidth()
         .semantics { this.selected = selected }
-        .combinedClickable(role = Role.Button, onLongClickLabel = onMove?.let { "Move, hide or archive" }, onLongClick = onMove, onClick = onClick)
+        .combinedClickable(role = Role.Button, onLongClickLabel = onMove?.let { "Rename, pin, mark unread, move, hide or archive" }, onLongClick = onMove, onClick = onClick)
         .semantics {
           customActions = listOfNotNull(
             onMove?.let { m -> CustomAccessibilityAction("Move to folder") { m(); true } },
@@ -567,7 +602,11 @@ private fun ThreadRow(
             if (isMain) "Main" else thread.label,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            style = if (isMain) MaterialTheme.typography.titleMediumEmphasized else LocalTextStyle.current,
+            style = when {
+              isMain -> MaterialTheme.typography.titleMediumEmphasized
+              thread.unread -> LocalTextStyle.current.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+              else -> LocalTextStyle.current
+            },
           )
         },
         supportingContent = {
@@ -580,7 +619,13 @@ private fun ThreadRow(
             Text(snippet, maxLines = 2, overflow = TextOverflow.Ellipsis)
           }
         },
-        trailingContent = { thread.lastActive?.let { Text(relativeTime(it, now), style = MaterialTheme.typography.labelMedium) } },
+        trailingContent = {
+          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (thread.pinned && !isMain) Icon(painterResource(R.drawable.ic_keep), contentDescription = "Pinned", Modifier.size(16.dp))
+            thread.lastActive?.let { Text(relativeTime(it, now), style = MaterialTheme.typography.labelMedium) }
+            if (thread.unread) UnreadDot()
+          }
+        },
       )
     }
   }
@@ -738,3 +783,14 @@ private fun io.github.rashkash103.hermes.data.InboxItem.asThread() =
   ThreadSummary(id = sessionId, title = threadTitle, preview = "", lastReply = "", lastActive = null, running = true, source = null)
 
 private const val SWIPE_BACK_MS = 700L
+
+/** Something new in a thread since it was last read, as Hermes keeps it for every client. */
+@Composable
+private fun UnreadDot() {
+  Box(
+    Modifier
+      .size(10.dp)
+      .background(MaterialTheme.colorScheme.primary, androidx.compose.foundation.shape.CircleShape)
+      .semantics { contentDescription = "Unread" },
+  )
+}

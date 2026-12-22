@@ -252,7 +252,7 @@ func treeRow(sess *session) map[string]any {
 	return map[string]any{
 		"id": sess.id, "title": nullable(sess.title), "preview": nullable(firstUserText(sess)),
 		"started_at": sess.startedAt, "ended_at": nil, "last_active": sess.lastActive, "source": sess.source,
-		"archived": false, "pinned": false, "message_count": len(sess.messages), "tool_call_count": 0,
+		"archived": false, "pinned": sess.pinned, "message_count": len(sess.messages), "tool_call_count": 0,
 		"input_tokens": 0, "output_tokens": 0, "actual_cost_usd": nil, "estimated_cost_usd": nil, "model": "fake-model",
 		"is_active": false, "cwd": nil, "git_branch": nil, "git_repo_root": nil, "project_id": pid,
 	}
@@ -266,9 +266,33 @@ func (s *Server) sidebarLocked(sess *session, payload json.RawMessage) (map[stri
 			State     string `json:"state"`
 			ProjectID string `json:"project_id"`
 		} `json:"project_membership"`
+		Pinned *bool `json:"pinned"`
+		Hidden *bool `json:"hidden"`
+		Unread *bool `json:"unread"`
 	}
-	if err := json.Unmarshal(payload, &p); err != nil || p.Membership == nil {
+	if err := json.Unmarshal(payload, &p); err != nil || (p.Membership == nil && p.Pinned == nil && p.Hidden == nil && p.Unread == nil) {
 		return nil, refusal("invalid_params", map[string]any{"fields": []string{"payload"}})
+	}
+	if p.Membership == nil {
+		// The row's flags (persistence/sqlite/authority/_mutation.py): unread writes the
+		// last_read_at watermark, 0 for unread and now for read.
+		out := map[string]any{}
+		if p.Pinned != nil {
+			sess.pinned, out["pinned"] = *p.Pinned, *p.Pinned
+		}
+		if p.Hidden != nil {
+			sess.hidden, out["hidden"] = *p.Hidden, *p.Hidden
+		}
+		if p.Unread != nil {
+			at := float64(time.Now().UnixMilli()) / 1000
+			if *p.Unread {
+				at = 0
+			}
+			sess.readAt, out["unread"] = &at, *p.Unread
+		}
+		sess.revision++
+		s.sessionsChangedLocked(sess.id)
+		return out, nil
 	}
 	m := p.Membership
 	var stored *string

@@ -15,6 +15,7 @@ object TurtleSprites {
     's' to Color(0xFF8CD17D), // shell pattern
     'H' to Color(0xFFF2C14E), // shell rim
     'B' to Color(0xFFA8E08C), // skin
+    'b' to Color(0xFF6FB05C), // skin in shade: the far leg
     'E' to Color(0xFF1B1B1B), // eye
     'W' to Color(0xFFFFFFFF), // eye shine
     'P' to Color(0xFFF28B82), // cheek
@@ -29,6 +30,13 @@ object TurtleSprites {
     'O' to Color(0xFFF59F3B), // fish
     'w' to Color(0xF2FFFFFF), // dream bubble
     'u' to Color(0x99A0A0A0), // dust
+    // Papers and the ground
+    'p' to Color(0xFFF6F2E8), // paper
+    'l' to Color(0xFFB9B1A0), // a line on the paper, a pressed sheet
+    'g' to Color(0xFF6DBE5A), // grass
+    'd' to Color(0xFFA07A55), // dirt
+    'r' to Color(0xFF7A5A3E), // a hole's rim
+    'h' to Color(0xFF1E1712), // the hole
   )
 
   /** Standing, facing right. */
@@ -196,6 +204,38 @@ object TurtleSprites {
     blink,
     7 to ".KsssSSSsSSSsssSKBBPMMK.",
     8 to "KKHHHHHHHHHHHHHHHKBMMK..",
+  )
+
+  /** Shouting: eyes wide, mouth open. */
+  val shout = edit(
+    idle,
+    7 to ".KsssSSSsSSSsssSKBBPMMK.",
+    8 to "KKHHHHHHHHHHHHHHHKBMMK..",
+  )
+
+  /** A kick, with both front legs to be seen (the far one in shade): the near foot drawn back... */
+  val kickBack = edit(
+    idle,
+    10 to ".KKKBBKKKKBBKbbKKKKK....",
+    11 to "...KBBK..KBBKbbK........",
+    12 to "...KKKK..KKKKKKK........",
+  )
+
+  /** ...swung out at the page, the far foot planted... */
+  val kickOut = edit(
+    idle,
+    10 to ".KKKBBKKKKKKKbbKKBBBBBK.",
+    11 to "...KBBK.....KbbKKKKKBBK.",
+    12 to "...KKKK.....KKKK....KK..",
+  )
+
+  /** ...and up, following through. */
+  val kickHigh = edit(
+    idle,
+    9 to "KBKHHHHHHHHHHHHHKBBBK.KK",
+    10 to ".KKKBBKKKKKKKbbKKBBBBBBK",
+    11 to "...KBBK.....KbbKKKKKKKK.",
+    12 to "...KKKK.....KKKK........",
   )
 
   /** A glance back over the shell. */

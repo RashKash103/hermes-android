@@ -107,3 +107,26 @@ func (s *Server) archivedSessions(params []byte) (any, *rpcError) {
 	}
 	return map[string]any{"sessions": rows, "more": p.Offset+p.Limit < len(list)}, nil
 }
+
+// threadFlags is the hermes-android plugin's thread_flags: which of the given threads are hidden
+// or unread. A thread it doesn't have is left out.
+func (s *Server) threadFlags(params json.RawMessage) (any, *rpcError) {
+	var p struct {
+		SessionIDs []string `json:"session_ids"`
+	}
+	if e := decode(params, []string{"session_ids"}, &p); e != nil {
+		return nil, e
+	}
+	if len(p.SessionIDs) < 1 || len(p.SessionIDs) > 200 {
+		return map[string]any{"error": "thread_flags takes session_ids, a list of 1-200 thread ids"}, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	flags := map[string]any{}
+	for _, id := range p.SessionIDs {
+		if sess := s.sessions[id]; sess != nil && !sess.deleted {
+			flags[id] = map[string]any{"hidden": sess.hidden, "unread": sess.unread()}
+		}
+	}
+	return map[string]any{"flags": flags}, nil
+}

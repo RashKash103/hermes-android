@@ -2,6 +2,7 @@ package io.github.rashkash103.hermes.ui.thread
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import io.github.rashkash103.hermes.core.rpc.GatewayJson
+import io.github.rashkash103.hermes.core.rpc.RpcException
 import io.github.rashkash103.hermes.core.rpc.obj
 import io.github.rashkash103.hermes.core.rpc.string
 import io.github.rashkash103.hermes.data.Folder
@@ -24,6 +25,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -68,9 +70,10 @@ class ThreadFilingTest {
     handlers["session.mutate"] = { p -> json("""{"applied":true,"revision":${(p["expected_revision"]?.jsonPrimitive?.int ?: 1) + 1}}""") }
   }
 
-  private fun TestScope.viewModel(gw: FakeGateway, autoFile: Boolean = true): ThreadViewModel {
-    val settings = SettingsStore(PreferenceDataStoreFactory.create(scope = io) { dir.resolve("${'$'}{files++}.preferences_pb") })
+  private fun TestScope.viewModel(gw: FakeGateway, autoFile: Boolean = true, main: String? = null): ThreadViewModel {
+    val settings = SettingsStore(PreferenceDataStoreFactory.create(scope = io) { dir.resolve("${files++}.preferences_pb") })
     if (!autoFile) runBlocking { settings.setAutoFile(false) }
+    main?.let { runBlocking { settings.setMainSession(it) } }
     val vm = ThreadViewModel(ThreadRepository(gw, backgroundScope), FolderRepository(gw), settings)
     backgroundScope.launch { vm.state.collect {} }
     return vm
@@ -79,6 +82,93 @@ class ThreadFilingTest {
   private fun FakeGateway.membership(): List<String?> = calls.filter { it.first == "session.mutate" }.map {
     val m = it.second.obj("payload")?.obj("project_membership")
     m?.string("project_id") ?: m?.string("state")
+  }
+
+  @Test
+  fun mainOpenedFromANotificationIsMainAtOnce() = runTest(dispatcher) {
+    val gw = gateway().apply {
+      handlers["session.resume"] = {
+        json("""{"session_id":"dm","info":{"title":"Set up the calendar"},"messages":[],"running":false,"revision":1,"execution_generation":1,"last_sequence":0,"replay_epoch":"e1"}""")
+      }
+    }
+    // A notification opens a thread by id alone: the remembered Main id says it's Main.
+    val vm = viewModel(gw, main = "dm")
+    vm.start("dm", isMain = false)
+    settle()
+    assertTrue(vm.state.value.isMain)
+    // Commands aren't offered in the Matrix chat.
+    assertTrue(gw.calls.none { it.first == "commands.catalog" })
+  }
+
+  @Test
+  fun renamingKeepsTheTitleHermesKept() = runTest(dispatcher) {
+    val gw = gateway().apply {
+      handlers["session.mutate"] = { json("""{"applied":true,"revision":2,"title":"Tomatoes"}""") }
+    }
+    val vm = viewModel(gw)
+    vm.start(null, isMain = false)
+    settle()
+    vm.rename("  tomatoes  ")
+    settle()
+    val call = gw.calls.last { it.first == "session.mutate" }.second
+    assertEquals("rename", call.string("operation"))
+    assertEquals("tomatoes", call.obj("payload")?.string("title"))
+    assertEquals("Tomatoes", vm.state.value.transcript?.title)
+  }
+
+  @Test
+  fun compressingShowsTheSizesHermesReportsThenReadsTheThreadAgain() = runTest(dispatcher) {
+    val gw = gateway().apply {
+      handlers["session.mutate"] = {
+        json(
+          """{"applied":true,"revision":2,"execution_generation":2,"summary":{"noop":false,"aborted":false,
+          "headline":"Compressed: 120 → 14 messages","token_line":"Approx request size: ~48,210 → ~9,870 tokens","note":null}}""",
+        )
+      }
+    }
+    val vm = viewModel(gw)
+    vm.start(null, isMain = false)
+    settle()
+    val resumes = gw.calls.count { it.first == "session.resume" }
+    vm.compress()
+    settle()
+    val call = gw.calls.last { it.first == "session.mutate" }.second
+    assertEquals("compress", call.string("operation"))
+    assertEquals(0, call.obj("payload")?.size)
+    val done = vm.state.value.chore as ThreadChore.Compressed
+    assertEquals(48_210L, done.result.before)
+    assertEquals(9_870L, done.result.after)
+    assertTrue(done.result.changed)
+    assertEquals("Compressed: 120 → 14 messages", done.result.headline)
+    // The thread is read again: Hermes rewrote it.
+    assertTrue(gw.calls.count { it.first == "session.resume" } > resumes)
+    vm.closeChore()
+    settle()
+    assertNull(vm.state.value.chore)
+  }
+
+  @Test
+  fun startingOverIsResetAndARefusalSaysWhy() = runTest(dispatcher) {
+    var busy = true
+    val gw = gateway().apply {
+      handlers["session.mutate"] = {
+        if (busy) throw RpcException(4009, "busy", json("""{"reason":"session_busy"}""").jsonObject)
+        json("""{"applied":true,"revision":2,"execution_generation":2}""")
+      }
+    }
+    val vm = viewModel(gw)
+    vm.start(null, isMain = false)
+    settle()
+    vm.reset()
+    settle()
+    assertEquals("reset", gw.calls.last { it.first == "session.mutate" }.second.string("operation"))
+    assertEquals(ThreadChore.Failed(compress = false, message = "Wait for Hermes to finish first."), vm.state.value.chore)
+    vm.closeChore()
+    settle()
+    busy = false
+    vm.reset()
+    settle()
+    assertEquals(ThreadChore.Reset, vm.state.value.chore)
   }
 
   @Test
@@ -168,7 +258,7 @@ class ThreadFilingTest {
       }
     }
     val runs = Runs()
-    val settings = SettingsStore(PreferenceDataStoreFactory.create(scope = io) { dir.resolve("${'$'}{files++}.preferences_pb") })
+    val settings = SettingsStore(PreferenceDataStoreFactory.create(scope = io) { dir.resolve("${files++}.preferences_pb") })
     val vm = ThreadViewModel(ThreadRepository(gw, backgroundScope), FolderRepository(gw), settings, runs = runs)
     backgroundScope.launch { vm.state.collect {} }
     vm.start(null, isMain = false)

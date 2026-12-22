@@ -85,7 +85,36 @@ class FolderRepository(private val gateway: Gateway) {
    * Hermes then won't file it by its working folder either). The mutation needs the session's
    * revision, which only a subscription reports: resume without messages, mutate, detach.
    */
-  suspend fun move(sessionId: String, folderId: String?) {
+  suspend fun move(sessionId: String, folderId: String?) = mutate(sessionId) { r, g, id -> sidebarParams(sessionId, r, g, folderId, id) }
+
+  /** Gives thread [sessionId] the user's own title (session.mutate rename; Hermes cleans and caps it at 100). */
+  suspend fun rename(sessionId: String, title: String) = mutate(sessionId) { r, g, id ->
+    metadataParams(sessionId, r, g, id, "rename", buildJsonObject { put("title", title.trim().take(MAX_TITLE)) })
+  }
+
+  /** Pins thread [sessionId] above the others, or unpins it (session.mutate sidebar pinned), as Hermes' own sidebar does. */
+  suspend fun pin(sessionId: String, pinned: Boolean) = mutate(sessionId) { r, g, id ->
+    metadataParams(sessionId, r, g, id, "sidebar", buildJsonObject { put("pinned", pinned) })
+  }
+
+  /**
+   * Hides thread [sessionId] from the list, or shows it again (session.mutate sidebar hidden): Hermes'
+   * own flag, so its sidebar and every phone follow.
+   */
+  suspend fun hide(sessionId: String, hidden: Boolean) = mutate(sessionId) { r, g, id ->
+    metadataParams(sessionId, r, g, id, "sidebar", buildJsonObject { put("hidden", hidden) })
+  }
+
+  /**
+   * Marks thread [sessionId] unread, or read (session.mutate sidebar unread): Hermes moves its
+   * last_read_at watermark, to 0 or to now, for every client.
+   */
+  suspend fun markUnread(sessionId: String, unread: Boolean) = mutate(sessionId) { r, g, id ->
+    metadataParams(sessionId, r, g, id, "sidebar", buildJsonObject { put("unread", unread) })
+  }
+
+  /** Runs one session.mutate on [sessionId], which needs its revision: resume without messages, mutate, detach. */
+  private suspend fun mutate(sessionId: String, params: (revision: Long, generation: Long, requestId: String) -> JsonObject) {
     val snap = gateway.call(
       "session.resume",
       buildJsonObject {
@@ -100,7 +129,7 @@ class FolderRepository(private val gateway: Gateway) {
       val requestId = "app-" + UUID.randomUUID()
       repeat(2) { attempt ->
         try {
-          gateway.call("session.mutate", sidebarParams(sessionId, revision, generation, folderId, requestId))
+          gateway.call("session.mutate", params(revision, generation, requestId))
           return
         } catch (e: RpcException) {
           if (attempt > 0 || e.reason != "revision_conflict") throw e
@@ -203,9 +232,23 @@ class FolderRepository(private val gateway: Gateway) {
           lastActive = row.double("last_active") ?: row.double("started_at"),
           running = false,
           source = row.string("source"),
+          pinned = row.bool("pinned") == true,
         )
       }.distinctBy { it.id }.sortedByDescending { it.lastActive ?: 0.0 }
     }
+
+    /** Hermes refuses a longer title (persistence/conversation/sessions.py MAX_TITLE_LENGTH). */
+    const val MAX_TITLE = 100
+
+    internal fun metadataParams(sessionId: String, revision: Long, generation: Long, requestId: String, operation: String, payload: JsonObject) =
+      buildJsonObject {
+        put("session_id", sessionId)
+        put("request_id", requestId)
+        put("expected_revision", revision)
+        put("expected_generation", generation)
+        put("operation", operation)
+        put("payload", payload)
+      }
 
     internal fun sidebarParams(
       sessionId: String,

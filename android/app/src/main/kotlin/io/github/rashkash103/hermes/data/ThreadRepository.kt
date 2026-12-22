@@ -45,6 +45,9 @@ interface Gateway {
   val connectedCount: StateFlow<Int>
   suspend fun call(method: String, params: JsonObject = JsonObject(emptyMap())): kotlinx.serialization.json.JsonElement
 
+  /** [call] for one that may take minutes (a compression asks the model for a summary). */
+  suspend fun callSlow(method: String, params: JsonObject, timeoutMs: Long): kotlinx.serialization.json.JsonElement = call(method, params)
+
   /** Refuses a server request (sudo, secret) that the app cannot answer yet. */
   fun decline(request: ServerRequest)
 }
@@ -56,6 +59,7 @@ class ConnectionGateway(private val c: GatewayConnection) : Gateway {
   override val serverRequests get() = c.serverRequests
   override val connectedCount get() = c.connectedCount
   override suspend fun call(method: String, params: JsonObject) = c.call(method, params)
+  override suspend fun callSlow(method: String, params: JsonObject, timeoutMs: Long) = c.call(method, params, timeoutMs)
   override fun decline(request: ServerRequest) {
     c.engine.decline(request.id, message = "${request.method} is not supported by the Android app yet")
   }
@@ -787,6 +791,16 @@ class ThreadRepository(
     return null
   }
 
+  /** Gives this thread the user's [title]; returns why it failed, if it did. */
+  suspend fun rename(title: String): String? {
+    val m = mutate("rename") { put("title", title.trim().take(FolderRepository.MAX_TITLE)) }
+    if (m is Mutation.Refused) return m.message
+    // Hermes' receipt has the title it kept, cleaned up.
+    val kept = (m as Mutation.Done).result.string("title")?.takeIf { it.isNotBlank() } ?: title.trim()
+    _transcript.update { cur -> cur?.copy(title = kept) }
+    return null
+  }
+
   /** Files this thread in folder [folderId], or in none with null; returns why it failed, if it did. */
   suspend fun moveToFolder(folderId: String?): String? {
     val m = mutate("sidebar") {
@@ -805,6 +819,48 @@ class ThreadRepository(
     return (m as? Mutation.Refused)?.message
   }
 
+  /**
+   * Has Hermes replace the thread's older messages with a summary (session.mutate compress, what
+   * /compress does), then reads the thread again. The receipt's summary says how it went
+   * (agent/manual_compression_feedback.py): its headline, the request size before and after, a note.
+   */
+  suspend fun compress(): Result<Compression> {
+    val m = mutate("compress", timeoutMs = COMPRESS_TIMEOUT_MS) {}
+    if (m is Mutation.Refused) return Result.failure(IllegalStateException(m.message))
+    reload()
+    return Result.success(Compression.of((m as Mutation.Done).result.obj("summary")))
+  }
+
+  /**
+   * Starts the thread over (session.mutate reset, what /new does in it): Hermes gives it a fresh
+   * conversation under the same thread. Reads it again; returns why it couldn't, if it couldn't.
+   */
+  suspend fun reset(): String? {
+    val m = mutate("reset") {}
+    if (m is Mutation.Refused) return m.message
+    reload()
+    return null
+  }
+
+  /**
+   * Marks the open thread read in Hermes when Hermes says it's unread (the plugin's thread_flags,
+   * then session.mutate sidebar unread false), so the dot goes on every client. Best effort.
+   */
+  suspend fun markRead() {
+    val t = _transcript.value?.takeUnless { it.cached || it.running } ?: return
+    val unread = try {
+      gateway.call(
+        ThreadListRepository.FLAGS_METHOD,
+        buildJsonObject { put("session_ids", JsonArray(listOf(kotlinx.serialization.json.JsonPrimitive(t.sessionId)))) },
+      ).jsonObject.obj("flags")?.obj(t.sessionId)?.bool("unread") == true
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      false
+    }
+    if (unread) mutate("sidebar") { put("unread", false) }
+  }
+
   private sealed interface Mutation {
     data class Done(val result: JsonObject) : Mutation
     data class Refused(val message: String) : Mutation
@@ -814,7 +870,7 @@ class ThreadRepository(
    * Sends session.mutate with the thread's fences. If another change landed first, Hermes refuses with
    * the fresh ones (gateway/session_controls.py:1090-1096): retry once with them.
    */
-  private suspend fun mutate(operation: String, payload: JsonObjectBuilder.() -> Unit): Mutation {
+  private suspend fun mutate(operation: String, timeoutMs: Long? = null, payload: JsonObjectBuilder.() -> Unit): Mutation {
     val t = _transcript.value ?: return Mutation.Refused("No thread is open.")
     var revision = t.revision
     var generation = t.executionGeneration
@@ -831,7 +887,8 @@ class ThreadRepository(
         put("payload", buildJsonObject(payload))
       }
       try {
-        return Mutation.Done(gateway.call("session.mutate", params).jsonObject)
+        val reply = if (timeoutMs == null) gateway.call("session.mutate", params) else gateway.callSlow("session.mutate", params, timeoutMs)
+        return Mutation.Done(reply.jsonObject)
       } catch (e: RpcException) {
         val stale = e.reason in setOf("revision_conflict", "stale_revision", "stale_generation")
         if (attempt == 0 && stale) {
@@ -845,6 +902,7 @@ class ThreadRepository(
           "provider_reauth_required" -> "Sign in to that provider again on the Hermes host."
           "model_resolution_failed" -> "Hermes couldn't find that model."
           "invalid_project" -> "That folder is gone or archived."
+          "unsupported_compress_options" -> "Hermes can't compress this thread that way."
           else -> e.describe()
         }
         return Mutation.Refused(message)
@@ -885,6 +943,42 @@ internal fun resumeParams(sessionId: String) = buildJsonObject {
 }
 
 /** Steer refusals that mean the run it was for is gone: the words go as the next message instead. */
+/** How long a compression may take: Hermes waits on the model for the summary. */
+private const val COMPRESS_TIMEOUT_MS = 5 * 60_000L
+
+/**
+ * How a compression went, from Hermes' summary: [headline] as Hermes words it ("Compressed: 120 → 14
+ * messages"), the approximate request size in tokens [before] and [after] (equal when nothing
+ * changed), and Hermes' [note], if any. [changed] is false when nothing was removed.
+ */
+data class Compression(
+  val headline: String,
+  val before: Long?,
+  val after: Long?,
+  val note: String?,
+  val changed: Boolean,
+) {
+  companion object {
+    private val SIZES = Regex("""~([\d,]+)(?:\s*→\s*~([\d,]+))?""")
+
+    fun of(summary: JsonObject?): Compression {
+      val line = summary?.string("token_line").orEmpty()
+      val sizes = SIZES.find(line)?.groupValues
+      val before = sizes?.get(1)?.replace(",", "")?.toLongOrNull()
+      val after = sizes?.get(2)?.takeIf { it.isNotEmpty() }?.replace(",", "")?.toLongOrNull() ?: before
+      val failed = summary?.bool("aborted") == true || summary?.bool("refused_would_grow") == true ||
+        summary?.bool("blocked_by_data_policy") == true
+      return Compression(
+        headline = summary?.string("headline")?.takeIf { it.isNotBlank() } ?: "Compressed",
+        before = before,
+        after = after,
+        note = summary?.string("note")?.takeIf { it.isNotBlank() },
+        changed = summary != null && !failed && summary.bool("noop") != true,
+      )
+    }
+  }
+}
+
 private val RUN_GONE = setOf("steer_unavailable", "stale_generation", "unknown_execution", "execution_not_ready")
 
 private const val MAX_ALIAS_HOPS = 3

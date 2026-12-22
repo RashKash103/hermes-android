@@ -65,6 +65,20 @@ data class ApprovalAnswer(val choice: String?, val sending: Boolean = false, val
 /** The tracker floating over the composer, and whether the user pinned it. */
 data class ProgressDockState(val tracker: io.github.rashkash103.hermes.data.Tracker, val pinned: Boolean)
 
+/** Compressing a thread or starting it over: what the dialog with the turtle shows. */
+sealed interface ThreadChore {
+  data object Compressing : ThreadChore
+
+  data class Compressed(val result: io.github.rashkash103.hermes.data.Compression) : ThreadChore
+
+  data object Resetting : ThreadChore
+
+  data object Reset : ThreadChore
+
+  /** It didn't happen; [compress] says which it was. */
+  data class Failed(val compress: Boolean, val message: String) : ThreadChore
+}
+
 data class ThreadUiState(
   val transcript: Transcript? = null,
   val connection: ConnectionState = ConnectionState.Idle,
@@ -100,6 +114,8 @@ data class ThreadUiState(
   val checkpoints: CheckpointsState? = null,
   /** The context sheet, when open. */
   val context: io.github.rashkash103.hermes.data.ContextState? = null,
+  /** Compressing the thread or starting it over, with the turtle, until the user closes it. */
+  val chore: ThreadChore? = null,
 ) {
   val canSend: Boolean get() = transcript != null && !transcript.cached && connection == ConnectionState.Connected
 
@@ -188,7 +204,11 @@ class ThreadViewModel @Inject constructor(
   private var unsent = false
   private val folders = MutableStateFlow<List<Folder>>(emptyList())
   private var folderId: String? = null
+  /** Main's session id: from the list that opened this thread, else as last remembered, so a thread
+   *  opened from a notification is called Main from the start. */
   private val mainSession = MutableStateFlow<String?>(null)
+  private val openedId = MutableStateFlow<String?>(null)
+  private val rememberedMain = MutableStateFlow<String?>(null)
   private val models = MutableStateFlow(ModelPickerState())
   private val notice = MutableStateFlow<String?>(null)
   private val commands = MutableStateFlow(SlashCommands.APP)
@@ -200,17 +220,20 @@ class ThreadViewModel @Inject constructor(
   private val branchedTo = MutableStateFlow<String?>(null)
   private val checkpoints = MutableStateFlow<CheckpointsState?>(null)
   private val context = MutableStateFlow<io.github.rashkash103.hermes.data.ContextState?>(null)
+  private val chore = MutableStateFlow<ThreadChore?>(null)
 
   val state: StateFlow<ThreadUiState> =
     combine(
       combine(repository.transcript, repository.connection, repository.error, notice, approvals) { t, c, e, n, a ->
         ThreadUiState(t, c, e, notice = n, approvals = a)
       },
-      mainSession,
+      combine(mainSession, rememberedMain, openedId) { listed, remembered, opened -> Triple(listed ?: remembered, opened, Unit) },
       models,
       folders,
       filed,
-    ) { s, main, m, f, done -> s.copy(isMain = main != null && s.transcript?.sessionId == main, models = m, folders = f, filed = done) }
+    ) { s, (main, opened), m, f, done ->
+      s.copy(isMain = main != null && (s.transcript?.sessionId ?: opened) == main, models = m, folders = f, filed = done)
+    }
       .combine(combine(commands, prefill, attachments) { c, p, a -> Triple(c, p, a) }) { s, (c, p, a) ->
         s.copy(commands = c, prefill = p, attachments = a)
       }
@@ -221,6 +244,7 @@ class ThreadViewModel @Inject constructor(
       .combine(transcribing) { s, t -> s.copy(transcribing = t) }
       .combine(combine(editing, branchedTo) { e, b -> e to b }) { s, (e, b) -> s.copy(editing = e, branchedTo = b) }
       .combine(combine(checkpoints, context) { c, x -> c to x }) { s, (c, x) -> s.copy(checkpoints = c, context = x) }
+      .combine(chore) { s, c -> s.copy(chore = c) }
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ThreadUiState())
 
   private var started = false
@@ -246,7 +270,7 @@ class ThreadViewModel @Inject constructor(
     // Hermes runs commands only in its own threads, not the Matrix chat (session_commands.py:549).
     viewModelScope.launch {
       merge(opened.map { }, repository.commandCatalogChanged).collect {
-        if (repository.transcript.value?.sessionId != mainSession.value) {
+        if (repository.transcript.value?.sessionId != (mainSession.value ?: rememberedMain.value)) {
           repository.commandCatalog()?.let { commands.value = it }
         }
       }
@@ -265,6 +289,11 @@ class ThreadViewModel @Inject constructor(
       combine(onScreen, repository.transcript) { on, t -> t?.takeIf { on && !it.cached && !it.running }?.sessionId }
         .distinctUntilChanged().filterNotNull().collect { runs?.read(it) }
     }
+    // Read in Hermes too, once it settles: opened, or a turn over while it's on screen.
+    viewModelScope.launch {
+      combine(onScreen, repository.transcript) { on, t -> t?.takeIf { on && !it.cached && !it.running }?.let { it.sessionId to it.items.size } }
+        .distinctUntilChanged().filterNotNull().debounce(MARK_READ_AFTER).collect { repository.markRead() }
+    }
     // Leaving a thread while Hermes works on it: a live notification follows the run until it ends
     // (the run's push clears it) or the thread is back on screen.
     viewModelScope.launch {
@@ -277,7 +306,8 @@ class ThreadViewModel @Inject constructor(
           if (r.running && since == 0L) since = System.currentTimeMillis()
           if (!r.running) since = 0L
           seen = seen || on
-          if (seen && !on && r.running) runs?.working(r.sessionId, r.title, since) else runs?.notWorking(r.sessionId)
+          val main = r.sessionId == (mainSession.value ?: rememberedMain.value)
+          if (seen && !on && r.running) runs?.working(r.sessionId, if (main) "Main" else r.title, since) else runs?.notWorking(r.sessionId)
         }
     }
   }
@@ -308,6 +338,8 @@ class ThreadViewModel @Inject constructor(
     if (started) return
     started = true
     if (isMain) mainSession.value = sessionId
+    openedId.value = sessionId
+    if (!isMain && sessionId != null) settings?.let { s -> viewModelScope.launch { rememberedMain.value = s.mainSessionId.first() } }
     this.folderId = folderId
     unsent = sessionId == null
     repository.open(sessionId, folderId)
@@ -362,6 +394,38 @@ class ThreadViewModel @Inject constructor(
   }
 
   /** Files this thread in [id], or in no folder with null. */
+  /** Renames this thread; the title shows once Hermes keeps it. */
+  fun rename(title: String) {
+    viewModelScope.launch { repository.rename(title)?.let { notice.value = it } }
+  }
+
+  /** Has Hermes compress this thread's history; [chore] follows it, with the sizes before and after. */
+  fun compress() {
+    if (chore.value is ThreadChore.Compressing || chore.value is ThreadChore.Resetting) return
+    chore.value = ThreadChore.Compressing
+    viewModelScope.launch {
+      chore.value = repository.compress().fold(
+        { ThreadChore.Compressed(it) },
+        { ThreadChore.Failed(compress = true, message = it.message ?: "Hermes couldn't compress this thread.") },
+      )
+    }
+  }
+
+  /** Starts this thread over: Hermes keeps the thread and gives it a fresh conversation. */
+  fun reset() {
+    if (chore.value is ThreadChore.Compressing || chore.value is ThreadChore.Resetting) return
+    chore.value = ThreadChore.Resetting
+    viewModelScope.launch {
+      chore.value = repository.reset()?.let { ThreadChore.Failed(compress = false, message = it) } ?: ThreadChore.Reset
+    }
+  }
+
+  /** Closes the compress or reset dialog once it's over. */
+  fun closeChore() {
+    val c = chore.value
+    if (c !is ThreadChore.Compressing && c !is ThreadChore.Resetting) chore.value = null
+  }
+
   fun moveToFolder(id: String?) {
     viewModelScope.launch {
       val failed = repository.moveToFolder(id)
@@ -806,6 +870,9 @@ private const val FILE_WAIT_MS = 30_000L
 
 /** How long an attachment waits for a new thread to open before trying anyway. */
 private const val OPEN_WAIT_MS = 15_000L
+
+/** How long an open thread sits still before it is marked read in Hermes. */
+private const val MARK_READ_AFTER = 1_500L
 
 /** The transcript key of an outbox message's bubble. */
 internal const val QUEUED_KEY = "outbox-"

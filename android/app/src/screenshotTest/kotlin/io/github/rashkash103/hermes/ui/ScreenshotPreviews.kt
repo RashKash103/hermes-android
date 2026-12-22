@@ -344,8 +344,8 @@ private fun ago(minutes: Long) = (now.epochSecond - minutes * 60).toDouble()
 private val sampleMain = ThreadSummary("dm", null, "good morning", "Your 10:00 with Sam moved to 10:30. Rain after 3pm.", ago(4), running = false, source = "matrix")
 private val sampleThreads = listOf(
   ThreadSummary("s2", null, "Draft release notes for 1.4", "", ago(5), running = true, source = "gui"),
-  ThreadSummary("s1", "Clean the build cache", "the runner disk is full", "Freed 18 GB from /var/cache/build.", ago(42), running = false, source = "gui"),
-  ThreadSummary("s3", "Garden plan", "plan the raised beds", "Here's a layout for three 4×8 beds.", ago(60 * 26), running = false, source = "cli"),
+  ThreadSummary("s1", "Clean the build cache", "the runner disk is full", "Freed 18 GB from /var/cache/build.", ago(42), running = false, source = "gui", pinned = true),
+  ThreadSummary("s3", "Garden plan", "plan the raised beds", "Here's a layout for three 4×8 beds.", ago(60 * 26), running = false, source = "cli", unread = true),
   ThreadSummary("s4", "Flight options to Lisbon", "find flights in March", "Three nonstop options under 600 EUR.", ago(60 * 24 * 12), running = false, source = "gui"),
 )
 
@@ -613,7 +613,7 @@ fun FolderEdit() = HermesTheme(dynamicColor = false) {
 @Composable
 fun MoveToFolder() = HermesTheme(dynamicColor = false) {
   Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
-    MoveToFolderContent("Garden plan", sampleFolders, current = "p_garden", onPick = {}, onNewFolder = {}, onArchive = {}, onHide = {})
+    MoveToFolderContent("Garden plan", sampleFolders, current = "p_garden", onPick = {}, onNewFolder = {}, onArchive = {}, onHide = {}, onRename = {}, onPin = {}, onMarkUnread = {})
   }
 }
 
@@ -1048,6 +1048,61 @@ fun TurtleMoods() = HermesTheme(dynamicColor = false) {
           androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.width(24.dp))
           androidx.compose.material3.Text(mood.name, style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
         }
+      }
+    }
+  }
+}
+
+/** Compressing a thread: Hermes' report of the sizes before and after, with the turtle on the flat stack. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ThreadCompressed() = HermesTheme(dynamicColor = false) {
+  io.github.rashkash103.hermes.ui.thread.ThreadChoreDialog(
+    io.github.rashkash103.hermes.ui.thread.ThreadChore.Compressed(
+      io.github.rashkash103.hermes.data.Compression("Compressed: 120 → 14 messages", 48_210, 9_870, null, changed = true),
+    ),
+    onClose = {},
+  )
+}
+
+/** Starting a thread over, while Hermes is at it: the third shout, just before the kick. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ThreadStartingOver() = HermesTheme(dynamicColor = false) {
+  io.github.rashkash103.hermes.ui.thread.ThreadChoreDialog(io.github.rashkash103.hermes.ui.thread.ThreadChore.Resetting, onClose = {})
+}
+
+/** The two thread chores' scenes, frame by frame: the stomp, then the shouts and the kick. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun TurtleScenesPreview() = HermesTheme(dynamicColor = false) {
+  androidx.compose.material3.Surface {
+    androidx.compose.foundation.layout.FlowRow(
+      androidx.compose.ui.Modifier.padding(16.dp),
+      horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+      verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+    ) {
+      val stomps = listOf(
+        io.github.rashkash103.hermes.ui.mascot.Stomp(4, 0),
+        io.github.rashkash103.hermes.ui.mascot.Stomp(4, 0, lift = 6),
+        io.github.rashkash103.hermes.ui.mascot.Stomp(3, 1, dust = true),
+        io.github.rashkash103.hermes.ui.mascot.Stomp(0, 4, happy = true),
+      )
+      stomps.forEach {
+        io.github.rashkash103.hermes.ui.mascot.PixelCanvas(io.github.rashkash103.hermes.ui.mascot.Stomp.W, io.github.rashkash103.hermes.ui.mascot.Stomp.H, it.layers(), size = 80.dp)
+      }
+      val kick = io.github.rashkash103.hermes.ui.mascot.Kick
+      listOf(
+        io.github.rashkash103.hermes.ui.mascot.Kick(shouts = 1, pose = io.github.rashkash103.hermes.ui.mascot.Kick.Pose.Shout),
+        io.github.rashkash103.hermes.ui.mascot.Kick(shouts = 3, pose = io.github.rashkash103.hermes.ui.mascot.Kick.Pose.Shout, beat = 1),
+        io.github.rashkash103.hermes.ui.mascot.Kick(pose = io.github.rashkash103.hermes.ui.mascot.Kick.Pose.Out, shift = 1),
+        io.github.rashkash103.hermes.ui.mascot.Kick(page = kick.flight[2], pose = io.github.rashkash103.hermes.ui.mascot.Kick.Pose.High, shift = 2),
+        kick.closed(),
+      ).forEach {
+        io.github.rashkash103.hermes.ui.mascot.PixelCanvas(kick.W, kick.H, it.layers(), size = 110.dp)
       }
     }
   }

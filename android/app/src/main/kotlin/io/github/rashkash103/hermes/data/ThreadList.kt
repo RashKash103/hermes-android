@@ -3,6 +3,7 @@ package io.github.rashkash103.hermes.data
 import io.github.rashkash103.hermes.core.rpc.RpcException
 import io.github.rashkash103.hermes.core.rpc.bool
 import io.github.rashkash103.hermes.core.rpc.double
+import io.github.rashkash103.hermes.core.rpc.obj
 import io.github.rashkash103.hermes.core.rpc.objects
 import io.github.rashkash103.hermes.core.rpc.string
 import kotlinx.serialization.json.JsonObject
@@ -24,6 +25,12 @@ data class ThreadSummary(
   val lastActive: Double?,
   val running: Boolean,
   val source: String?,
+  /** Pinned in Hermes' sidebar: listed above the others. */
+  val pinned: Boolean = false,
+  /** Hidden in Hermes: out of Recent and folders, still found by search. */
+  val hidden: Boolean = false,
+  /** Something happened in it after it was last read (Hermes' last_read_at watermark). */
+  val unread: Boolean = false,
 ) {
   /** A cron or webhook run whose reply was Hermes' "nothing to say" marker: Hermes delivered it nowhere. */
   val silentRun: Boolean get() = source in AUTOMATED_SOURCES && AutonomousSilence.matches(lastReply)
@@ -67,6 +74,15 @@ class ThreadListRepository(
   private val mainSessionId: suspend () -> String?,
 ) {
   @Volatile private var lastMainId: String? = null
+
+  /**
+   * Whether the plugin says which threads are hidden or unread. Without it, the list asks Hermes to
+   * leave hidden threads out instead (a cursor belongs to one way of listing, so it stays that way).
+   */
+  @Volatile private var flagsWork = true
+
+  /** Whether Hermes, through the plugin, says which threads are hidden: hiding is its flag then. */
+  val flagsAvailable: Boolean get() = flagsWork
 
   /**
    * The newest reply each thread was listed with. A thread open somewhere (this phone just opened
@@ -114,25 +130,52 @@ class ThreadListRepository(
     emptyMap()
   }
 
-  private suspend fun loadPage(q: String?, cursor: String?): ThreadPage {
+  private suspend fun loadPage(
+    q: String?,
+    cursor: String?,
+    withHidden: Boolean = flagsWork,
+    /** The project tree, when a first try already read it. */
+    tree: List<ThreadSummary>? = null,
+  ): ThreadPage {
     // From before Hermes answers: a turn that ends meanwhile is the newer one.
     val asked = now()
-    val result = gateway.call(
-      "session.list",
-      buildJsonObject {
-        put("scope", "stored")
-        put("picker", true)
-        put("limit", PAGE)
-        q?.let { put("query", it) }
-        cursor?.let { put("cursor", it) }
-      },
-    ).jsonObject
+    val result = try {
+      gateway.call(
+        "session.list",
+        buildJsonObject {
+          put("scope", "stored")
+          put("picker", true)
+          put("limit", PAGE)
+          // Hidden threads too: the list keeps them in their own section.
+          if (withHidden) put("include_hidden", true)
+          q?.let { put("query", it) }
+          cursor?.let { put("cursor", it) }
+        },
+      ).jsonObject
+    } catch (e: RpcException) {
+      // A bridge from before hidden threads were listed refuses the parameter.
+      if (!withHidden || e.reason != "invalid_params" || cursor != null) throw e
+      flagsWork = false
+      return loadPage(q, null, withHidden = false)
+    }
     val next = result.string("next_cursor")
     val listed = parse(result)
     listed.forEach { if (it.lastReply.isNotBlank()) replies[it.id] = ThreadReply(it.lastReply, asked) }
     if (replies.size > MAX_REPLIES) replies.clear()
-    if (q != null) return ThreadPage(null, listed.filterNot { it.silentRun }, next)
-    val all = if (cursor != null) listed else merge(listed, withReplies(treeRows()))
+    val treeRows = if (q != null || cursor != null) null else tree ?: withReplies(treeRows())
+    val merged = if (treeRows == null) listed else merge(listed, treeRows)
+    val all = if (!withHidden) {
+      merged
+    } else {
+      val flags = flags(merged.map { it.id })
+      if (flags == null && cursor == null) {
+        // Nothing says which are hidden: list again without them (for good, with no plugin to ask).
+        if (flagsMissing) flagsWork = false
+        return loadPage(q, null, withHidden = false, tree = treeRows)
+      }
+      withFlags(merged, flags.orEmpty())
+    }
+    if (q != null) return ThreadPage(null, all.filterNot { it.silentRun }, next)
     val rows = all.filterNot { it.source == ROUTINE_SOURCE || it.silentRun }
     if (cursor != null) return ThreadPage(null, rows, next)
     val runs = all.filter { it.source == ROUTINE_SOURCE }
@@ -145,6 +188,33 @@ class ThreadListRepository(
       ?: ThreadSummary(mainId, null, "", "", null, running = false, source = "matrix")
     return ThreadPage(main, rows.filterNot { it.id == mainId }, next, routine)
   }
+
+  /**
+   * Which of [ids] are hidden or unread, by id, from the hermes-android plugin (thread_flags): Hermes'
+   * listing says neither. Null when the plugin can't answer.
+   */
+  suspend fun flags(ids: List<String>): Map<String, Pair<Boolean, Boolean>>? {
+    if (ids.isEmpty()) return emptyMap()
+    return try {
+      val out = gateway.call(
+        FLAGS_METHOD,
+        buildJsonObject { put("session_ids", kotlinx.serialization.json.JsonArray(ids.distinct().take(MAX_FLAGS).map { kotlinx.serialization.json.JsonPrimitive(it) })) },
+      ).jsonObject
+      flagsMissing = false
+      if (out.string("error") != null) return null
+      out.obj("flags")?.mapNotNull { (id, f) ->
+        val o = f as? JsonObject ?: return@mapNotNull null
+        id to ((o.bool("hidden") == true) to (o.bool("unread") == true))
+      }?.toMap()
+    } catch (e: RpcException) {
+      // Hermes without the plugin, or a bridge from before it allowed the call.
+      flagsMissing = e.code == METHOD_NOT_FOUND || e.reason == "method_not_allowed"
+      null
+    }
+  }
+
+  /** The last [flags] call failed because Hermes has no such method: no plugin. */
+  @Volatile private var flagsMissing = false
 
   /**
    * The newest threads of every node in Hermes' project tree (folders, Home and directory groups),
@@ -161,6 +231,14 @@ class ThreadListRepository(
 
   companion object {
     const val PAGE = 50
+    const val FLAGS_METHOD = "plugin.hermes-android.thread_flags"
+    private const val MAX_FLAGS = 200
+    private const val METHOD_NOT_FOUND = -32601
+
+    /** [rows] with what [flags] says of each: (hidden, unread) by id. */
+    internal fun withFlags(rows: List<ThreadSummary>, flags: Map<String, Pair<Boolean, Boolean>>) = rows.map { t ->
+      flags[t.id]?.let { (hidden, unread) -> t.copy(hidden = hidden, unread = unread) } ?: t
+    }
     private const val MAX_QUERY = 200
     private const val MAX_SKIPPED_PAGES = 4
     private const val MAX_REPLIES = 2000
@@ -172,7 +250,9 @@ class ThreadListRepository(
       // that ended is in the list itself, with its reply.
       val extra = tree.filterNot { it.id in known || it.source in AUTOMATED_SOURCES }.distinctBy { it.id }
       // Hermes already orders its list; re-sort only to place what the tree adds.
-      return if (extra.isEmpty()) listed else (listed + extra).sortedByDescending { it.lastActive ?: 0.0 }
+      val all = if (extra.isEmpty()) listed else (listed + extra).sortedByDescending { it.lastActive ?: 0.0 }
+      // Pinned threads first, as in Hermes' sidebar; each part keeps its order.
+      return all.sortedByDescending { it.pinned }
     }
 
     fun parse(result: JsonObject): List<ThreadSummary> = result.objects("sessions").mapNotNull { row ->
@@ -192,6 +272,7 @@ class ThreadListRepository(
         lastActive = row.double("last_active_at") ?: row.double("started_at"),
         running = row.bool("running") == true,
         source = row.string("source"),
+        pinned = row.bool("pinned") == true,
       )
     }
   }

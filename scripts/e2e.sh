@@ -467,6 +467,77 @@ grep -qF 'Hidden · ' <<<"$(dump)" && fail "the Hidden section stayed after show
 adb shell input swipe 540 800 540 1700 300
 wait_for 'text="Plan the garden"' 15
 
+echo "== Rename a thread and pin it, as Hermes' own sidebar does"
+# Long-presses the row called $1.
+long_press() {
+  local row
+  row=$(dump | grep -o "<node[^>]*text=\"$1\"[^>]*>" | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' ') || true
+  [ -n "$row" ] || fail "no \"$1\" row to long-press"
+  # shellcheck disable=SC2086 # split into the four coordinates
+  set -- $row
+  adb shell input swipe $((($1 + $3) / 2)) $((($2 + $4) / 2)) $((($1 + $3) / 2)) $((($2 + $4) / 2)) 800
+}
+# Renames the long-pressed row's thread to $1 (adb's %s for a space).
+rename_to() {
+  wait_for 'text="Rename"' 15
+  tap "Rename"
+  wait_for 'text="Title"' 15
+  adb shell input keyevent KEYCODE_MOVE_END
+  for _ in $(seq 40); do adb shell input keyevent KEYCODE_DEL; done
+  type_text "$1"
+  tap "Rename"
+}
+long_press "Plan the garden"
+rename_to "Tomato%sbeds"
+wait_for 'text="Tomato beds"' 30
+long_press "Tomato beds"
+wait_for 'text="Pin"' 15
+tap "Pin"
+wait_for 'content-desc="Pinned"' 30
+long_press "Tomato beds"
+wait_for 'text="Unpin"' 15
+tap "Unpin"
+sleep 2
+grep -qF 'content-desc="Pinned"' <<<"$(dump)" && fail "the thread still shows as pinned"
+# Back to its old name, which later steps look for.
+long_press "Tomato beds"
+rename_to "Plan%sthe%sgarden"
+wait_for 'text="Plan the garden"' 30
+
+echo "== Mark a thread unread; opening it reads it again, in Hermes"
+long_press "Plan the garden"
+wait_for 'text="Mark as unread"' 15
+tap "Mark as unread"
+wait_for 'content-desc="Unread"' 30
+tap "Plan the garden"
+# Earlier steps wrote here too: the thread opens at its newest message.
+wait_for 'text="You said: 7738 /hold"' 30
+
+echo "== Compress the thread, then start it over, with the turtle"
+tap "More options"
+wait_for 'text="Compress"' 15
+tap "Compress"
+wait_for 'text="Compress this thread?"' 15
+tap "Compress"
+# Hermes says how big the context was, and how big it is now if it got smaller.
+wait_for 'text="Done"' 60
+grep -qF 'tokens' <<<"$(dump)" || fail "the compress dialog doesn't show the context size"
+tap "Done"
+tap "More options"
+wait_for 'text="Start over"' 15
+tap "Start over"
+wait_for 'text="Start this thread over?"' 15
+tap "Start over"
+wait_for 'text="A fresh start"' 60
+tap "Done"
+sleep 2
+grep -qF "7738 /hold" <<<"$(dump)" && fail "the thread kept its conversation after starting over"
+tap "Threads"
+wait_for 'text="Plan the garden"' 30
+# Read by now: opened above, and the dot goes once Hermes has it.
+for _ in $(seq 15); do grep -qF 'content-desc="Unread"' <<<"$(dump)" || break; sleep 1; done
+grep -qF 'content-desc="Unread"' <<<"$(dump)" && fail "the thread still shows as unread after it was opened"
+
 echo "== Library and Settings tabs"
 tap "Library"
 # The plugin's artifact list, through the bridge. The filter picked above didn't change what's kept.

@@ -92,8 +92,8 @@ class GatewayConnection(
     _state.value = ConnectionState.Idle
   }
 
-  suspend fun call(method: String, params: JsonObject = JsonObject(emptyMap())): JsonElement =
-    engine.call(method, params)
+  suspend fun call(method: String, params: JsonObject = JsonObject(emptyMap()), timeoutMs: Long = 30_000): JsonElement =
+    engine.call(method, params, timeoutMs)
 
   private suspend fun runLoop() {
     var attempt = 0

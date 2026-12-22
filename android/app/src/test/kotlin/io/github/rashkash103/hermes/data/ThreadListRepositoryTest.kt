@@ -9,8 +9,11 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -42,6 +45,66 @@ class ThreadListRepositoryTest {
     assertTrue(params["picker"]!!.jsonPrimitive.boolean)
     assertEquals(ThreadListRepository.PAGE, params["limit"]!!.jsonPrimitive.int)
     assertNull(params["query"])
+  }
+
+  @Test
+  fun hiddenAndUnreadComeFromThePlugin() = runTest {
+    val g = gateway().apply {
+      handlers[ThreadListRepository.FLAGS_METHOD] = {
+        GatewayJson.parseToJsonElement("""{"flags":{"s1":{"hidden":true,"unread":false},"dm":{"hidden":false,"unread":true}}}""")
+      }
+    }
+    val repo = ThreadListRepository(g) { "dm" }
+    val result = repo.load()
+    assertTrue(result.threads.single { it.id == "s1" }.hidden)
+    assertFalse(result.threads.single { it.id == "s3" }.hidden)
+    assertTrue(result.main!!.unread)
+    val list = g.calls.single { it.first == "session.list" }.second
+    assertTrue(list["include_hidden"]!!.jsonPrimitive.boolean)
+    val asked = g.calls.single { it.first == ThreadListRepository.FLAGS_METHOD }.second
+    assertEquals(listOf("dm", "s1", "s3"), asked["session_ids"]!!.jsonArray.map { it.jsonPrimitive.content }.sorted())
+    assertTrue(repo.flagsAvailable)
+  }
+
+  @Test
+  fun withoutThePluginHermesLeavesHiddenThreadsOut() = runTest {
+    val g = gateway() // no thread_flags: Hermes answers "unknown method"
+    val repo = ThreadListRepository(g) { "dm" }
+    assertEquals(listOf("s1", "s3"), repo.load().threads.map { it.id })
+    val lists = g.calls.filter { it.first == "session.list" }.map { it.second }
+    assertEquals(listOf(true, false), lists.map { it["include_hidden"] != null })
+    assertFalse(repo.flagsAvailable)
+    // From then on it asks Hermes to leave them out straight away.
+    repo.load()
+    assertNull(g.calls.last { it.first == "session.list" }.second["include_hidden"])
+    assertEquals(1, g.calls.count { it.first == ThreadListRepository.FLAGS_METHOD })
+  }
+
+  @Test
+  fun anOlderBridgeThatRefusesHiddenThreadsStillLists() = runTest {
+    val g = gateway().apply {
+      handlers["session.list"] = { p ->
+        if (p["include_hidden"] != null) {
+          throw io.github.rashkash103.hermes.core.rpc.RpcException(4003, "invalid_params", GatewayJson.parseToJsonElement("""{"reason":"invalid_params"}""").jsonObject)
+        }
+        GatewayJson.parseToJsonElement(page)
+      }
+    }
+    val repo = ThreadListRepository(g) { "dm" }
+    assertEquals(listOf("s1", "s3"), repo.load().threads.map { it.id })
+    assertFalse(repo.flagsAvailable)
+  }
+
+  @Test
+  fun pinnedThreadsComeFirstInTheirOwnOrder() {
+    fun t(id: String, at: Double, pinned: Boolean = false) = ThreadSummary(id, id, "", "", at, running = false, source = "gui", pinned = pinned)
+    val listed = listOf(t("a", 5.0), t("b", 4.0, pinned = true), t("c", 3.0))
+    // The tree adds a pinned thread the stored list left out (it's open somewhere).
+    val tree = listOf(t("d", 1.0, pinned = true), t("a", 5.0))
+    assertEquals(listOf("b", "d", "a", "c"), ThreadListRepository.merge(listed, tree).map { it.id })
+    // Hermes' rows say whether they're pinned.
+    val rows = ThreadListRepository.parse(GatewayJson.parseToJsonElement(page.replace("\"pinned\":false", "\"pinned\":true")) as kotlinx.serialization.json.JsonObject)
+    assertEquals(listOf(true, false, false), rows.map { it.pinned })
   }
 
   @Test
@@ -225,7 +288,7 @@ class ThreadListRepositoryTest {
     assertEquals(listOf("s4", "s6", "s1", "s5"), result.threads.map { it.id })
     // The listed row wins: it knows the last reply and that it's running.
     assertTrue(result.threads.single { it.id == "s1" }.running)
-    assertEquals(ThreadListRepository.PAGE, g.calls.single { it.first == "projects.tree" }.second["preview_limit"]!!.jsonPrimitive.int)
+    assertEquals(ThreadListRepository.PAGE, g.calls.last { it.first == "projects.tree" }.second["preview_limit"]!!.jsonPrimitive.int)
 
     // Search and later pages are session.list's alone.
     ThreadListRepository(g) { null }.load(query = "garden")

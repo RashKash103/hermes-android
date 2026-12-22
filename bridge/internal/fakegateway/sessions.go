@@ -3,7 +3,9 @@ package fakegateway
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -150,7 +152,11 @@ type session struct {
 	deleted     bool
 	archived    bool // out of session.list and the project tree, as Hermes' archived flag
 	// projectID is the row's project_id: nil infers from folders, "" is detached (Home).
-	projectID   *string
+	projectID *string
+	pinned    bool // the sidebar pin (session.mutate sidebar {pinned})
+	hidden    bool // out of session.list unless include_hidden (sidebar {hidden})
+	// readAt is Hermes' last_read_at watermark: nil never tracked (read), 0 marked unread.
+	readAt      *float64
 	checkpoints []*checkpoint
 	control     *sessionControl
 }
@@ -242,6 +248,14 @@ type sessionListParams struct {
 	Picker bool   `json:"picker"`
 	Query  string `json:"query"`
 	Cursor string `json:"cursor"`
+	// IncludeHidden lists hidden threads too, as Hermes' include_hidden.
+	IncludeHidden bool `json:"include_hidden"`
+}
+
+// unread is Hermes' rule (persistence/sqlite/conversation/_store/sessions.py session_unread):
+// activity after the last_read_at watermark, none tracked being read.
+func (sess *session) unread() bool {
+	return sess.readAt != nil && sess.lastActive > *sess.readAt
 }
 
 func (s *Server) listSessions(p sessionListParams) map[string]any {
@@ -250,7 +264,7 @@ func (s *Server) listSessions(p sessionListParams) map[string]any {
 	var list []*session
 	for _, id := range s.order {
 		sess := s.sessions[id]
-		if sess.deleted || sess.archived {
+		if sess.deleted || sess.archived || (sess.hidden && !p.IncludeHidden) {
 			continue
 		}
 		// As Hermes: a thread working now is left to session.active_list and the project tree.
@@ -290,7 +304,7 @@ func (s *Server) listSessions(p sessionListParams) map[string]any {
 			row["preview"] = firstUserText(sess)
 			row["last_reply"] = lastText(sess)
 			row["last_active_at"] = sess.lastActive
-			row["pinned"] = false
+			row["pinned"] = sess.pinned
 		}
 		rows = append(rows, row)
 	}
@@ -492,6 +506,7 @@ func (s *Server) mutate(id string, expectedRevision int64, expectedGeneration *i
 		sess.title = p.Title
 		sess.revision++
 		s.publishLocked(sess, "session.title", map[string]any{"session_id": sess.id, "title": sess.title})
+		s.sessionsChangedLocked(sess.id)
 	case "sidebar":
 		out, e := s.sidebarLocked(sess, payload)
 		if e != nil {
@@ -505,6 +520,29 @@ func (s *Server) mutate(id string, expectedRevision int64, expectedGeneration *i
 		}
 		sess.deleted = true
 		sess.revision++
+	case "compress", "reset":
+		// Both publish a new transcript target: fenced by generation, refused while a turn runs
+		// (persistence/sqlite/authority/_runtime_guards.py require_target_advanceable).
+		if expectedGeneration == nil || *expectedGeneration != sess.generation {
+			return nil, refusal("stale_generation", map[string]any{"revision": sess.revision, "execution_generation": sess.generation})
+		}
+		if sess.running {
+			return nil, refusal("session_busy", nil)
+		}
+		if string(payload) != "{}" && len(payload) != 0 {
+			return nil, refusal("invalid_params", map[string]any{"fields": []string{"payload"}})
+		}
+		out := map[string]any{"session_id": id, "operation": op, "applied": true}
+		if op == "compress" {
+			out["summary"] = compressLocked(sess)
+		} else {
+			sess.messages = nil
+		}
+		sess.revision++
+		sess.generation++
+		out["revision"], out["execution_generation"], out["message_count"] = sess.revision, sess.generation, len(sess.messages)
+		s.sessionsChangedLocked(sess.id)
+		return out, nil
 	case "branch":
 		if expectedGeneration == nil || *expectedGeneration != sess.generation {
 			return nil, refusal("stale_generation", map[string]any{"revision": sess.revision, "execution_generation": sess.generation})
@@ -533,4 +571,50 @@ func (s *Server) mutate(id string, expectedRevision int64, expectedGeneration *i
 		return nil, refusal("unsupported_control", nil)
 	}
 	return map[string]any{"session_id": id, "revision": sess.revision, "operation": op, "applied": true}, nil
+}
+
+// compressLocked keeps the last two messages and replaces the rest with a summary, and says so as
+// Hermes' manual compression report does (agent/manual_compression_feedback.py): a headline, the
+// approximate request size before and after, and noop when there was nothing to remove.
+func compressLocked(sess *session) map[string]any {
+	tokens := func(ms []message) int {
+		n := fakeSystemTokens
+		for _, m := range ms {
+			n += len(m.Content)/4 + 4
+		}
+		return n
+	}
+	before, count := tokens(sess.messages), len(sess.messages)
+	if count < 4 {
+		return map[string]any{
+			"noop": true, "aborted": false, "blocked_by_data_policy": false, "refused_would_grow": false, "fallback_used": false,
+			"headline":   fmt.Sprintf("No changes from compression: %d messages", count),
+			"token_line": fmt.Sprintf("Approx request size: ~%s tokens (unchanged)", thousands(before)), "note": nil,
+		}
+	}
+	kept := append([]message{}, sess.messages[count-2:]...)
+	summary := message{Role: "assistant", Content: fmt.Sprintf("(Summary of the %d earlier messages.)", count-2)}
+	sess.messages = nil
+	sess.appendRow(summary)
+	for _, m := range kept {
+		sess.appendRow(m)
+	}
+	return map[string]any{
+		"noop": false, "aborted": false, "blocked_by_data_policy": false, "refused_would_grow": false, "fallback_used": false,
+		"headline":   fmt.Sprintf("Compressed: %d → %d messages", count, len(sess.messages)),
+		"token_line": fmt.Sprintf("Approx request size: ~%s → ~%s tokens", thousands(before), thousands(tokens(sess.messages))),
+		"note":       nil,
+	}
+}
+
+// fakeSystemTokens stands in for the system prompt and tools every request carries.
+const fakeSystemTokens = 6200
+
+// thousands writes n with commas, as Python's {:,}.
+func thousands(n int) string {
+	s := strconv.Itoa(n)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
 }

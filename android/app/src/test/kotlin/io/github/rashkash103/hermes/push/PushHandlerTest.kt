@@ -62,6 +62,19 @@ class PushHandlerTest {
   }
 
   @Test
+  fun theMainThreadIsCalledMainNotItsHermesTitle() = runTest {
+    val board = Board()
+    val handler = PushHandler(
+      { creds }, { _, _ -> null }, board,
+      summary = { _, id -> ThreadSummary(id, title = "Set up the calendar", preview = "Done.") },
+      mainSessionId = { "main" },
+    )
+    handler.handle(PushPayload(PushPayload.Kind.Done, "turn:t1", null, "main"))
+    handler.handle(PushPayload(PushPayload.Kind.Done, "turn:t2", null, "s2"))
+    assertEquals(listOf("Main", "Set up the calendar"), board.runs.map { it.thread })
+  }
+
+  @Test
   fun aRunThatEndsInTheThreadOnScreenSaysNothing() = runTest {
     val board = Board()
     val handler = PushHandler({ creds }, { _, _ -> null }, board, onScreen = { it == "s1" })

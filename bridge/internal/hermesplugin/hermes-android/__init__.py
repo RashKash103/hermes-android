@@ -878,6 +878,42 @@ def archived_sessions(params=None, **_ignored) -> dict:
     return {"sessions": rows, "more": len(found) > limit}
 
 
+#: How many threads one thread_flags call reads at most: a page of the thread list.
+MAX_FLAGS = 200
+
+
+def thread_flags(params=None, **_ignored) -> dict:
+    """``plugin.hermes-android.thread_flags``: ``{session_ids: [...]}`` → ``{"flags": {session_id:
+    {"hidden": bool, "unread": bool}}}``, for the threads the app lists. session.list's rows carry
+    neither (gateway/session_picker_fields.py), and with include_hidden they mix hidden threads in
+    without saying which. Each is read at the thread's current segment (a compression moves it on), as
+    the listing does: hidden is the row's flag, unread its activity after the last_read_at watermark
+    (persistence/sqlite/conversation/_store/sessions.py session_unread). A thread not found is left
+    out. Only reads."""
+    p = params if isinstance(params, dict) else {}
+    ids = p.get("session_ids")
+    if (not isinstance(ids, list) or not 1 <= len(ids) <= MAX_FLAGS
+            or any(_session_id({"session_id": sid}) is None for sid in ids)):
+        return {"error": f"thread_flags takes session_ids, a list of 1-{MAX_FLAGS} thread ids"}
+    flags = {}
+    try:
+        from hermes_constants import get_hermes_home
+        from persistence_assembly import open_persistence_reader
+        with open_persistence_reader(get_hermes_home()) as reader:
+            for sid in dict.fromkeys(ids):
+                try:
+                    tip = reader.lineage.tip(sid) or sid
+                except Exception:  # No lineage for it: the row itself.
+                    tip = sid
+                entry = reader.sessions.summary(tip, compact_rows=True)
+                if entry is not None:
+                    flags[sid] = {"hidden": bool(entry.session.hidden), "unread": bool(entry.unread)}
+    except Exception as exc:  # A missing or locked state.db: say so rather than fail the call.
+        logger.debug("hermes-android: thread_flags failed: %s", exc)
+        return {"error": "Hermes' session store can't be read right now"}
+    return {"flags": flags}
+
+
 def _session_id(p) -> str | None:
     sid = p.get("session_id") if isinstance(p, dict) else None
     return sid if isinstance(sid, str) and 0 < len(sid) <= 256 and sid.isprintable() and "/" not in sid else None
@@ -1003,6 +1039,7 @@ def register(ctx) -> None:
     ctx.register_rpc("refresh_artifact", refresh_artifact)
     ctx.register_rpc("memory_verdict", memory_verdict)
     ctx.register_rpc("archived_sessions", archived_sessions)
+    ctx.register_rpc("thread_flags", thread_flags)
     ctx.register_rpc("archive_session", archive_session)
     ctx.register_rpc("delete_session", delete_session)
     ctx.register_rpc("progress", list_progress)

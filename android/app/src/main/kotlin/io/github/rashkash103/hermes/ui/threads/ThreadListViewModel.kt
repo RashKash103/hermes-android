@@ -66,7 +66,7 @@ data class ThreadListUiState(
   val routine: ThreadSummary? = null,
   /** The thread just archived, once: the snackbar offers to undo it. */
   val archived: ThreadSummary? = null,
-  /** Threads the user hid from the list, by id: out of Recent and folders, still found by search. */
+  /** Threads hidden in Hermes, by id: out of Recent and folders, still found by search. */
   val hidden: Set<String> = emptySet(),
   /** Whether the list's Hidden section is open. */
   val showHidden: Boolean = false,
@@ -114,10 +114,10 @@ class ThreadListViewModel @Inject constructor(
   val state: StateFlow<ThreadListUiState> = _state.asStateFlow()
 
   private var loadJob: Job? = null
+  private var hiddenMoved = false
 
   init {
     viewModelScope.launch { gateway.state.collect { c -> _state.update { it.copy(connection = c) } } }
-    settings?.let { s -> viewModelScope.launch { s.hiddenThreads.collect { ids -> _state.update { it.copy(hidden = ids) } } } }
     global?.let { g -> viewModelScope.launch { g.state.collect { s -> _state.update { it.copy(global = s) } } } }
     inbox?.let { i -> viewModelScope.launch { i.state.collect { s -> _state.update { it.copy(inbox = s) } } } }
     memory?.let { m -> viewModelScope.launch { m.state.collect { s -> _state.update { it.copy(memoryPending = s.writes.size) } } } }
@@ -225,7 +225,13 @@ class ThreadListViewModel @Inject constructor(
         val page = repository.load(s.query, cursor)
         _state.update { st ->
           val known = st.threads.mapTo(HashSet()) { it.id } + listOfNotNull(st.main?.id)
-          st.copy(threads = st.threads + page.threads.filterNot { it.id in known }, nextCursor = page.nextCursor, loadingMore = false)
+          val added = page.threads.filterNot { it.id in known }
+          st.copy(
+            threads = st.threads + added,
+            hidden = st.hidden + added.filter { it.hidden }.map { it.id },
+            nextCursor = page.nextCursor,
+            loadingMore = false,
+          )
         }
       } catch (e: Exception) {
         if (e is kotlinx.coroutines.CancellationException) throw e
@@ -245,15 +251,56 @@ class ThreadListViewModel @Inject constructor(
   fun dismissNotice() = _state.update { it.copy(notice = null) }
 
   /** Archives [thread]: it leaves the list at once, and comes back if Hermes refuses. */
-  /** Hides [thread] from the list, or shows it again; every phone follows, through the bridge. */
+  /** Hides [thread] from the list, or shows it again, at once: Hermes' own flag, so its sidebar and every phone follow. */
   fun hideThread(thread: ThreadSummary, hide: Boolean) {
-    val s = settings ?: return
     if (thread.id == _state.value.main?.id) return // the Matrix chat stays in view
+    change(thread) { it.copy(hidden = hide) }
     _state.update { it.copy(hidden = if (hide) it.hidden + thread.id else it.hidden - thread.id) }
-    viewModelScope.launch {
-      s.setHidden(thread.id, hide)
-      sync?.changed(io.github.rashkash103.hermes.data.SettingsStore.hiddenName(thread.id))
+    folderAction(if (hide) "Couldn't hide the thread." else "Couldn't show the thread.") { repo ->
+      try {
+        repo.hide(thread.id, hide)
+      } finally {
+        load(showRefresh = false, keepLoaded = true)
+      }
     }
+  }
+
+  /** Marks [thread] unread, or read, at once; Hermes keeps it for every client. */
+  fun markUnread(thread: ThreadSummary, unread: Boolean) {
+    change(thread) { it.copy(unread = unread) }
+    _state.update { s -> s.copy(main = s.main?.let { if (it.id == thread.id) it.copy(unread = unread) else it }) }
+    folderAction(if (unread) "Couldn't mark the thread unread." else "Couldn't mark the thread read.") { repo ->
+      try {
+        repo.markUnread(thread.id, unread)
+      } finally {
+        load(showRefresh = false, keepLoaded = true)
+      }
+    }
+  }
+
+  /**
+   * Threads hidden on this phone before Hermes kept the flag: once Hermes can say which threads are
+   * hidden, each is hidden there and dropped here, so every phone and Hermes' sidebar agree.
+   */
+  private suspend fun moveHiddenToHermes() {
+    val s = settings ?: return
+    val repo = folders ?: return
+    val local = s.hiddenThreads.first()
+    if (local.isEmpty() || !repository.flagsAvailable) return
+    var moved = false
+    for (id in local) {
+      try {
+        repo.hide(id, true)
+      } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException) throw e
+        // Gone from Hermes: nothing left to hide. Anything else waits for the next time.
+        if ((e as? RpcException)?.reason != "not_found") continue
+      }
+      s.setHidden(id, false)
+      sync?.changed(io.github.rashkash103.hermes.data.SettingsStore.hiddenName(id))
+      moved = true
+    }
+    if (moved) load(showRefresh = false, keepLoaded = true)
   }
 
   fun toggleHidden() = _state.update { it.copy(showHidden = !it.showHidden) }
@@ -336,6 +383,40 @@ class ThreadListViewModel @Inject constructor(
   }
 
   /** Files [threadId] in folder [folderId], or takes it out with null. */
+  /** Gives [thread] the user's [title], shown at once; Hermes keeps it (and may clean it up). */
+  fun renameThread(thread: ThreadSummary, title: String) {
+    change(thread) { it.copy(title = title) }
+    // Whatever Hermes answers, the list then shows what it kept.
+    folderAction("Couldn't rename the thread.") { repo ->
+      try {
+        repo.rename(thread.id, title)
+      } finally {
+        load(showRefresh = false, keepLoaded = true)
+      }
+    }
+  }
+
+  /** Pins [thread] to the top of the list, or unpins it, at once; Hermes' sidebar follows. */
+  fun pinThread(thread: ThreadSummary, pinned: Boolean) {
+    change(thread) { it.copy(pinned = pinned) }
+    _state.update { s -> s.copy(threads = s.threads.sortedByDescending { it.pinned }, folderThreads = s.folderThreads.sortedByDescending { it.pinned }) }
+    folderAction(if (pinned) "Couldn't pin the thread." else "Couldn't unpin the thread.") { repo ->
+      try {
+        repo.pin(thread.id, pinned)
+        _state.update { it.copy(notice = if (pinned) "Pinned" else "Unpinned") }
+      } finally {
+        load(showRefresh = false, keepLoaded = true)
+      }
+    }
+  }
+
+  private fun change(thread: ThreadSummary, f: (ThreadSummary) -> ThreadSummary) = _state.update { s ->
+    s.copy(
+      threads = s.threads.map { if (it.id == thread.id) f(it) else it },
+      folderThreads = s.folderThreads.map { if (it.id == thread.id) f(it) else it },
+    )
+  }
+
   fun moveThread(threadId: String, folderId: String?) = folderAction("Couldn't move the thread.") { repo ->
     repo.move(threadId, folderId)
     val name = _state.value.folders.firstOrNull { it.id == folderId }?.name
@@ -420,6 +501,7 @@ class ThreadListViewModel @Inject constructor(
               main = page.main,
               routine = if (query.isBlank()) page.routine else it.routine,
               threads = page.threads + older,
+              hidden = (page.threads + older).filter { t -> t.hidden }.mapTo(HashSet()) { t -> t.id },
               nextCursor = if (older.isEmpty()) page.nextCursor else it.nextCursor,
               loading = false,
               refreshing = false,
@@ -427,6 +509,11 @@ class ThreadListViewModel @Inject constructor(
               error = null,
             )
           }
+        }
+        // Once a list has said whether Hermes keeps the hidden flag: move this phone's own over.
+        if (!hiddenMoved) {
+          hiddenMoved = true
+          viewModelScope.launch { moveHiddenToHermes() }
         }
       } catch (e: Exception) {
         if (e is kotlinx.coroutines.CancellationException) throw e

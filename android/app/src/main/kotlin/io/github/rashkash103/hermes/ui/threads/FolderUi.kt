@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -234,13 +235,18 @@ internal fun MoveToFolderSheet(
   onArchive: (() -> Unit)? = null,
   hidden: Boolean = false,
   onHide: ((Boolean) -> Unit)? = null,
+  onRename: (() -> Unit)? = null,
+  pinned: Boolean = false,
+  onPin: ((Boolean) -> Unit)? = null,
+  unread: Boolean = false,
+  onMarkUnread: ((Boolean) -> Unit)? = null,
 ) {
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     modifier = Modifier.testTag("move-sheet"),
   ) {
-    MoveToFolderContent(label, folders, current, onPick, onNewFolder, onArchive, hidden, onHide)
+    MoveToFolderContent(label, folders, current, onPick, onNewFolder, onArchive, hidden, onHide, onRename, pinned, onPin, unread, onMarkUnread)
   }
 }
 
@@ -254,16 +260,58 @@ internal fun MoveToFolderContent(
   onArchive: (() -> Unit)? = null,
   hidden: Boolean = false,
   onHide: ((Boolean) -> Unit)? = null,
+  onRename: (() -> Unit)? = null,
+  pinned: Boolean = false,
+  onPin: ((Boolean) -> Unit)? = null,
+  unread: Boolean = false,
+  onMarkUnread: ((Boolean) -> Unit)? = null,
 ) {
   Column {
+    val actions = onRename != null || onPin != null || onMarkUnread != null
     Text(
-      "Move “$label”",
+      if (actions) label else "Move “$label”",
       style = MaterialTheme.typography.titleMedium,
       maxLines = 2,
       overflow = TextOverflow.Ellipsis,
       modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp).semantics { heading() },
     )
     val colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+    if (onRename != null) {
+      ListItem(
+        colors = colors,
+        leadingContent = { Icon(painterResource(R.drawable.ic_edit), contentDescription = null) },
+        headlineContent = { Text("Rename") },
+        modifier = Modifier.clickable(onClick = onRename).testTag("thread-rename"),
+      )
+    }
+    if (onPin != null) {
+      ListItem(
+        colors = colors,
+        leadingContent = { Icon(painterResource(if (pinned) R.drawable.ic_keep_off else R.drawable.ic_keep), contentDescription = null) },
+        headlineContent = { Text(if (pinned) "Unpin" else "Pin") },
+        supportingContent = { Text(if (pinned) "Back in order by date" else "At the top of the list, here and in Hermes") },
+        modifier = Modifier.clickable { onPin(!pinned) }.testTag("thread-pin"),
+      )
+    }
+    if (onMarkUnread != null) {
+      ListItem(
+        colors = colors,
+        leadingContent = {
+          Icon(painterResource(if (unread) R.drawable.ic_mark_chat_read else R.drawable.ic_mark_chat_unread), contentDescription = null)
+        },
+        headlineContent = { Text(if (unread) "Mark as read" else "Mark as unread") },
+        modifier = Modifier.clickable { onMarkUnread(!unread) }.testTag("thread-unread"),
+      )
+    }
+    if (actions) {
+      HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+      Text(
+        "Move to",
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+      )
+    }
     folders.forEach { f ->
       ListItem(
         colors = colors,
@@ -305,4 +353,37 @@ internal fun MoveToFolderContent(
       )
     }
   }
+}
+
+
+/** A new title for thread [current]: empty or unchanged can't be saved. */
+@Composable
+internal fun RenameThreadDialog(current: String, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
+  var text by androidx.compose.runtime.saveable.rememberSaveable(stateSaver = androidx.compose.ui.text.input.TextFieldValue.Saver) {
+    androidx.compose.runtime.mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(current, androidx.compose.ui.text.TextRange(0, current.length)))
+  }
+  val focus = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }
+  val name = text.text.trim()
+  val ok = name.isNotEmpty() && name != current.trim()
+  androidx.compose.material3.AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Rename thread") },
+    text = {
+      androidx.compose.material3.OutlinedTextField(
+        value = text,
+        onValueChange = { if (it.text.length <= io.github.rashkash103.hermes.data.FolderRepository.MAX_TITLE) text = it },
+        singleLine = true,
+        label = { Text("Title") },
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+          capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences,
+          imeAction = androidx.compose.ui.text.input.ImeAction.Done,
+        ),
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { if (ok) onConfirm(name) }),
+        modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("rename-field"),
+      )
+    },
+    confirmButton = { androidx.compose.material3.TextButton(onClick = { onConfirm(name) }, enabled = ok, modifier = Modifier.testTag("rename-save")) { Text("Rename") } },
+    dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancel") } },
+  )
+  androidx.compose.runtime.LaunchedEffect(Unit) { focus.requestFocus() }
 }

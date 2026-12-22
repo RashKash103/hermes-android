@@ -15,9 +15,17 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import io.github.rashkash103.hermes.core.rpc.string
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -219,5 +227,62 @@ class ThreadListViewModelTest {
     vm.moveThread("b", null)
     advanceUntilIdle()
     assertEquals("Took it out of its folder", vm.state.value.notice)
+  }
+
+  @Test
+  fun hidingAndUnreadAreHermesFlagsAndOldHidesMoveThere() = runTest(dispatcher) {
+    val dir = java.nio.file.Files.createTempDirectory("hide").toFile()
+    val disk = kotlinx.coroutines.CoroutineScope(Dispatchers.IO + kotlinx.coroutines.SupervisorJob())
+    try {
+      val settings = io.github.rashkash103.hermes.data.SettingsStore(
+        androidx.datastore.preferences.core.PreferenceDataStoreFactory.create(scope = disk) { dir.resolve("s.preferences_pb") },
+      )
+      // Hidden on this phone, the old way, before Hermes kept the flag.
+      kotlinx.coroutines.runBlocking { settings.setHidden("b", true) }
+      val hermesHidden = mutableSetOf<String>()
+      val gw = FakeGateway()
+      gw.handlers["session.list"] = { page("a", "b", "c") }
+      gw.handlers[ThreadListRepository.FLAGS_METHOD] = { p ->
+        val ids = p["session_ids"]!!.jsonArray.map { it.jsonPrimitive.content }
+        GatewayJson.parseToJsonElement(
+          """{"flags":{${ids.joinToString(",") { """"$it":{"hidden":${it in hermesHidden},"unread":${it == "c"}}""" }}}}""",
+        )
+      }
+      gw.handlers["session.resume"] = { GatewayJson.parseToJsonElement("""{"revision":1,"execution_generation":1,"subscription_id":"s"}""") }
+      gw.handlers["session.detach"] = { GatewayJson.parseToJsonElement("{}") }
+      gw.handlers["session.mutate"] = { p ->
+        val payload = p["payload"]!!.jsonObject
+        payload["hidden"]?.let { h -> if (h.jsonPrimitive.boolean) hermesHidden += p.string("session_id")!! else hermesHidden -= p.string("session_id")!! }
+        GatewayJson.parseToJsonElement("""{"applied":true}""")
+      }
+      val vm = ThreadListViewModel(ThreadListRepository(gw) { null }, gw, null, FolderRepository(gw), settings = settings)
+      // The settings store reads and writes off this test's dispatcher: let both run until it's done.
+      repeat(40) {
+        advanceUntilIdle()
+        if (kotlinx.coroutines.runBlocking { settings.hiddenThreads.first() }.isEmpty() && "b" in vm.state.value.hidden) return@repeat
+        kotlinx.coroutines.runBlocking { kotlinx.coroutines.delay(25) }
+      }
+      // b is hidden in Hermes now, and no longer on this phone alone.
+      assertEquals(setOf("b"), hermesHidden)
+      assertTrue(kotlinx.coroutines.runBlocking { settings.hiddenThreads.first() }.isEmpty())
+      assertEquals(listOf("a", "c"), vm.state.value.visibleThreads.map { it.id })
+      assertEquals(listOf("b"), vm.state.value.hiddenThreads.map { it.id })
+      assertTrue(vm.state.value.threads.single { it.id == "c" }.unread)
+
+      val a = vm.state.value.threads.single { it.id == "a" }
+      vm.hideThread(a, true)
+      advanceUntilIdle()
+      assertEquals(setOf("a", "b"), hermesHidden)
+      assertEquals(listOf("c"), vm.state.value.visibleThreads.map { it.id })
+
+      vm.markUnread(a, true)
+      advanceUntilIdle()
+      val sent = gw.calls.last { it.first == "session.mutate" }.second
+      assertEquals("sidebar", sent.string("operation"))
+      assertTrue(sent["payload"]!!.jsonObject["unread"]!!.jsonPrimitive.boolean)
+    } finally {
+      disk.cancel()
+      dir.deleteRecursively()
+    }
   }
 }

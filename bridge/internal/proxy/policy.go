@@ -102,8 +102,10 @@ var allowed = map[string]check{
 	imageMethod:           imageRule,
 	// A scheduled job's runs, by session ID, for the routine timeline (cronruns.go).
 	cronRunsMethod: cronRunsRule,
-	// Archived threads, which session.list leaves out (archive.go).
-	archivedMethod: archivedRule,
+	// Archived threads, which session.list leaves out, and which listed ones are hidden or unread
+	// (archive.go).
+	archivedMethod:    archivedRule,
+	threadFlagsMethod: threadFlagsRule,
 	// The same archive and delete, for a Hermes whose serve mode refuses those methods (archive.go).
 	archiveSessionMethod: sessionArchiveRule,
 	deleteSessionMethod:  sessionDeleteRule,
@@ -156,7 +158,15 @@ var allowed = map[string]check{
 // session.mutate operations: only the ones the app sends (file, switch model or reasoning,
 // branch), each with its payload's shape in params.go. edit_policy, editor_mcp, workspace and
 // import change what the agent may do and stay off the app socket.
-var mutateOperations = map[string]bool{"sidebar": true, "model": true, "reasoning": true, "branch": true}
+// rename and sidebar's pinned, hidden and unread are the thread's own title and flags: metadata
+// Hermes stores on the row (persistence/authority/runtime.py Rename, Sidebar; unread is the
+// last_read_at watermark), read by no turn and no approval.
+// compress and reset (what /compress and /new do) publish a new transcript target, which Hermes
+// refuses while a turn runs or its outcome is unknown (persistence/sqlite/authority/_runtime_guards.py
+// require_target_advanceable), so no approval is open; both take an empty payload here.
+var mutateOperations = map[string]bool{
+	"sidebar": true, "model": true, "reasoning": true, "branch": true, "rename": true, "compress": true, "reset": true,
+}
 
 // configKeys are the settings the app may write.
 var configKeys = map[string]bool{"show_reasoning": true}

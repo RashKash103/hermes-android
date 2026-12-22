@@ -73,7 +73,13 @@ var (
 		"branch":    {"through_message_id": scalar},
 		"model":     {"model": str, "provider": str, "confirm": scalar},
 		"reasoning": {"effort": nullStr},
-		"sidebar":   {"project_membership": shape{"state": str, "project_id": str}},
+		"sidebar": {
+			"project_membership": shape{"state": str, "project_id": str},
+			"pinned":             boolean, "hidden": boolean, "unread": boolean,
+		},
+		"rename":   {"title": str},
+		"compress": {},
+		"reset":    {},
 	}
 )
 
@@ -87,7 +93,7 @@ var paramShapes = map[string]shape{
 	"session.create":       {"source": str, "project_id": str, "client": clientInfo},
 	"session.resume":       {"session_id": str, "last_sequence": num, "replay_epoch": str, "omit_messages": boolean, "display_projection": boolean},
 	"session.detach":       {"session_id": str, "subscription_id": str},
-	"session.list":         {"scope": str, "picker": boolean, "limit": num, "query": str, "cursor": scalar},
+	"session.list":         {"scope": str, "picker": boolean, "limit": num, "query": str, "cursor": scalar, "include_hidden": boolean},
 	"session.active_list":  {},
 	"session.events.since": {"session_id": str, "last_sequence": num, "replay_epoch": str},
 	"session.transcript":   {"session_id": str, "subagent_id": str, "cursor": scalar, "limit": num, "order": str},

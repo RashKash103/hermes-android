@@ -14,7 +14,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -77,30 +76,41 @@ internal fun TurtleCanvas(
   modifier: Modifier = Modifier,
   size: Dp = 48.dp,
   contentDescription: String? = null,
+) = PixelCanvas(GRID_W, GRID_H, listOf(Overlay(sprite, shift, OVERHEAD - lift)) + extras, modifier, size, contentDescription)
+
+/**
+ * Pixel art on a [gridW] by [gridH] grid, [size] wide: each layer in turn, a character a pixel, in
+ * [TurtleSprites.palette] ('#' takes the layer's [Ink]). Pixels stay square and crisp at any size.
+ */
+@Composable
+internal fun PixelCanvas(
+  gridW: Int,
+  gridH: Int,
+  layers: List<Overlay>,
+  modifier: Modifier = Modifier,
+  size: Dp = 48.dp,
+  contentDescription: String? = null,
 ) {
   val glyph = MaterialTheme.colorScheme.onSurfaceVariant
   val accent = MaterialTheme.colorScheme.primary
   Canvas(
     modifier
-      .size(width = size, height = size * GRID_H / GRID_W)
+      .size(width = size, height = size * gridH / gridW)
       .then(if (contentDescription != null) Modifier.semantics { this.contentDescription = contentDescription } else Modifier),
   ) {
-    val px = floor(minOf(this.size.width / GRID_W, this.size.height / GRID_H)).coerceAtLeast(1f)
-    val left = floor((this.size.width - px * GRID_W) / 2)
-    val top = floor((this.size.height - px * GRID_H) / 2)
-    fun dot(col: Int, row: Int, color: Color) {
-      if (col !in 0 until GRID_W || row !in 0 until GRID_H) return
-      drawRect(color, Offset(left + col * px, top + row * px), Size(px, px))
-    }
-    sprite.forEachIndexed { r, line ->
-      line.forEachIndexed { c, ch -> TurtleSprites.palette[ch]?.let { dot(c + shift, r + OVERHEAD - lift, it) } }
-    }
-    extras.forEach { o ->
+    val px = floor(minOf(this.size.width / gridW, this.size.height / gridH)).coerceAtLeast(1f)
+    val left = floor((this.size.width - px * gridW) / 2)
+    val top = floor((this.size.height - px * gridH) / 2)
+    layers.forEach { o ->
       val ink = if (o.ink == Ink.Accent) accent else glyph
       o.rows.forEachIndexed { r, line ->
         line.forEachIndexed { c, ch ->
           val color = if (ch == '#') ink else TurtleSprites.palette[ch]
-          color?.let { dot(o.col + c, o.row + r, it) }
+          val col = o.col + c
+          val row = o.row + r
+          if (color != null && col in 0 until gridW && row in 0 until gridH) {
+            drawRect(color, Offset(left + col * px, top + row * px), Size(px, px))
+          }
         }
       }
     }
@@ -377,7 +387,7 @@ private fun edit(base: List<String>, vararg rows: Pair<Int, String>): List<Strin
 private const val OVERHEAD = 5
 private const val GRID_W = 26
 private const val GRID_H = TurtleSprites.HEIGHT + OVERHEAD
-private val HOP = listOf(1, 2, 3, 3, 4, 4, 4, 3, 3, 2, 1, 0)
+internal val HOP = listOf(1, 2, 3, 3, 4, 4, 4, 3, 3, 2, 1, 0)
 private val SHIVER = listOf(1, 0, -1, 0, 1, 0)
 
 /** The dots that lead from the shell up to a dream, clear of the shell and the bubble. */
@@ -387,7 +397,7 @@ private val DREAM_DOTS = listOf(Overlay(TurtleSprites.bubbleDots[0], 18, 10), Ov
 private val Z_PATH = listOf(17 to 5, 18 to 4, 18 to 3, 19 to 2, 20 to 1, 21 to 0)
 
 @Composable
-private fun animationsOff(): Boolean {
+internal fun animationsOff(): Boolean {
   val context = LocalContext.current
   return remember(context) {
     Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f

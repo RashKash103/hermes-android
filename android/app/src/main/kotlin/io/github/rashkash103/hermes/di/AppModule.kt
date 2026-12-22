@@ -41,6 +41,7 @@ import io.github.rashkash103.hermes.data.ThreadRepository
 import java.util.concurrent.TimeUnit
 import javax.inject.Qualifier
 import javax.inject.Singleton
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -171,6 +172,7 @@ object AppModule {
       tracker = bridge::progress,
       afterPush = { io.github.rashkash103.hermes.widget.WidgetRefresh.now(context) },
       onScreen = foreground::isShown,
+      mainSessionId = { settings.mainSessionId.first() },
     )
 
   @Provides
@@ -376,7 +378,9 @@ object AppModule {
   @Provides
   @Singleton
   fun threadList(gateway: Gateway, settings: SettingsStore, bridge: BridgeApi, cache: io.github.rashkash103.hermes.data.ThreadCache) =
-    ThreadListRepository(gateway, cache) { settings.currentCredentials()?.let { bridge.main(it)?.sessionId } }
+    ThreadListRepository(gateway, cache) {
+      settings.currentCredentials()?.let { bridge.main(it)?.sessionId }?.also { settings.setMainSession(it) }
+    }
 
   @Provides
   @Singleton

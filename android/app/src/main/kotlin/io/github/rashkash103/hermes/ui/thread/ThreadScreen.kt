@@ -211,12 +211,20 @@ fun ThreadRoute(
         onAttach = viewModel::attach,
         onRemoveAttachment = viewModel::removeAttachment,
       ),
-      folders = ThreadFolderActions(viewModel::loadFolders, viewModel::moveToFolder, viewModel::createFolderAndMove, viewModel::undoFiling, viewModel::filedShown),
+      folders = ThreadFolderActions(viewModel::rename, viewModel::loadFolders, viewModel::moveToFolder, viewModel::createFolderAndMove, viewModel::undoFiling, viewModel::filedShown),
       progress = tracker,
       progressActions = ProgressActions(viewModel::pinTracker, viewModel::hideTracker),
+      chores = ThreadChoreActions(viewModel::compress, viewModel::reset, viewModel::closeChore),
     )
   }
 }
+
+/** Compressing the thread and starting it over, and closing the dialog that shows it. */
+data class ThreadChoreActions(
+  val onCompress: () -> Unit = {},
+  val onReset: () -> Unit = {},
+  val onClose: () -> Unit = {},
+)
 
 /** What the tracker over the composer can ask for. */
 data class ProgressActions(
@@ -226,6 +234,7 @@ data class ProgressActions(
 
 /** Filing this thread in a folder. */
 data class ThreadFolderActions(
+  val onRename: (String) -> Unit = {},
   val onOpen: () -> Unit = {},
   val onMove: (String?) -> Unit = {},
   val onCreate: (String, String?) -> Unit = { _, _ -> },
@@ -315,6 +324,7 @@ fun ThreadScreen(
   initialProgressOpen: Boolean = false,
   /** The top bar's title until the thread itself is here; null for a new thread. */
   openingTitle: String? = null,
+  chores: ThreadChoreActions = ThreadChoreActions(),
 ) {
   var sheetOpen by rememberSaveable { mutableStateOf(initialSheetOpen) }
   var progressOpen by rememberSaveable { mutableStateOf(initialProgressOpen) }
@@ -333,6 +343,29 @@ fun ThreadScreen(
   var processesOpen by rememberSaveable { mutableStateOf(initialProcessesOpen) }
   var moving by rememberSaveable { mutableStateOf(false) }
   var newFolder by rememberSaveable { mutableStateOf(false) }
+  var renaming by rememberSaveable { mutableStateOf(false) }
+  var confirming by rememberSaveable { mutableStateOf<ChoreKind?>(null) }
+  confirming?.let { kind ->
+    ConfirmChoreDialog(
+      kind,
+      onConfirm = {
+        confirming = null
+        if (kind == ChoreKind.Compress) chores.onCompress() else chores.onReset()
+      },
+      onDismiss = { confirming = null },
+    )
+  }
+  state.chore?.let { ThreadChoreDialog(it, chores.onClose) }
+  if (renaming) {
+    io.github.rashkash103.hermes.ui.threads.RenameThreadDialog(
+      current = state.transcript?.title.orEmpty(),
+      onConfirm = {
+        renaming = false
+        folders.onRename(it)
+      },
+      onDismiss = { renaming = false },
+    )
+  }
   if (moving) {
     MoveToFolderSheet(
       label = state.transcript?.title?.takeIf { it.isNotBlank() } ?: "this thread",
@@ -476,6 +509,9 @@ fun ThreadScreen(
           folders.onOpen()
           moving = true
         },
+        onRename = { renaming = true },
+        onCompress = { confirming = ChoreKind.Compress },
+        onReset = { confirming = ChoreKind.Reset },
         onCheckpoints = events.onOpenCheckpoints,
           onFind = { finding = true },
           onExport = { exporting = true },
@@ -610,6 +646,9 @@ private fun ThreadTopBar(
   onUnpair: () -> Unit,
   onBack: (() -> Unit)?,
   onMove: () -> Unit,
+  onRename: () -> Unit = {},
+  onCompress: () -> Unit = {},
+  onReset: () -> Unit = {},
   onCheckpoints: () -> Unit = {},
   onFind: () -> Unit = {},
   onExport: () -> Unit = {},
@@ -656,6 +695,15 @@ private fun ThreadTopBar(
               },
               modifier = Modifier.testTag("thread-move"),
             )
+            DropdownMenuItem(
+              text = { Text("Rename") },
+              leadingIcon = { Icon(painterResource(R.drawable.ic_edit), contentDescription = null) },
+              onClick = {
+                menu = false
+                onRename()
+              },
+              modifier = Modifier.testTag("thread-rename"),
+            )
           }
           if (state.transcript != null) {
             DropdownMenuItem(
@@ -685,6 +733,30 @@ private fun ThreadTopBar(
               },
               modifier = Modifier.testTag("thread-checkpoints"),
             )
+            // What /compress and /new do, here as actions; Hermes refuses both while a turn runs.
+            DropdownMenuItem(
+              text = { Text("Compress") },
+              leadingIcon = { Icon(painterResource(R.drawable.ic_compress), contentDescription = null) },
+              enabled = !state.transcript.running,
+              onClick = {
+                menu = false
+                onCompress()
+              },
+              modifier = Modifier.testTag("thread-compress"),
+            )
+            // Main is the Matrix chat, which starts over there, with /new.
+            if (!state.isMain) {
+              DropdownMenuItem(
+                text = { Text("Start over") },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_restart_alt), contentDescription = null) },
+                enabled = !state.transcript.running,
+                onClick = {
+                  menu = false
+                  onReset()
+                },
+                modifier = Modifier.testTag("thread-reset"),
+              )
+            }
           }
           DropdownMenuItem(text = { Text("Unpair this phone") }, onClick = {
             menu = false

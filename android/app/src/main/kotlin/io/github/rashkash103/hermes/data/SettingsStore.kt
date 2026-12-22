@@ -130,6 +130,13 @@ class SettingsStore(private val store: DataStore<Preferences>) {
     }
   }
 
+  /** The Main thread's session id, as the bridge last named it: a thread opened before the list knows it's Main. */
+  val mainSessionId: Flow<String?> = store.data.map { it[MAIN_SESSION] }
+
+  suspend fun setMainSession(id: String) {
+    if (store.data.first()[MAIN_SESSION] != id) store.edit { it[MAIN_SESSION] = id }
+  }
+
   suspend fun setLastSession(id: String) {
     store.edit { it[LAST_SESSION] = id }
   }
@@ -166,6 +173,7 @@ class SettingsStore(private val store: DataStore<Preferences>) {
     private val BRIDGE_URL = stringPreferencesKey("bridge_url")
     private val DEVICE_ID = stringPreferencesKey("device_id")
     private val LAST_SESSION = stringPreferencesKey("last_session_id")
+    private val MAIN_SESSION = stringPreferencesKey("main_session_id")
     private val AUTH_METHOD = stringPreferencesKey("auth_method")
     private val AUTH_CREDENTIAL = stringPreferencesKey("auth_credential")
     private val USE_HERMES_COLORS = booleanPreferencesKey("use_hermes_colors")

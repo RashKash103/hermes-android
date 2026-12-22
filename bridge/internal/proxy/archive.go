@@ -72,3 +72,29 @@ func archivedRule(_ *connState, params json.RawMessage) *refusal {
 	}
 	return nil
 }
+
+// threadFlagsMethod is the hermes-android plugin's read of which listed threads are hidden or
+// unread (internal/hermesplugin/hermes-android thread_flags), through Hermes' read-only store
+// reader: session.list's rows carry neither. It runs no turn and changes nothing.
+const threadFlagsMethod = "plugin.hermes-android.thread_flags"
+
+// maxThreadFlags matches the plugin's MAX_FLAGS.
+const maxThreadFlags = 200
+
+func threadFlagsRule(_ *connState, params json.RawMessage) *refusal {
+	deny := &refusal{"invalid_params", threadFlagsMethod + " takes only session_ids, a list of 1-200 thread ids"}
+	var p map[string]json.RawMessage
+	if json.Unmarshal(params, &p) != nil || len(p) != 1 {
+		return deny
+	}
+	var ids []string
+	if json.Unmarshal(p["session_ids"], &ids) != nil || len(ids) < 1 || len(ids) > maxThreadFlags {
+		return deny
+	}
+	for _, id := range ids {
+		if !sessionTarget.MatchString(id) {
+			return deny
+		}
+	}
+	return nil
+}

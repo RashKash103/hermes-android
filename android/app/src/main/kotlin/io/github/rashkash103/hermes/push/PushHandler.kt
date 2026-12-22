@@ -89,6 +89,8 @@ class PushHandler(
   private val afterPush: suspend () -> Unit = {},
   /** Whether the user is looking at this thread now. */
   private val onScreen: (String) -> Boolean = { false },
+  /** The Main thread's session id, as last known: its notifications call it Main, as the app does. */
+  private val mainSessionId: suspend () -> String? = { null },
 ) {
   suspend fun handle(p: PushPayload) {
     try {
@@ -97,6 +99,10 @@ class PushHandler(
       afterPush()
     }
   }
+
+  /** What a notification calls thread [sessionId]: Main for the Matrix chat, else Hermes' [title]. */
+  private suspend fun threadName(sessionId: String, title: String?): String? =
+    if (runCatching { mainSessionId() }.getOrNull() == sessionId) "Main" else title
 
   private suspend fun show(p: PushPayload) {
     when (p.kind) {
@@ -109,7 +115,7 @@ class PushHandler(
           board.prompt(PromptNotice(p.id, p.sessionId ?: return, headline(p.kind.wire), "Open Hermes to see it."))
           return
         }
-        if (detail == null) board.clear(p.id) else board.prompt(notice(p.id, detail))
+        if (detail == null) board.clear(p.id) else board.prompt(notice(p.id, detail).let { n -> n.copy(thread = threadName(n.sessionId, n.thread)) })
       }
       PushPayload.Kind.Resolved -> board.clear(p.id)
       PushPayload.Kind.Done, PushPayload.Kind.Error -> {
@@ -128,7 +134,7 @@ class PushHandler(
             p.id, session,
             title = if (failed) "Hermes ran into an error" else "Hermes finished",
             text = if (failed) "Tap to see what happened." else sum?.preview ?: "Tap to see the reply.",
-            thread = sum?.title?.takeIf { it.isNotBlank() },
+            thread = threadName(session, sum?.title?.takeIf { it.isNotBlank() }),
             preview = sum?.preview?.takeIf { !failed && it.isNotBlank() },
             failed = failed,
           ),
