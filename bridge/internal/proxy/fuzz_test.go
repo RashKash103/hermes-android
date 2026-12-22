@@ -10,7 +10,8 @@ import (
 //   - nothing panics;
 //   - what it forwards is canonical: checked again, the same bytes come out, so the gateway reads
 //     exactly the frame the bridge checked (security audit, finding 1);
-//   - a forwarded frame never answers a server request, never names a method outside the
+//   - a forwarded frame never answers a server request (none was asked of this socket, and only a
+//     device.* one may be answered: device_test.go), never names a method outside the
 //     allowlist (approval.respond above all), and a forwarded message passes the command check.
 //
 // Run longer with: go test ./internal/proxy -run '^$' -fuzz FuzzFromApp -fuzztime 5m

@@ -1840,3 +1840,27 @@ fun LoopSheetForm() = HermesTheme(dynamicColor = false) {
     )
   }
 }
+
+/** Hermes asks to run a command on this phone: what it would run, and Allow once, for the thread, or not. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun DeviceAsking() = HermesTheme(dynamicColor = false) {
+  androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow) {
+    io.github.rashkash103.hermes.ui.device.DeviceAskCard(
+      io.github.rashkash103.hermes.data.DeviceAsk(
+        "r1", "s1", "terminal", "Run a command: ls -la notes",
+        "cd notes\nls -la\ngrep -rn \"TODO\" . | head -20",
+      ),
+      waiting = 1, onAllow = {}, onDeny = {},
+    )
+  }
+}
+
+/** The setting: off, asking each time, or not asking. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun PhoneDeviceSetting() = HermesTheme(dynamicColor = false) {
+  io.github.rashkash103.hermes.ui.device.PhoneDeviceScreen(io.github.rashkash103.hermes.data.DeviceMode.Ask, {}, {})
+}

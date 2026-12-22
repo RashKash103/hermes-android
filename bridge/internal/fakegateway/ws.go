@@ -24,6 +24,9 @@ type conn struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	once   sync.Once
+	// device is the phone this socket declared (client.capabilities {device}); nil for none or Off.
+	// Guarded by the Server's mu.
+	device map[string]any
 }
 
 // send queues a frame. A peer too slow to keep up is disconnected, like the
@@ -227,10 +230,16 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 	case "gateway.ping":
 		return map[string]any{"ok": true}, nil
 	case "client.capabilities":
-		if e := decode(params, []string{"server_requests", "desktop_local", "client", "device"}, nil); e != nil {
+		var p struct {
+			Device map[string]any `json:"device"`
+		}
+		if e := decode(params, []string{"server_requests", "desktop_local", "client", "device"}, &p); e != nil {
 			return nil, e
 		}
-		return map[string]any{"server_requests": serverRequestKinds, "declines_not_shown": true}, nil
+		if c != nil && strings.Contains(string(params), `"device"`) {
+			s.declareDevice(c, p.Device)
+		}
+		return map[string]any{"server_requests": serverRequestKinds, "declines_not_shown": true, "device_bridge": true}, nil
 	case "client.hello":
 		var p struct {
 			Watermarks    map[string]int64  `json:"watermarks"`

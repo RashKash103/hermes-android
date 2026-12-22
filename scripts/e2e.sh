@@ -973,4 +973,31 @@ wait_for "Added an MCP server" 15
 wait_for "This phone" 15
 adb shell input keyevent KEYCODE_BACK
 
+echo "== Hermes on this phone: it asks, biometrics allow it, and the bundled bash runs the command"
+sleep 2
+scroll_to "Hermes on this phone"
+tap "Hermes on this phone"
+wait_for "Ask each time" 15
+tap "Ask each time"
+wait_for 'content-desc="Chosen"' 15
+adb shell input keyevent KEYCODE_BACK
+sleep 2
+tap "Threads"
+wait_for 'text="Search threads"' 30
+tap "7740"
+wait_for "Message Hermes" 30
+tap "Message Hermes"
+type_text "7741%s/phone%secho%sphone-7741"
+hide_keyboard
+tap "Send"
+wait_for "Hermes wants to use this phone" 60
+wait_for "echo phone-" 15
+tap "Allow once"
+deadline=$((SECONDS + 60))
+until grep -qF "Your phone said: phone-7741" <<<"$(dump)"; do
+  ((SECONDS < deadline)) || fail "the phone didn't run Hermes' command"
+  adb emu finger touch 1 >/dev/null 2>&1 || true
+  sleep 2
+done
+
 echo "PASS"

@@ -82,6 +82,8 @@ data class SettingsUiState(
   val versions: Versions? = null,
   /** Developer options are on: Settings shows their row. */
   val developer: Boolean = false,
+  /** Whether Hermes may run commands on this phone. */
+  val deviceMode: io.github.rashkash103.hermes.data.DeviceMode = io.github.rashkash103.hermes.data.DeviceMode.Off,
 )
 
 /** What the settings screen can change. */
@@ -102,6 +104,7 @@ class SettingsActions(
   val onVoice: () -> Unit = {},
   val onBoard: () -> Unit = {},
   val onDesktop: () -> Unit = {},
+  val onPhoneDevice: () -> Unit = {},
   /** Opens Android's default apps, where the assistant is picked: an app can't ask for that role. */
   val onAssistant: () -> Unit = {},
   /** A tap on the app's version: seven turn developer options on. */
@@ -125,6 +128,7 @@ class SettingsViewModel @Inject constructor(
     }
       .combine(versions) { s, v -> s.copy(versions = v) }
       .combine(settings.developerMode) { s, d -> s.copy(developer = d) }
+      .combine(settings.deviceMode) { s, m -> s.copy(deviceMode = m) }
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState(loaded = false))
 
   init {
@@ -205,6 +209,7 @@ fun SettingsRoute(
   onVoice: () -> Unit = {},
   onBoard: () -> Unit = {},
   onDesktop: () -> Unit = {},
+  onPhoneDevice: () -> Unit = {},
   viewModel: SettingsViewModel = hiltViewModel(),
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
@@ -230,7 +235,7 @@ fun SettingsRoute(
     state,
     onBack,
     SettingsActions(viewModel::setUseHermesColors, viewModel::setThinkingWords, viewModel::setThinkingFaces, viewModel::setAutoFile, onUnpair, onDevices, onMemory, onUsage, onLearning, onSoul, onExtensions, onActivity,
-      onApiKeys = onApiKeys, onVoice = onVoice, onBoard = onBoard, onDesktop = onDesktop, onAssistant = openAssistant, onVersionTap = { viewModel.tapVersion(say) }, onDeveloper = onDeveloper,
+      onApiKeys = onApiKeys, onVoice = onVoice, onBoard = onBoard, onDesktop = onDesktop, onPhoneDevice = onPhoneDevice, onAssistant = openAssistant, onVersionTap = { viewModel.tapVersion(say) }, onDeveloper = onDeveloper,
     ),
     certificate = { ClientCertificateSection(Modifier.padding(bottom = 16.dp)) },
     assistant = assistant,
@@ -325,11 +330,33 @@ fun SettingsScreen(
         modifier = Modifier.testTag("settings-auto-file"),
       ) { Text("File new threads") }
 
+      SectionHeader("This phone")
+      val phoneRows = if (assistant != null) 2 else 1
+      SegmentedListItem(
+        onClick = actions.onPhoneDevice,
+        shapes = ListItemDefaults.segmentedShapes(index = 0, count = phoneRows),
+        supportingContent = {
+          Text(
+            when (state.deviceMode) {
+              io.github.rashkash103.hermes.data.DeviceMode.Off -> "Let Hermes run commands here, in the app's own storage."
+              io.github.rashkash103.hermes.data.DeviceMode.Ask -> "Hermes asks you each time."
+              io.github.rashkash103.hermes.data.DeviceMode.Always -> "Hermes runs commands here without asking you."
+            },
+          )
+        },
+        trailingContent = {
+          if (state.deviceMode != io.github.rashkash103.hermes.data.DeviceMode.Off) {
+            Text("On", color = MaterialTheme.colorScheme.primary)
+          } else {
+            Icon(painterResource(R.drawable.ic_chevron_right), null)
+          }
+        },
+        modifier = Modifier.testTag("settings-phone-device"),
+      ) { Text("Hermes on this phone") }
       if (assistant != null) {
-        SectionHeader("This phone")
         SegmentedListItem(
           onClick = actions.onAssistant,
-          shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
+          shapes = ListItemDefaults.segmentedShapes(index = 1, count = phoneRows),
           supportingContent = {
             Text(
               if (assistant) "Long-press power, or swipe in from a bottom corner, to start a thread by voice."

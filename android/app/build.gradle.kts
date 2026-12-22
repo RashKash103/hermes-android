@@ -119,6 +119,11 @@ android {
     }
   }
   packaging {
+    // libbash.so is a program, not a library (PhoneDevice): Android runs programs only from the
+    // native-library folder, which needs it unpacked there at install.
+    jniLibs {
+      useLegacyPackaging = true
+    }
     resources {
       excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }

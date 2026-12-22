@@ -542,7 +542,7 @@ class AdminViewModel @Inject constructor(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun AdminScaffold(
+fun AdminScaffold(
   title: String,
   subtitle: String?,
   tag: String,

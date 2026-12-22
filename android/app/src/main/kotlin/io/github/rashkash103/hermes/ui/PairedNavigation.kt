@@ -104,6 +104,9 @@ data object BoardKey : NavKey
 @Serializable
 data object DesktopKey : NavKey
 
+@Serializable
+data object PhoneDeviceKey : NavKey
+
 /** Developer options, and the turtle gallery in them. */
 @Serializable
 data object DeveloperKey : NavKey
@@ -368,6 +371,7 @@ private fun PairedDisplay(
           onVoice = { push(VoiceKey) },
           onBoard = { push(BoardKey) },
           onDesktop = { push(DesktopKey) },
+          onPhoneDevice = { push(PhoneDeviceKey) },
         )
       }
       entry<ArchivedKey>(metadata = ListDetailSceneStrategy.listPane(detailPlaceholder = { NoThreadOpen() })) {
@@ -390,6 +394,9 @@ private fun PairedDisplay(
       }
       entry<BoardKey>(metadata = ListDetailSceneStrategy.detailPane()) {
         io.github.rashkash103.hermes.ui.admin.BoardRoute(onBack = pop)
+      }
+      entry<PhoneDeviceKey>(metadata = ListDetailSceneStrategy.detailPane()) {
+        io.github.rashkash103.hermes.ui.device.PhoneDeviceRoute(onBack = pop)
       }
       entry<DesktopKey>(metadata = ListDetailSceneStrategy.detailPane()) {
         io.github.rashkash103.hermes.ui.admin.DesktopRoute(onBack = pop)

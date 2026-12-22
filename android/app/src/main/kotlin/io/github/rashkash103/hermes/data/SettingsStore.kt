@@ -71,6 +71,21 @@ class SettingsStore(private val store: DataStore<Preferences>) {
   /** Whether a new thread started outside any folder is filed into the folder Hermes picks. On by default. */
   val autoFile: Flow<Boolean> = store.data.map { it[AUTO_FILE] ?: true }
 
+  /** Whether Hermes may run commands on this phone (PhoneDevice): off until the user turns it on. */
+  val deviceMode: Flow<DeviceMode> = store.data.map { DeviceMode.of(it[DEVICE_MODE]) }
+
+  suspend fun setDeviceMode(mode: DeviceMode) {
+    store.edit { it[DEVICE_MODE] = mode.wire }
+  }
+
+  /** This install's id as Hermes' device, made the first time it's asked for. */
+  suspend fun phoneDeviceId(): String {
+    store.data.first()[PHONE_DEVICE_ID]?.let { return it }
+    val made = "android-" + java.util.UUID.randomUUID().toString().replace("-", "").take(20)
+    store.edit { if (it[PHONE_DEVICE_ID] == null) it[PHONE_DEVICE_ID] = made }
+    return store.data.first()[PHONE_DEVICE_ID] ?: made
+  }
+
   suspend fun setAutoFile(on: Boolean) {
     store.edit { it[AUTO_FILE] = on }
   }
@@ -178,6 +193,8 @@ class SettingsStore(private val store: DataStore<Preferences>) {
     }
 
     private val BRIDGE_URL = stringPreferencesKey("bridge_url")
+    private val DEVICE_MODE = stringPreferencesKey("phone_device_mode")
+    private val PHONE_DEVICE_ID = stringPreferencesKey("phone_device_id")
     private val DEVICE_ID = stringPreferencesKey("device_id")
     private val LAST_SESSION = stringPreferencesKey("last_session_id")
     private val MAIN_SESSION = stringPreferencesKey("main_session_id")

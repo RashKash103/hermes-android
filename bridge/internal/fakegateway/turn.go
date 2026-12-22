@@ -404,6 +404,12 @@ func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen in
 			return
 		}
 	}
+	if i := strings.Index(text, "/phone "); i >= 0 {
+		if !stream(s.phoneTurn(ctx, sess, strings.TrimSpace(text[i+len("/phone "):]))) {
+			cancelled()
+			return
+		}
+	}
 	if strings.Contains(text, "/sudo") {
 		res, ok := s.serverRequest(ctx, sess, "sudo", map[string]any{"command": "apt install cowsay"})
 		var v struct {

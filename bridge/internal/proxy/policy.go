@@ -40,7 +40,7 @@ var allowed = map[string]check{
 	// Connection.
 	"gateway.ping":        nil,
 	"client.hello":        nil,
-	"client.capabilities": nil,
+	"client.capabilities": clientCapabilitiesRule, // this phone as a device (device.go)
 	"runtime.describe":    nil,
 	// Sessions.
 	"session.create":       nil, // its shape has no yolo, api_key or base_url (params.go)
@@ -274,6 +274,7 @@ type connState struct {
 	catalogs  map[string]*catalog        // session id -> its last commands.catalog reply
 	asked     map[string]string          // commands.catalog request id -> session id
 	attached  map[string]bool            // sessions this socket created or resumed
+	devices   map[string]string          // device.* request id from Hermes -> its method, until answered
 	// elsewhere, if set, reports an approval the inbox watcher sees open in a session.
 	elsewhere func(sessionID string) bool
 }
@@ -282,6 +283,7 @@ func newConnState() *connState {
 	return &connState{
 		open: map[string]map[string]bool{}, snapshots: map[string]bool{},
 		catalogs: map[string]*catalog{}, asked: map[string]string{}, attached: map[string]bool{},
+		devices: map[string]string{},
 	}
 }
 
@@ -316,9 +318,15 @@ func (c *connState) fromApp(raw []byte) (reply, forward []byte) {
 		return nil, nil
 	}
 	if f.method == "" {
-		// A response to a server request. The app may decline one, never answer it: a sudo
-		// password or secret goes through POST /v1/requests/{id}/value, signed with the approval key.
-		// parseAppFrame already refused one with a result.
+		// A response to a server request. The app may decline one, and answer only Hermes' device.*
+		// requests for this phone, which the phone itself authorizes (device.go): a sudo password or
+		// secret goes through POST /v1/requests/{id}/value, signed with the approval key.
+		if f.hasResult {
+			return nil, c.deviceAnswer(f)
+		}
+		c.mu.Lock()
+		delete(c.devices, string(f.idJSON()))
+		c.mu.Unlock()
 		return nil, encode(map[string]any{"jsonrpc": "2.0", "id": f.id, "error": declined(raw)})
 	}
 	params := f.paramsJSON()
@@ -396,7 +404,8 @@ func (c *connState) fromGateway(raw []byte) {
 	c.mu.Lock()
 	awaiting := len(c.snapshots) > 0
 	c.mu.Unlock()
-	if !awaiting && !strings.Contains(s, "approval") && !strings.Contains(s, `"prompts"`) && !strings.Contains(s, `"skills"`) {
+	if !awaiting && !strings.Contains(s, "approval") && !strings.Contains(s, `"prompts"`) && !strings.Contains(s, `"skills"`) &&
+		!strings.Contains(s, `"device.`) {
 		return
 	}
 	var f gateway.Frame
@@ -405,6 +414,10 @@ func (c *connState) fromGateway(raw []byte) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if strings.HasPrefix(f.Method, "device.") && len(f.ID) > 0 {
+		c.sawDeviceRequest(string(f.ID), f.Method)
+		return
+	}
 	if f.Method == "event" {
 		var e struct {
 			Type      string `json:"type"`

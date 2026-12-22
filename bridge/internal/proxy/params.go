@@ -20,6 +20,7 @@ const (
 	boolean             // true or false
 	scalar              // a string, number, boolean or null
 	nullStr             // a string or null
+	object              // an object or null, checked by the method's own rule
 )
 
 // shape is an object's exact keys. A nested object is a shape of its own.
@@ -59,7 +60,9 @@ func (k kind) fits(v any) bool {
 	case bool:
 		return k == boolean || k == scalar
 	case nil:
-		return k == scalar || k == nullStr
+		return k == scalar || k == nullStr || k == object
+	case map[string]any:
+		return k == object
 	}
 	return false
 }
@@ -87,7 +90,7 @@ var (
 var paramShapes = map[string]shape{
 	"gateway.ping":        {},
 	"client.hello":        {"capabilities": shape{"server_requests": boolean, "client": clientInfo}},
-	"client.capabilities": {"server_requests": boolean},
+	"client.capabilities": {"server_requests": boolean, "device": object}, // device: device.go
 	"runtime.describe":    {},
 	// No yolo (approvals off), no api_key or base_url (credentials stay off the bridge).
 	"session.create":       {"source": str, "project_id": str, "client": clientInfo},

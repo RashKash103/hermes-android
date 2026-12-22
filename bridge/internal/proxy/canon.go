@@ -110,11 +110,14 @@ type appFrame struct {
 	method   string
 	params   map[string]any
 	hasError bool
+	// result answers a server request; only a device.* one is forwarded (device.go).
+	result    any
+	hasResult bool
 }
 
 // parseAppFrame reads an app frame strictly: a single JSON-RPC 2.0 object with only the keys
-// JSON-RPC defines, each of the right type. A response to a server request may only decline it
-// (an error, never a result).
+// JSON-RPC defines, each of the right type. A response to a server request declines it
+// (an error); only a device.* request may be answered with a result (device.go).
 func parseAppFrame(raw []byte) (*appFrame, error) {
 	v, err := strictValue(raw)
 	if err != nil {
@@ -159,15 +162,17 @@ func parseAppFrame(raw []byte) (*appFrame, error) {
 				return nil, errFrame
 			}
 			f.hasError = true
+		case "result":
+			f.result, f.hasResult = val, true
 		default:
-			// "result" among them: the app never answers a server request.
 			return nil, errFrame
 		}
 	}
-	if f.method == "" && (!f.hasError || !f.hasID) {
+	// A response carries an id and exactly one of error and result; a request neither.
+	if f.method == "" && (!f.hasID || f.hasError == f.hasResult) {
 		return nil, errFrame
 	}
-	if f.method != "" && f.hasError {
+	if f.method != "" && (f.hasError || f.hasResult) {
 		return nil, errFrame
 	}
 	if f.params == nil {

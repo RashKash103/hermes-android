@@ -137,6 +137,31 @@ object AppModule {
 
   @Provides
   @Singleton
+  fun phoneDevice(@ApplicationContext context: Context, gateway: Gateway, settings: SettingsStore, @AppScope scope: CoroutineScope) =
+    io.github.rashkash103.hermes.data.PhoneDevice(
+      gateway = gateway,
+      scope = scope,
+      mode = settings.deviceMode,
+      deviceId = settings::phoneDeviceId,
+      shell = io.github.rashkash103.hermes.data.PhoneShell(
+        bash = java.io.File(context.applicationInfo.nativeLibraryDir, "libbash.so"),
+        home = java.io.File(context.filesDir, "device"),
+        temp = java.io.File(context.cacheDir, "device-tmp"),
+      ),
+      facts = io.github.rashkash103.hermes.data.PhoneFacts(
+        osVersion = "Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT}), ${android.os.Build.MODEL}",
+        arch = when (android.os.Build.SUPPORTED_ABIS.firstOrNull()) {
+          "arm64-v8a" -> "aarch64"
+          "x86_64" -> "x86_64"
+          else -> android.os.Build.SUPPORTED_ABIS.firstOrNull().orEmpty()
+        },
+        hostname = android.os.Build.MODEL,
+        appVersion = BuildConfig.VERSION_NAME,
+      ),
+    )
+
+  @Provides
+  @Singleton
   fun desktop(gateway: Gateway) = io.github.rashkash103.hermes.data.DesktopRepository(gateway)
 
   @Provides

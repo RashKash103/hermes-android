@@ -50,6 +50,12 @@ interface Gateway {
 
   /** Refuses a server request (sudo, secret) that the app cannot answer yet. */
   fun decline(request: ServerRequest)
+
+  /** Answers a device.* request for this phone (PhoneDevice); the bridge forwards no other answer. */
+  fun respond(request: ServerRequest, result: JsonObject) {}
+
+  /** Refuses a device.* request with Hermes' [code] (4403: no such grant; 4404: not this phone). */
+  fun refuse(request: ServerRequest, code: Int, message: String) {}
 }
 
 /** Adapts [GatewayConnection] to [Gateway]. */
@@ -62,6 +68,14 @@ class ConnectionGateway(private val c: GatewayConnection) : Gateway {
   override suspend fun callSlow(method: String, params: JsonObject, timeoutMs: Long) = c.call(method, params, timeoutMs)
   override fun decline(request: ServerRequest) {
     c.engine.decline(request.id, message = "${request.method} is not supported by the Android app yet")
+  }
+
+  override fun respond(request: ServerRequest, result: JsonObject) {
+    c.engine.respond(request.id, result)
+  }
+
+  override fun refuse(request: ServerRequest, code: Int, message: String) {
+    c.engine.decline(request.id, code, message)
   }
 }
 
@@ -125,6 +139,8 @@ class ThreadRepository(
       gateway.serverRequests.collect { r ->
         if (r.method in TranscriptReducer.VALUE_REQUESTS) {
           _transcript.update { t -> t?.let { TranscriptReducer.serverRequest(it, r.id, r.method, r.params) } }
+        } else if (r.method.startsWith("device.")) {
+          // This phone as Hermes' device: PhoneDevice answers those.
         } else {
           gateway.decline(r)
         }

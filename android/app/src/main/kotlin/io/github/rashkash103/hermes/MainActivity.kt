@@ -48,6 +48,9 @@ class MainActivity : ComponentActivity() {
   /** Asks for biometrics before an approval is signed; registered before the activity starts. */
   @Inject lateinit var biometricGate: BiometricGate
 
+  /** Answers Hermes' requests to use this phone; created early so it declares the phone on the first connection. */
+  @Inject lateinit var phoneDevice: io.github.rashkash103.hermes.data.PhoneDevice
+
   /** A `hermesbridge://pair` link the app was opened with. */
   private var pairingLink by mutableStateOf<String?>(null)
 
@@ -77,6 +80,7 @@ class MainActivity : ComponentActivity() {
       HermesTheme(darkTheme = dark, seed = seed) {
         CompositionLocalProvider(LocalThinkingStyle provides thinking, io.github.rashkash103.hermes.ui.components.LocalReadAloud provides readAloud) {
           HermesAppContent(appViewModel, pairingLink, openSession, onOpened = { openSession = null }, shared = shared, onShared = { shared = null })
+          io.github.rashkash103.hermes.ui.device.PhoneDeviceAsks(phoneDevice, biometricGate)
         }
       }
     }

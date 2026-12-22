@@ -33,7 +33,9 @@ Before pushing, `scripts/ci-local.sh` runs all of CI here, the e2e on an emulato
 - Approvals go only through the signed REST endpoint with the approval key. The WebSocket proxy
   allows only the methods in `bridge/internal/proxy/policy.go`: nothing that answers or turns off
   an approval (`approval.respond`, `/approve` or `/yolo` by command or message, `config.set` of the
-  approval mode, a bare "yes" while an approval is open). Add a method only after checking in the
+  approval mode, a bare "yes" while an approval is open). The app socket may answer a server request only for the
+  `device.*` requests Hermes sent it (`bridge/internal/proxy/device.go`): the phone mints and checks
+  those grants itself; every other request it may only decline. Add a method only after checking in the
   Hermes source that it can't do either, and that serve mode serves it
   (`tests/hermes_cli/serve_handler_ledger.json`, see docs/spikes/README.md); update `scripts/approval-words.py` and `scripts/reserved-env.py` output with Hermes.
 - A plugin's keys from the phone go only under names its manifest declares and Hermes never reads
