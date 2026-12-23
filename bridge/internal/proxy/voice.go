@@ -41,7 +41,11 @@ func transcribeRule(_ *connState, params json.RawMessage) *refusal {
 //     into the session. Only GPT-Live: no vendor key or token comes back.
 //   - voice_release ends a session Hermes opened on Nous credits, at hang-up.
 //   - speak turns text into audio with Hermes' text-to-speech (tools/tts_tool.py).
+//   - voice_sample speaks the plugin's own fixed line in a speech provider and voice that
+//     voice_settings.json allows, through a copy of the tts config: Hermes' config.yaml isn't
+//     changed, and the phone sends no text.
 const (
+	voiceSampleMethod  = "plugin.hermes-android.voice_sample"
 	voiceStatusMethod  = "plugin.hermes-android.voice_status"
 	voiceSessionMethod = "plugin.hermes-android.voice_session"
 	voiceReleaseMethod = "plugin.hermes-android.voice_release"
@@ -100,6 +104,26 @@ func voiceSessionRule(_ *connState, params json.RawMessage) *refusal {
 
 func voiceReleaseRule(_ *connState, params json.RawMessage) *refusal {
 	return oneString(params, voiceReleaseMethod, "release_id", maxReleaseID)
+}
+
+// voiceSampleRule allows {provider, voice?}, short plain names; the plugin checks both against
+// voice_settings.json.
+func voiceSampleRule(_ *connState, params json.RawMessage) *refusal {
+	deny := &refusal{"invalid_params", voiceSampleMethod + " takes only provider and voice, short names"}
+	var p map[string]json.RawMessage
+	if json.Unmarshal(params, &p) != nil {
+		return deny
+	}
+	for k, raw := range p {
+		var v string
+		if (k != "provider" && k != "voice") || json.Unmarshal(raw, &v) != nil || v == "" || len(v) > 100 {
+			return deny
+		}
+	}
+	if _, ok := p["provider"]; !ok {
+		return deny
+	}
+	return nil
 }
 
 func speakRule(_ *connState, params json.RawMessage) *refusal {

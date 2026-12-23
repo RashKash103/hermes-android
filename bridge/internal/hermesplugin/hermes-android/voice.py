@@ -17,6 +17,11 @@ opened on Nous credits, with the credential that opened it.
 ``plugin.hermes-android.speak`` ``{text}``: Hermes' text-to-speech for a chained call, so the
 phone speaks with the voice Hermes is set up with. Returns the audio, then deletes it.
 
+``plugin.hermes-android.voice_sample`` ``{provider, voice?}``: a short fixed line in one of the
+speech providers on voice_settings.json's ``tts.provider`` list, with a voice for it, so the voice
+setup can play a voice before it's saved. Hermes' own keys speak it, as for any reply; only the
+config's copy for this call changes, and only the provider and its voice. The phone sends no text.
+
 None of these runs a turn, reads the transcript, or touches an approval: what the user says on a
 call reaches Hermes as an ordinary message, which the bridge checks like any other.
 """
@@ -160,6 +165,62 @@ def _audio_cache() -> str:
     """Where Hermes' text-to-speech writes by default: the profile's audio cache."""
     from tools.tts_tool import _default_output_dir
     return _default_output_dir()
+
+
+SAMPLE_TEXT = "Hi, I'm Hermes. This is how I'd sound."
+
+
+def _voice_settings():
+    """The voice_settings module. By its full name: in the package, ``voice_settings`` is also the
+    RPC of that name, which ``from . import`` would find first."""
+    import importlib  # noqa: PLC0415
+    if __package__:
+        return importlib.import_module(f"{__package__}.voice_settings")
+    return importlib.import_module("voice_settings")  # loaded as a lone module in tests
+
+
+def _sample_spec(provider: str):
+    """The voice setting for [provider]'s speech (``tts.<provider>.<field>``) and the providers
+    allowed, both from voice_settings.json; (None, providers) when it has no voice setting."""
+    specs = {s["key"]: s for s in _voice_settings().specs()}
+    providers = specs.get("tts.provider", {}).get("choices", [])
+    field = next((k.split(".", 2)[2] for k in specs if k.startswith(f"tts.{provider}.") and k.count(".") == 2), None)
+    return field, providers
+
+
+def voice_sample(params=None, *, synthesize=None, cache=None, **_ignored) -> dict:
+    """``{audio_base64, ext}`` or ``{error}``: [SAMPLE_TEXT] in [provider]'s [voice]."""
+    params = params if isinstance(params, dict) else {}
+    provider = params.get("provider")
+    voice = params.get("voice")
+    if not isinstance(provider, str):
+        return {"error": "provider is missing"}
+    field, providers = _sample_spec(provider)
+    if provider not in providers:
+        return {"error": f"provider must be one of {', '.join(providers)}"}
+    # A voice's name or ID as the settings take it: never a path or an address.
+    if voice is not None and (not isinstance(voice, str) or not _voice_settings().VOICE.match(voice.strip())):
+        return {"error": "voice isn't a voice name"}
+    if voice is not None and field is None:
+        return {"error": f"{provider} takes no voice"}
+
+    def say(text):
+        from tools import tts_tool as t  # noqa: PLC0415
+        cfg = dict(t._load_tts_config())
+        cfg["provider"] = provider
+        if voice is not None:
+            section = dict(cfg.get(provider) or {})
+            section[field] = voice.strip()
+            cfg[provider] = section
+        chosen = t._get_provider(cfg)
+        command = t._resolve_command_provider_config(chosen, cfg)
+        base, error = t._resolve_output_base(None, chosen, command, False)
+        if error:
+            return error
+        return t._text_to_speech_single(text, str(base), provider=chosen, tts_config=cfg,
+                                        command_provider_config=command, want_opus=False, instructions=None)
+
+    return speak({"text": SAMPLE_TEXT}, synthesize=synthesize or say, cache=cache)
 
 
 def speak(params=None, *, synthesize=None, cache=None, **_ignored) -> dict:

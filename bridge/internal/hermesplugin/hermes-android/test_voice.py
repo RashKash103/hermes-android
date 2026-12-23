@@ -102,6 +102,71 @@ class SpeakTest(unittest.TestCase):
         self.assertIn("error", voice.speak({"text": ""}))
 
 
+class VoiceSampleTest(unittest.TestCase):
+    """voice_sample: a fixed line in a provider and voice from voice_settings.json, through a copy of
+    Hermes' speech config. Hermes' tts_tool is stood in for by a module with its functions' shapes."""
+
+    def setUp(self):
+        import sys
+        import types
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.cache = os.path.join(tmp.name, "audio")
+        os.makedirs(self.cache)
+        self.calls = []
+        self.saved = {"provider": "edge", "openai": {"model": "gpt-4o-mini-tts", "voice": "alloy"}, "speed": 1.1}
+        tts = types.ModuleType("tools.tts_tool")
+        tts._load_tts_config = lambda: self.saved
+        tts._get_provider = lambda cfg: cfg.get("provider", "edge")
+        tts._resolve_command_provider_config = lambda provider, cfg: None
+        tts._resolve_output_base = lambda out, provider, command, opus: (__import__("pathlib").Path(self.cache) / "tts_1.mp3", None)
+
+        def single(text, file_str, *, provider, tts_config, command_provider_config, want_opus, instructions):
+            self.calls.append((text, provider, tts_config))
+            with open(file_str, "wb") as f:
+                f.write(b"ID3 sample")
+            return json.dumps({"success": True, "file_path": file_str})
+
+        tts._text_to_speech_single = single
+        tools = types.ModuleType("tools")
+        tools.tts_tool = tts
+        patched = {"tools": tools, "tools.tts_tool": tts}
+        old = {k: sys.modules.get(k) for k in patched}
+        sys.modules.update(patched)
+        self.addCleanup(lambda: [sys.modules.pop(k, None) if v is None else sys.modules.__setitem__(k, v) for k, v in old.items()])
+
+    def test_speaks_the_fixed_line_in_the_chosen_provider_and_voice(self):
+        out = voice.voice_sample({"provider": "openai", "voice": "marin"}, cache=self.cache)
+        self.assertEqual(base64.b64decode(out["audio_base64"]), b"ID3 sample")
+        text, provider, cfg = self.calls[0]
+        self.assertEqual(text, voice.SAMPLE_TEXT)
+        self.assertEqual(provider, "openai")
+        # Only the provider and its voice change; the rest of the section and config stay.
+        self.assertEqual(cfg["openai"], {"model": "gpt-4o-mini-tts", "voice": "marin"})
+        self.assertEqual(cfg["speed"], 1.1)
+        # Hermes' own config isn't touched.
+        self.assertEqual(self.saved["provider"], "edge")
+        self.assertEqual(self.saved["openai"]["voice"], "alloy")
+        self.assertEqual(os.listdir(self.cache), [])
+
+    def test_a_voice_goes_under_the_providers_own_field(self):
+        voice.voice_sample({"provider": "xai", "voice": "eve"}, cache=self.cache)
+        self.assertEqual(self.calls[0][2]["xai"], {"voice_id": "eve"})
+        voice.voice_sample({"provider": "edge"}, cache=self.cache)
+        self.assertEqual(self.calls[1][1], "edge")
+
+    def test_refuses_what_the_settings_dont_allow(self):
+        for params in ({}, {"provider": "neutts"}, {"provider": "../edge"}, {"provider": "openai", "voice": "../../etc/passwd"},
+                       {"provider": "openai", "voice": "https://example.com/v"}, {"provider": "openai", "voice": 5},
+                       {"provider": "openai", "text": "say this instead"}):
+            out = voice.voice_sample(params, cache=self.cache)
+            if params.get("text"):
+                self.assertEqual(self.calls[-1][0], voice.SAMPLE_TEXT)  # the phone's text is ignored
+            else:
+                self.assertIn("error", out, params)
+        self.assertEqual(len(self.calls), 1)
+
+
 class ReleaseTest(unittest.TestCase):
     def test_releases_once_with_its_id(self):
         seen = []

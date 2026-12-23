@@ -32,6 +32,19 @@ func (s *Server) voice(method string, params json.RawMessage) (any, *rpcError) {
 			return nil, e
 		}
 		return map[string]any{"outcome": "unknown"}, nil
+	case "voice_sample":
+		var p struct {
+			Provider string `json:"provider"`
+			Voice    string `json:"voice"`
+		}
+		if e := decode(params, []string{"provider", "voice", "profile"}, &p); e != nil {
+			return nil, e
+		}
+		s.mu.Lock()
+		s.spoken = append(s.spoken, "sample:"+p.Provider+":"+p.Voice)
+		s.mu.Unlock()
+		// Long enough for the e2e to see it playing, and stop it.
+		return map[string]any{"audio_base64": base64.StdEncoding.EncodeToString(tone(6)), "ext": "wav"}, nil
 	default: // speak
 		var p struct {
 			Text string `json:"text"`

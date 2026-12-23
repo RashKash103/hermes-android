@@ -99,6 +99,7 @@ var allowed = map[string]check{
 	voiceSessionMethod: voiceSessionRule,
 	voiceReleaseMethod: voiceReleaseRule,
 	speakMethod:        speakRule,
+	voiceSampleMethod:  voiceSampleRule,
 	// An artifact's newest version, from the files show_artifact keeps (artifact.go).
 	artifactMethod:        artifactRule,
 	artifactsMethod:       artifactsRule,

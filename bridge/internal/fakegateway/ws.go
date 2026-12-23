@@ -715,7 +715,7 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 		}
 		return s.refreshArtifact(params)
 	case "plugin.hermes-android.voice_status", "plugin.hermes-android.voice_session",
-		"plugin.hermes-android.voice_release", "plugin.hermes-android.speak":
+		"plugin.hermes-android.voice_release", "plugin.hermes-android.speak", "plugin.hermes-android.voice_sample":
 		if s.opts.NoPlugin {
 			return nil, unknownMethod(method)
 		}

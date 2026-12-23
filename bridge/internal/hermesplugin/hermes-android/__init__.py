@@ -769,6 +769,11 @@ def voice_release(params=None, **kw) -> dict:
     return _submodule("voice").voice_release(params, **kw)
 
 
+def voice_sample(params=None, **kw) -> dict:
+    """``plugin.hermes-android.voice_sample``: voice.voice_sample, a voice heard before it's saved."""
+    return _submodule("voice").voice_sample(params, **kw)
+
+
 def speak(params=None, **kw) -> dict:
     """``plugin.hermes-android.speak``: voice.speak, a reply in Hermes' voice for a chained call."""
     return _submodule("voice").speak(params, **kw)
@@ -1271,6 +1276,7 @@ def register(ctx) -> None:
     ctx.register_rpc("voice_session", voice_session)
     ctx.register_rpc("voice_release", voice_release)
     ctx.register_rpc("speak", speak)
+    ctx.register_rpc("voice_sample", voice_sample)
     ctx.register_rpc("plugin_keys", plugin_keys)
     ctx.register_rpc("set_plugin_keys", set_plugin_keys)
     ctx.register_rpc("hermes_keys", hermes_keys)
