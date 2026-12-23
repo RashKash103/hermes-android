@@ -1071,7 +1071,9 @@ tap "Voice"
 wait_for 'text="How should calls with Hermes run?"' 30
 # Picking GPT-Live opens its own voice and key, and nothing of the other engines'.
 tap "GPT-Live"
-wait_for 'text="OpenAI, for voice"' 15
+wait_for 'text="Needs a key"' 15
+# Its key field comes after its voices.
+scroll_to "OpenAI, for voice"
 grep -qF "Grok's voice" <<<"$(dump)" && fail "another engine's settings show"
 tap "OpenAI, for voice"
 # A password field shows dots, so type_text can't check it: the fingerprint does.
