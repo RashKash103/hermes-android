@@ -224,10 +224,9 @@ class ThreadRepository(
       _transcript.value = null
     }
     leftTemporary += id
-    scope.launch {
-      cache?.remove(id)
-      end(id)
-    }
+    // Each on its own: the copy's removal waits on the disk, which mustn't hold up Hermes' delete.
+    scope.launch { end(id) }
+    cache?.let { c -> scope.launch { c.remove(id) } }
   }
 
   /** Asks the plugin to delete [id]; offline, the next connect asks again (and the plugin itself, after a day). */
