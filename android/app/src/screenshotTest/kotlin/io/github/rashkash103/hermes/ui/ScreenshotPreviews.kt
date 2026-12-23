@@ -106,6 +106,12 @@ fun ThreadRunning() = Thread(ThreadUiState(SampleThreads.running, ConnectionStat
 @Composable
 fun ThreadFinished() = Thread(ThreadUiState(SampleThreads.finished, ConnectionState.Connected))
 
+/** The bridge said Hermes is going down: a calm note, not a connection error. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ThreadRestarting() = Thread(ThreadUiState(SampleThreads.finished, ConnectionState.Restarting))
+
 /** Find in thread, on the newest of two matches. */
 @PreviewTest
 @PhonePreviews

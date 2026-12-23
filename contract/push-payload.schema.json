@@ -16,7 +16,7 @@
       "const": 1
     },
     "kind": {
-      "description": "question/approval: a pending server request needs the operator. done: a run finished with no foreground client. error: a run failed. delivery: new proactive output in Main. resolved: a pending request was answered elsewhere; clear its notification. progress: a progress tracker changed; the app shows it only if it's pinned there. phone: a routine asks this phone for something; request_id is the ask's id, read through GET /v1/phone/asks/{id}.",
+      "description": "question/approval: a pending server request needs the operator. done: a run finished with no foreground client. error: a run failed. delivery: new proactive output in Main. resolved: a pending request was answered elsewhere; clear its notification. progress: a progress tracker changed; the app shows it only if it's pinned there. phone: a routine asks this phone for something; request_id is the ask's id, read through GET /v1/phone/asks/{id}. status: the bridge is going down (state down: stopping, or Hermes stopped answering) or is back (state up); the app shows it instead of a connection error, and reconnects on up. No notification.",
       "enum": [
         "question",
         "approval",
@@ -25,7 +25,8 @@
         "delivery",
         "resolved",
         "progress",
-        "phone"
+        "phone",
+        "status"
       ]
     },
     "id": {
@@ -50,6 +51,13 @@
       "description": "A progress tracker's ref (a hash of its id), for progress.",
       "type": "string",
       "pattern": "^[0-9a-f]{16}$"
+    },
+    "state": {
+      "description": "For status: down or up.",
+      "enum": [
+        "down",
+        "up"
+      ]
     }
   },
   "allOf": [
@@ -114,6 +122,20 @@
       "then": {
         "required": [
           "request_id"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "status"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "state"
         ]
       }
     }

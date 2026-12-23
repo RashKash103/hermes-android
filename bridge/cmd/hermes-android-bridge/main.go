@@ -199,6 +199,13 @@ func serve(ctx context.Context, cfg *config.Config) error {
 		},
 	}
 
+	// Hermes going and coming back, for the phones (push.KindStatus).
+	status := &push.Status{Push: &push.Dispatcher{Store: s, Senders: senders, Log: log}, Log: log}
+	identify := func(ctx context.Context) error {
+		_, err := dialer.Control.Identify(ctx)
+		return err
+	}
+
 	inst, err := newInstaller(cfg, dialer)
 	if err != nil {
 		return fmt.Errorf("installer: %w", err)
@@ -224,10 +231,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 		WebSocket:  sockets,
 		Sockets:    sockets,
 		FCMEnabled: fcmEnabled,
-		Gateway: func(ctx context.Context) error {
-			_, err := dialer.Control.Identify(ctx)
-			return err
-		},
+		Gateway:    identify,
 		Log:        log,
 		Main:       &mainthread.Resolver{HermesHome: cfg.HermesHome, Key: cfg.MainKey},
 		Approvals:  &approvals.Responder{Dialer: dialer},
@@ -269,6 +273,9 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	go func() {
 		if waitForGateway(ctx, log, dialer, gw) {
 			go watcher.Run(ctx)
+			status.Say(ctx, push.StateUp)
+			// Down after about half a minute without an answer: a restart of Hermes alone.
+			go status.Watch(ctx, identify, 15*time.Second, 2)
 		}
 	}()
 	select {
@@ -279,6 +286,11 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	log.Info("shutting down")
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	// Phones hear it's going before it goes, so they don't take the gap for a failure. Only a
+	// clean stop can say so: a crash or a lost machine can't.
+	sayCtx, sayCancel := context.WithTimeout(shutdownCtx, 3*time.Second)
+	status.Say(sayCtx, push.StateDown)
+	sayCancel()
 	return httpServer.Shutdown(shutdownCtx)
 }
 

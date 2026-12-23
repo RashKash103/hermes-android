@@ -93,6 +93,8 @@ class PushHandler(
   private val mainSessionId: suspend () -> String? = { null },
   /** A routine asks this phone for something: the ask's id (push/PhoneAskWork.kt). */
   private val phoneAsk: (String) -> Unit = {},
+  /** The bridge said Hermes is back (true) or going down: no notification, the connection knows. */
+  private val bridgeSaid: (Boolean) -> Unit = {},
 ) {
   suspend fun handle(p: PushPayload) {
     try {
@@ -144,6 +146,7 @@ class PushHandler(
       }
       PushPayload.Kind.Delivery -> board.runEnded(RunNotice(p.id, p.sessionId ?: return, "New in Main", "Tap to read it."))
       PushPayload.Kind.Phone -> phoneAsk(p.requestId ?: return)
+      PushPayload.Kind.Status -> bridgeSaid(p.up ?: return)
       PushPayload.Kind.Progress -> {
         val ref = p.ref ?: return
         val creds = credentials() ?: return

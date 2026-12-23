@@ -375,6 +375,12 @@ UnifiedPush pushes are also encrypted for the phone (WebPush, RFC 8291), so the 
 only ciphertext. The foss app needs a UnifiedPush distributor, such as ntfy, installed. Keep `API_SERVER_ENABLED=false` on Hermes; the bridge does not use the
 HTTP API server.
 
+The bridge also tells phones when Hermes goes and comes back (`status`, state `down` or `up`,
+and nothing else): `down` as it stops on SIGTERM, or once Hermes hasn't answered for about half a
+minute, and `up` when it can reach Hermes again. The app shows no notification for it. It says
+"Hermes is restarting" instead of a connection error, and reconnects as soon as `up` arrives. A
+crash or a lost node can't say `down`, so then the app falls back to its usual retrying.
+
 ### A client certificate (mutual TLS)
 
 The proxy may also ask for a client certificate, on top of the sign-in. The app offers one from

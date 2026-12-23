@@ -87,6 +87,8 @@ func TestPayloadsMatchSchema(t *testing.T) {
 		{V: 1, Kind: KindDelivery, ID: "m1", SessionID: "s"},
 		{V: 1, Kind: KindResolved, ID: "r1", RequestID: "r"},
 		{V: 1, Kind: KindProgress, ID: "p1", Ref: "0123456789abcdef", SessionID: "s"},
+		{V: 1, Kind: KindStatus, ID: "status-1-down", State: StateDown},
+		{V: 1, Kind: KindStatus, ID: "status-2-up", State: StateUp},
 	}
 	for _, p := range payloads {
 		raw, _ := json.Marshal(p)

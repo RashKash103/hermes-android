@@ -112,6 +112,7 @@ object AppModule {
     authenticator: RequestAuthenticator,
     signIn: SignInManager,
     @AppScope scope: CoroutineScope,
+    push: PushState,
   ) = GatewayConnection(
     // WebSocket reads have no timeout: the gateway is quiet between turns and the
     // app's own gateway.ping heartbeat detects dead sockets.
@@ -121,6 +122,7 @@ object AppModule {
     auth = signIn,
     scope = scope,
     appVersion = BuildConfig.VERSION_NAME,
+    status = push,
   )
 
   @Provides
@@ -240,7 +242,14 @@ object AppModule {
 
   @Provides
   @Singleton
-  fun pushHandler(@ApplicationContext context: Context, bridge: BridgeApi, settings: SettingsStore, notifier: Notifier, foreground: ForegroundReporter) =
+  fun pushHandler(
+    @ApplicationContext context: Context,
+    bridge: BridgeApi,
+    settings: SettingsStore,
+    notifier: Notifier,
+    foreground: ForegroundReporter,
+    connection: GatewayConnection,
+  ) =
     PushHandler(
       credentials = { settings.currentCredentials() },
       request = bridge::request,
@@ -252,6 +261,7 @@ object AppModule {
       onScreen = foreground::isShown,
       mainSessionId = { settings.mainSessionId.first() },
       phoneAsk = { id -> io.github.rashkash103.hermes.push.PhoneAskWorker.enqueue(context, id) },
+      bridgeSaid = connection::bridgeSaid,
     )
 
   @Provides

@@ -46,6 +46,17 @@ sealed interface ConnectionState {
 
   /** The sign-in in front of the bridge was refused and couldn't be renewed. Sign in again. */
   data object SignInRequired : ConnectionState
+
+  /**
+   * The bridge said Hermes is going down (a status push): out of reach on purpose, so not an
+   * error. It keeps trying, and tries at once when the bridge says it's back.
+   */
+  data object Restarting : ConnectionState
+}
+
+/** When the bridge last said Hermes went down, kept across the app's restarts; null once it's back. */
+interface BridgeStatusStore {
+  var downSince: Long?
 }
 
 /**
@@ -60,6 +71,8 @@ class GatewayConnection(
   private val scope: CoroutineScope,
   private val appVersion: String,
   private val heartbeat: Duration = 15.seconds,
+  private val status: BridgeStatusStore? = null,
+  private val now: () -> Long = System::currentTimeMillis,
 ) {
   // A proxy's redirect to its login page must surface as a refused sign-in, not be followed.
   private val client = client.newBuilder().followRedirects(false).followSslRedirects(false).build()
@@ -77,6 +90,24 @@ class GatewayConnection(
   val connectedCount: StateFlow<Int> = _connectedCount.asStateFlow()
 
   private var job: Job? = null
+
+  /** Cuts a retry's wait short: the bridge said it's back. */
+  private val wake = Channel<Unit>(Channel.CONFLATED)
+
+  /** Whether the bridge said Hermes went down, not long enough ago to have been forgotten. */
+  private fun restarting(): Boolean = status?.downSince?.let { now() - it < RESTART_FORGOTTEN_MS } == true
+
+  /** What the bridge said in a status push: Hermes is going down ([up] false), or is back. */
+  fun bridgeSaid(up: Boolean) {
+    if (up) {
+      status?.downSince = null
+      if (_state.value == ConnectionState.Restarting) _state.value = ConnectionState.Connecting(1)
+      wake.trySend(Unit)
+    } else {
+      status?.downSince = now()
+      if (_state.value is ConnectionState.Connecting || _state.value is ConnectionState.Waiting) _state.value = ConnectionState.Restarting
+    }
+  }
 
   fun start() {
     if (job?.isActive == true) return
@@ -101,7 +132,7 @@ class GatewayConnection(
     var renewedSignIn = false
     while (scope.isActive) {
       attempt++
-      _state.value = ConnectionState.Connecting(attempt)
+      _state.value = if (restarting()) ConnectionState.Restarting else ConnectionState.Connecting(attempt)
       val creds = credentials()
       if (creds == null) {
         _state.value = ConnectionState.Unauthorized
@@ -146,8 +177,9 @@ class GatewayConnection(
         is Outcome.Failed -> Unit
       }
       val wait = backoff(attempt)
-      _state.value = ConnectionState.Waiting(wait, (outcome as? Outcome.Failed)?.reason ?: "disconnected")
-      delay(wait)
+      _state.value = if (restarting()) ConnectionState.Restarting else ConnectionState.Waiting(wait, (outcome as? Outcome.Failed)?.reason ?: "disconnected")
+      // Until the wait is over, or the bridge says it's back.
+      withTimeoutOrNull(wait) { wake.receive() }
     }
   }
 
@@ -247,6 +279,7 @@ class GatewayConnection(
       }
       // Count first: whoever sees Connected must also see this socket counted.
       _connectedCount.value++
+      status?.downSince = null
       _state.value = ConnectionState.Connected
       val pinger = scope.launch {
         while (isActive) {
@@ -284,6 +317,9 @@ class GatewayConnection(
   companion object {
     const val SUBPROTOCOL = "hermes-gateway-v1"
     private const val MAX_ERROR_BODY = 4096L
+
+    /** A "down" older than this is forgotten: what it said no longer explains a failure. */
+    const val RESTART_FORGOTTEN_MS = 15 * 60_000L
 
     fun backoff(attempt: Int): Duration =
       (500.milliseconds * (1 shl (attempt - 1).coerceIn(0, 6))).coerceAtMost(30.seconds)

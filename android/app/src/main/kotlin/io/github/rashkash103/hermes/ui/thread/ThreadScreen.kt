@@ -896,7 +896,7 @@ internal const val CONNECTION_GRACE_MILLIS = 10_000L
  */
 @Composable
 internal fun ConnectionBanner(connection: ConnectionState) {
-  val reaching = connection is ConnectionState.Connecting || connection is ConnectionState.Waiting
+  val reaching = connection is ConnectionState.Connecting || connection is ConnectionState.Waiting || connection == ConnectionState.Restarting
   // Connecting and Waiting alternate while it retries; the wait counts from the first of them.
   var long by remember { mutableStateOf(false) }
   LaunchedEffect(reaching) {
@@ -909,6 +909,8 @@ internal fun ConnectionBanner(connection: ConnectionState) {
   val text = when (connection) {
     ConnectionState.Connected, ConnectionState.Idle -> null
     is ConnectionState.Connecting, is ConnectionState.Waiting -> if (long) "Can't reach your bridge. Retrying…" else null
+    // The bridge said so before it went: no grace, and no error.
+    ConnectionState.Restarting -> "Hermes is restarting. This reconnects on its own when it's back."
     ConnectionState.Unauthorized -> "The bridge no longer recognises this phone. Unpair and pair again."
     // The app switches to the sign-in screen; this shows only for the moment before it does.
     ConnectionState.SignInRequired -> "Sign in again to reach your bridge."

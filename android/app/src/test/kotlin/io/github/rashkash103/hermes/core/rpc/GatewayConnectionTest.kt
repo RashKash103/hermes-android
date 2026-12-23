@@ -15,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -30,6 +31,8 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -78,6 +81,10 @@ class GatewayConnectionTest {
     connect()
   }
 
+  private val status = object : BridgeStatusStore {
+    override var downSince: Long? = null
+  }
+
   private fun connect() {
     val creds = BridgeCredentials(server.url("/").toString().trimEnd('/'), "dev_test")
     connection = GatewayConnection(
@@ -88,6 +95,7 @@ class GatewayConnectionTest {
       scope = scope,
       appVersion = "test",
       heartbeat = 200.milliseconds,
+      status = status,
     )
   }
 
@@ -183,6 +191,36 @@ class GatewayConnectionTest {
     // The count moves just before the state does.
     awaitState { it == ConnectionState.Connected }
     assertEquals(ConnectionState.Connected, connection.state.value)
+  }
+
+  @Test
+  fun aBridgeThatSaidItWasGoingIsRestartingNotFailingAndIsTriedAtOnceWhenBack() {
+    // Out of reach for a while: backoff grows past what this test waits.
+    repeat(4) { server.enqueue(MockResponse.Builder().code(502).body("""{"error":"gateway_unavailable"}""").build()) }
+    connection.start()
+    awaitState { it is ConnectionState.Waiting }
+    connection.bridgeSaid(up = false)
+    awaitState { it == ConnectionState.Restarting }
+    assertNotNull(status.downSince)
+    // Still restarting through further failures, not "can't reach".
+    runBlocking { withTimeout(10.seconds) { while (server.requestCount < 4) delay(20) } }
+    assertEquals(ConnectionState.Restarting, connection.state.value)
+
+    // Back: it tries straight away, rather than at the end of its wait.
+    server.enqueue(MockResponse.Builder().webSocketUpgrade(gateway()).build())
+    val said = System.nanoTime()
+    connection.bridgeSaid(up = true)
+    awaitState { it == ConnectionState.Connected }
+    assertNull(status.downSince)
+    assertTrue("reconnected ${(System.nanoTime() - said) / 1_000_000} ms after up", System.nanoTime() - said < 3_000_000_000)
+  }
+
+  @Test
+  fun aDownSaidLongAgoIsForgotten() {
+    status.downSince = System.currentTimeMillis() - GatewayConnection.RESTART_FORGOTTEN_MS - 1
+    server.enqueue(MockResponse.Builder().code(502).body("""{"error":"gateway_unavailable"}""").build())
+    connection.start()
+    awaitState { it is ConnectionState.Waiting }
   }
 
   @Test

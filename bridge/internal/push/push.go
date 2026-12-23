@@ -30,6 +30,16 @@ const (
 	// KindPhone: a routine asks this phone for something (internal/phoneasks); RequestID is the
 	// ask's id, which the phone reads through the bridge.
 	KindPhone Kind = "phone"
+	// KindStatus: the bridge is going down (State "down": it's stopping, or Hermes stopped
+	// answering) or is back ("up"). The phone shows no notification: it says so instead of a
+	// connection error, and reconnects on up.
+	KindStatus Kind = "status"
+)
+
+// The States a KindStatus payload carries.
+const (
+	StateDown = "down"
+	StateUp   = "up"
 )
 
 var progressRef = regexp.MustCompile(`^[0-9a-f]{16}$`)
@@ -49,6 +59,8 @@ type Payload struct {
 	SessionID string `json:"session_id,omitempty"`
 	// Ref is a progress tracker's hash (never its id or title), for KindProgress.
 	Ref string `json:"ref,omitempty"`
+	// State is KindStatus's "down" or "up".
+	State string `json:"state,omitempty"`
 }
 
 // HighPriority reports whether the payload should wake the device immediately.
@@ -67,6 +79,9 @@ func (p Payload) Data() map[string]string {
 	}
 	if p.Ref != "" {
 		m["ref"] = p.Ref
+	}
+	if p.State != "" {
+		m["state"] = p.State
 	}
 	return m
 }
@@ -95,6 +110,10 @@ func (p Payload) Validate() error {
 	case KindProgress:
 		if !progressRef.MatchString(p.Ref) {
 			return errors.New("progress requires a 16-hex-digit ref")
+		}
+	case KindStatus:
+		if p.State != StateDown && p.State != StateUp {
+			return errors.New("status requires state down or up")
 		}
 	default:
 		return fmt.Errorf("unknown kind %q", p.Kind)
