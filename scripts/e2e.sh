@@ -1090,7 +1090,7 @@ tap "Save 2 changes"
 # The biometric prompt covers the button, so touch until Hermes' saved values are read back: the
 # setup starts over on calls, with GPT-Live now picked and its key set.
 deadline=$((SECONDS + 60))
-until grep -qF "Set (VOICE_TOOLS_OPENAI_KEY) · f3ab-f2a6" <<<"$(dump)"; do
+until screen=$(dump) && grep -qF "OpenAI, for voice is set" <<<"$screen" && grep -qF 'text="f3ab-f2a6"' <<<"$screen"; do
   ((SECONDS < deadline)) || fail "the voice setup wasn't saved"
   adb emu finger touch 1 >/dev/null 2>&1 || true
   sleep 2
