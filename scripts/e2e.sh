@@ -1378,7 +1378,9 @@ return 0
 
 STEPS+=("A temporary thread: marked before it starts, gone once left")
 step_48() {
-go_to list
+# From a thread, its top bar's new-thread button: the list's floating one is missing from the
+# screen's dump while it animates in.
+go_to thread
 tap "New thread"
 wait_for "What should Hermes do?" 30
 tap "Make this thread temporary"
@@ -1388,9 +1390,8 @@ tap "Message Hermes"
 type_text "7809"
 tap "Send"
 wait_for "You said: 7809" 60
-hide_keyboard
-adb shell input keyevent KEYCODE_BACK
-wait_for 'text="Search threads"' 30
+# Back to the list, by however many screens: leaving the thread is what ends it.
+go_to list
 # Deleted in Hermes (the fake's end_temporary), and listed nowhere: not in Recent, not found by search.
 sleep 3
 grep -qF 'text="7809"' <<<"$(dump)" && fail "the temporary thread is still listed"
@@ -1409,7 +1410,7 @@ start_of() {
   case $1 in
     "A message and its streamed reply"* | "A picture shared in"* | "Ask Hermes about"* | "A routine's runs as"* | "A routine's whole"* | \
       "Search finds"* | "Archive a thread"* | "Hide a thread"* | "Rename a thread"* | "Mark a thread unread"* | \
-      "The Library tab: a dashboard Hermes kept"* | "A temporary thread"*) echo list ;;
+      "The Library tab: a dashboard Hermes kept"*) echo list ;;
     "A thread opened again"* | "A dashboard in the Library"* | "A place for an arrival"* | "Runs stay out"* | \
       "A plugin from Hermes' catalog"* | "Searching what's installed"* | "A plugin's key"*) echo prev ;;
     "A picture made"*) echo library ;;
