@@ -1087,6 +1087,11 @@ wait_for 'text="What turns your speech into text?"' 15
 wait_for "GPT-Live hears and speaks for itself" 10
 tap "Next"
 wait_for 'text="What should Hermes sound like?"' 15
+# Edge, as saved, played by Hermes before anything is saved; then stopped.
+tap "Hear it"
+wait_for 'text="Stop"' 30
+tap "Stop"
+wait_for 'text="Hear it"' 10
 tap "Review"
 wait_for 'text="Ready to save?"' 15
 wait_for "New key, fingerprint f3ab-f2a6" 10
@@ -1418,6 +1423,16 @@ type_text "7809"
 sleep 3
 grep -qF 'You said: 7809' <<<"$(dump)" && fail "search still finds the temporary thread"
 hide_keyboard
+return 0
+}
+
+STEPS+=("A temporary thread from the launcher's shortcut")
+step_49() {
+# What the long-press shortcut and the widget's button send: a new thread, temporary at once.
+adb shell am start -a io.github.rashkash103.hermes.action.NEW_TEMPORARY_THREAD -n "$package/io.github.rashkash103.hermes.MainActivity" >/dev/null
+wait_for "Temporary thread" 30
+wait_for "it's deleted, here and in Hermes" 15
+go_to list
 return 0
 }
 

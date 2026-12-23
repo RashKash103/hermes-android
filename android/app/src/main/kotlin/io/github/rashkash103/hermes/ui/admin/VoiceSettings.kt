@@ -76,13 +76,18 @@ data class VoiceState(
 )
 
 @Composable
-fun VoiceSettingsRoute(onBack: () -> Unit, viewModel: AdminViewModel = hiltViewModel()) {
+fun VoiceSettingsRoute(
+  onBack: () -> Unit,
+  viewModel: AdminViewModel = hiltViewModel(),
+  samples: VoiceSampleViewModel = hiltViewModel(),
+) {
   LaunchedEffect(Unit) { viewModel.loadVoice() }
   val state by viewModel.voice.collectAsStateWithLifecycle()
   val busy by viewModel.busy.collectAsStateWithLifecycle()
+  val sample by samples.state.collectAsStateWithLifecycle()
   val snackbar = remember { SnackbarHostState() }
   NoticeEffect(viewModel, snackbar)
-  VoiceSettingsScreen(state, onBack, viewModel::loadVoice, busy, viewModel::setVoice, snackbar)
+  VoiceSettingsScreen(state, onBack, viewModel::loadVoice, busy, viewModel::setVoice, snackbar, samples = VoiceSamples(sample, samples::play, samples::stop))
 }
 
 private val VOICE_NAME = Regex("^[A-Za-z0-9][A-Za-z0-9 ._:-]{0,79}$")
@@ -112,12 +117,14 @@ fun VoiceSettingsScreen(
   initialEdits: Map<String, String> = emptyMap(),
   initialTyped: Map<String, String> = emptyMap(),
   initialStep: Int = 0,
+  /** Playing a speaking voice before it's saved; null where it can't (previews). */
+  samples: VoiceSamples? = null,
 ) {
   AdminScaffold("Voice", "How Hermes talks and listens", "voice-settings", onBack, state is Loadable.Loading, onRefresh, snackbar) {
     when (state) {
       Loadable.Loading -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
       is Loadable.Failed -> Text(state.message, Modifier.padding(24.dp), color = MaterialTheme.colorScheme.error)
-      is Loadable.Ready -> VoiceWizard(state.value, busy, onSave, initialEdits, initialTyped, initialStep)
+      is Loadable.Ready -> VoiceWizard(state.value, busy, onSave, initialEdits, initialTyped, initialStep, samples)
     }
   }
 }
@@ -131,6 +138,7 @@ private fun VoiceWizard(
   initialEdits: Map<String, String>,
   initialTyped: Map<String, String>,
   initialStep: Int,
+  samples: VoiceSamples?,
 ) {
   val (settings, installer, managed, keys) = state
   val steps = VoiceSetup.STEPS.filter { VoiceSetup.offered(it, settings).isNotEmpty() }
@@ -173,6 +181,7 @@ private fun VoiceWizard(
         StepPage(
           s, VoiceSetup.offered(s, settings), byKey, keys, installer, enabled, ::value, ::set,
           typed = typed, onType = { name, v -> typed = if (v.isEmpty()) typed - name else typed + (name to v) },
+          samples = samples,
         )
       }
     }
@@ -218,6 +227,7 @@ private fun StepPage(
   set: (String, String) -> Unit,
   typed: Map<String, String>,
   onType: (String, String) -> Unit,
+  samples: VoiceSamples? = null,
 ) {
   val picked = value(step.setting)
   LazyColumn(
@@ -232,6 +242,11 @@ private fun StepPage(
         onPick = { set(step.setting, p.id) },
       ) {
         p.voice?.let { byKey[it] }?.let { s -> VoiceField(s, value(s.key), enabled) { set(s.key, it) } }
+        // Hermes speaks with the keys it already has: one typed here and not yet saved isn't one of them.
+        if (step.id == VoiceSetup.SPEAK.id && samples != null) {
+          val voice = p.voice?.let { value(it) }?.trim()?.takeIf { it.isNotEmpty() }
+          SampleButton(samples, p.id, voice, enabled && (voice == null || p.voice?.let { byKey[it] }?.let { acceptable(it, voice) } != false))
+        }
         VoiceSetup.keyToSet(p, keys)?.let { name ->
           if (installer.keys) {
             KeyField(name, keys.firstOrNull { it.name in p.keys && it.set }, typed[name].orEmpty(), enabled, p.alsoSignIn) { onType(name, it) }
@@ -471,6 +486,34 @@ private fun Review(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 4.dp, top = 8.dp, end = 4.dp).fillMaxWidth(),
       )
+    }
+  }
+}
+
+/** Plays [provider]'s [voice] saying a short line, or stops it; why not, if Hermes couldn't. */
+@Composable
+private fun SampleButton(samples: VoiceSamples, provider: String, voice: String?, enabled: Boolean) {
+  val key = SampleState.key(provider, voice)
+  val state = samples.state
+  Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    when {
+      state.loading == key -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        LoadingIndicator(Modifier.size(32.dp))
+        Text("Hermes is saying it…", style = MaterialTheme.typography.bodyMedium)
+      }
+      state.playing == key -> OutlinedButton(onClick = samples.onStop, modifier = Modifier.testTag("voice-sample-stop")) {
+        Icon(painterResource(R.drawable.ic_stop_filled), null, Modifier.size(18.dp))
+        Spacer(Modifier.size(8.dp))
+        Text("Stop")
+      }
+      else -> OutlinedButton(onClick = { samples.onPlay(provider, voice) }, enabled = enabled, modifier = Modifier.testTag("voice-sample-$provider")) {
+        Icon(painterResource(R.drawable.ic_volume_up), null, Modifier.size(18.dp))
+        Spacer(Modifier.size(8.dp))
+        Text(if (voice != null) "Hear $voice" else "Hear it")
+      }
+    }
+    state.error?.takeIf { it.first == key }?.let { (_, why) ->
+      Text(why, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("voice-sample-error"))
     }
   }
 }

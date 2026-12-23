@@ -100,6 +100,28 @@ class VoiceApi(private val gateway: Gateway) {
     null
   }
 
+  /**
+   * A short line in speech [provider]'s [voice], before it's saved (the plugin's voice_sample): the
+   * audio and its type, or why not.
+   */
+  suspend fun sample(provider: String, voice: String?): Result<Pair<ByteArray, String>> = try {
+    val params = buildJsonObject {
+      put("provider", provider)
+      voice?.takeIf { it.isNotBlank() }?.let { put("voice", it.trim()) }
+    }
+    val reply = gateway.callSlow(PREFIX + "voice_sample", params, SPEAK_TIMEOUT_MS) as? JsonObject
+    val audio = reply?.string("audio_base64")
+    val ext = reply?.string("ext")
+    when {
+      audio != null && ext != null -> Result.success(Base64.getDecoder().decode(audio) to ext)
+      else -> Result.failure(IllegalStateException(reply?.string("error") ?: "Hermes couldn't play it."))
+    }
+  } catch (e: RpcException) {
+    Result.failure(IllegalStateException(if (e.code == -32601) "Samples need a newer bridge." else "Hermes couldn't play it."))
+  } catch (_: IllegalArgumentException) {
+    Result.failure(IllegalStateException("Hermes couldn't play it."))
+  }
+
   companion object {
     private const val PREFIX = "plugin.hermes-android."
 

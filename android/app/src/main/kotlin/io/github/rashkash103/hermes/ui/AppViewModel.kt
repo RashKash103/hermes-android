@@ -44,6 +44,7 @@ class AppViewModel @Inject constructor(
   private val threads: io.github.rashkash103.hermes.data.ThreadRepository? = null,
   private val chatImages: io.github.rashkash103.hermes.data.ChatImages? = null,
   private val phoneTools: io.github.rashkash103.hermes.data.PhoneTools? = null,
+  private val updates: io.github.rashkash103.hermes.update.UpdateCenter? = null,
 ) : ViewModel() {
   val state: StateFlow<AppState> = combine(settings.credentials, signIn.needsSignIn) { creds, needsSignIn ->
     when {
@@ -58,6 +59,8 @@ class AppViewModel @Inject constructor(
   private var visible = false
 
   init {
+    // Each new connection asks the bridge its version: it may have updated, or still be behind.
+    updates?.let { u -> viewModelScope.launch { connection.connectedCount.collect { if (it > 0) u.checkBridge() } } }
     viewModelScope.launch {
       state.collect {
         when (it) {
@@ -75,9 +78,19 @@ class AppViewModel @Inject constructor(
 
   private var stopping: kotlinx.coroutines.Job? = null
 
+  /** When the app last asked GitHub for a newer release, so opening it often doesn't ask each time. */
+  private var lookedForApp = 0L
+
   fun onVisible() {
     visible = true
     stopping?.cancel()
+    updates?.let { u ->
+      val now = System.currentTimeMillis()
+      if (now - lookedForApp > LOOK_FOR_APP_MS) {
+        lookedForApp = now
+        u.lookForApp()
+      }
+    }
     if (state.value is AppState.Paired) {
       connection.start()
       // A new token or endpoint since last time reaches the bridge.
@@ -106,6 +119,9 @@ class AppViewModel @Inject constructor(
   private companion object {
     /** Longer than any ability takes: a Tasker task's 60 seconds. */
     const val ANSWER_GRACE_MILLIS = 90_000L
+
+    /** At most this often, opening the app asks GitHub for a newer release. */
+    const val LOOK_FOR_APP_MS = 6 * 60 * 60_000L
   }
 
   /** Forgets the bridge and deletes the device keys. */

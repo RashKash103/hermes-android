@@ -242,6 +242,26 @@ object AppModule {
 
   @Provides
   @Singleton
+  fun appUpdater(@ApplicationContext context: Context, client: OkHttpClient) =
+    io.github.rashkash103.hermes.update.AppUpdater(
+      context,
+      // GitHub, not the bridge: none of the bridge's client certificate or sign-in.
+      OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build(),
+      BuildConfig.VERSION_NAME,
+      BuildConfig.FLAVOR,
+    )
+
+  @Provides
+  @Singleton
+  fun updateCenter(
+    updater: io.github.rashkash103.hermes.update.AppUpdater,
+    bridge: BridgeApi,
+    settings: SettingsStore,
+    @AppScope scope: CoroutineScope,
+  ) = io.github.rashkash103.hermes.update.UpdateCenter(updater.takeIf { BuildConfig.UPDATES }, bridge, settings, scope, BuildConfig.VERSION_NAME)
+
+  @Provides
+  @Singleton
   fun pushHandler(
     @ApplicationContext context: Context,
     bridge: BridgeApi,
@@ -261,7 +281,10 @@ object AppModule {
       onScreen = foreground::isShown,
       mainSessionId = { settings.mainSessionId.first() },
       phoneAsk = { id -> io.github.rashkash103.hermes.push.PhoneAskWorker.enqueue(context, id) },
-      bridgeSaid = connection::bridgeSaid,
+      bridgeSaid = { up ->
+        connection.bridgeSaid(up)
+        io.github.rashkash103.hermes.update.UpdateNotices.hermesSaid(context, up)
+      },
     )
 
   @Provides

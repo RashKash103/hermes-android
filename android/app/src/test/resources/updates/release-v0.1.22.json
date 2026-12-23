@@ -1,0 +1,25 @@
+{
+  "html_url": "https://github.com/RashKash103/hermes-android/releases/tag/v0.1.22",
+  "tag_name": "v0.1.22",
+  "name": "Hermes v0.1.22",
+  "draft": false,
+  "prerelease": false,
+  "body": "**Full Changelog**: https://github.com/RashKash103/hermes-android/compare/v0.1.21...v0.1.22",
+  "assets": [
+    {
+      "name": "hermes-0.1.22-fcm.apk",
+      "size": 32614766,
+      "browser_download_url": "https://github.com/RashKash103/hermes-android/releases/download/v0.1.22/hermes-0.1.22-fcm.apk"
+    },
+    {
+      "name": "hermes-0.1.22-foss.apk",
+      "size": 32286986,
+      "browser_download_url": "https://github.com/RashKash103/hermes-android/releases/download/v0.1.22/hermes-0.1.22-foss.apk"
+    },
+    {
+      "name": "SHA256SUMS",
+      "size": 177,
+      "browser_download_url": "https://github.com/RashKash103/hermes-android/releases/download/v0.1.22/SHA256SUMS"
+    }
+  ]
+}

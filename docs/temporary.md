@@ -28,6 +28,10 @@ So the hermes-android plugin does it (`temporary.py`):
 - **Starting one.** A new thread's top bar has a switch, shown until anything is said in it. It
   calls `plugin.hermes-android.set_temporary` before the first message, so the first turn is
   covered too. There's no switching back.
+- **From the home screen.** The launcher icon's long-press shortcut "Temporary thread" and the
+  Hermes widget's auto-delete button open a new thread already temporary
+  (`io.github.rashkash103.hermes.action.NEW_TEMPORARY_THREAD`): the app marks it as soon as it's
+  connected, before anything can be sent.
 - **While it's open.** The phone keeps no copy of it: no transcript cache, no row in the saved
   list. `thread_flags` says `temporary` for it, and the list leaves it out, searches included.
 - **Leaving it.** Going back to the list or opening another thread calls

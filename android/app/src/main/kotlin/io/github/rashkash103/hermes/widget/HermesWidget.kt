@@ -184,6 +184,13 @@ private fun Actions(context: Context) {
     contentColor = GlanceTheme.colors.onSurface,
   )
   CircleIconButton(
+    imageProvider = ImageProvider(R.drawable.ic_auto_delete),
+    contentDescription = "New temporary thread",
+    onClick = actionStartActivity(NewThreadTile.temporaryThreadIntent(context)),
+    backgroundColor = null,
+    contentColor = GlanceTheme.colors.onSurface,
+  )
+  CircleIconButton(
     imageProvider = ImageProvider(R.drawable.ic_add),
     contentDescription = "New thread",
     onClick = actionStartActivity(NewThreadTile.newThreadIntent(context)),
@@ -193,7 +200,7 @@ private fun Actions(context: Context) {
   Spacer(GlanceModifier.width(8.dp))
 }
 
-/** A short strip: what needs the user, and the two buttons. */
+/** A short strip: what needs the user, and the buttons. */
 @Composable
 private fun Compact(context: Context, s: WidgetSnapshot) {
   Row(

@@ -121,6 +121,39 @@ class SettingsStore(private val store: DataStore<Preferences>) {
     store.edit { it[DEVELOPER] = on }
   }
 
+  /** Whether the app asks GitHub, about once a day, for a newer release of itself. This phone only. */
+  val checkUpdates: Flow<Boolean> = store.data.map { it[CHECK_UPDATES] ?: true }
+
+  suspend fun setCheckUpdates(on: Boolean) {
+    store.edit { it[CHECK_UPDATES] = on }
+  }
+
+  /** Whether a notification says so when Hermes has been out of reach a while. This phone only. */
+  val downAlerts: Flow<Boolean> = store.data.map { it[DOWN_ALERTS] ?: true }
+
+  suspend fun setDownAlerts(on: Boolean) {
+    store.edit { it[DOWN_ALERTS] = on }
+  }
+
+  /** Notices put away for good: the bridge version an older-bridge notice was dismissed for, and the release one was. */
+  val dismissedBridge: Flow<String?> = store.data.map { it[DISMISSED_BRIDGE] }
+  val dismissedRelease: Flow<String?> = store.data.map { it[DISMISSED_RELEASE] }
+
+  suspend fun dismissBridge(version: String) {
+    store.edit { it[DISMISSED_BRIDGE] = version }
+  }
+
+  suspend fun dismissRelease(version: String) {
+    store.edit { it[DISMISSED_RELEASE] = version }
+  }
+
+  /** The release a notification last told of, so each is told once. */
+  suspend fun notifiedRelease(): String? = store.data.first()[NOTIFIED_RELEASE]
+
+  suspend fun setNotifiedRelease(version: String) {
+    store.edit { it[NOTIFIED_RELEASE] = version }
+  }
+
   /** The last skin Hermes sent, so its colours are there before the gateway connects. */
   val cachedSkin: Flow<HermesSkin?> = store.data.map { p -> p[SKIN]?.let(HermesSkin::decode) }
 
@@ -232,6 +265,11 @@ class SettingsStore(private val store: DataStore<Preferences>) {
     private val THINKING_FACES = booleanPreferencesKey("thinking_faces")
     private val AUTO_FILE = booleanPreferencesKey("auto_file")
     private val DEVELOPER = booleanPreferencesKey("developer_mode")
+    private val CHECK_UPDATES = booleanPreferencesKey("check_updates")
+    private val DOWN_ALERTS = booleanPreferencesKey("down_alerts")
+    private val DISMISSED_BRIDGE = stringPreferencesKey("dismissed_bridge_behind")
+    private val DISMISSED_RELEASE = stringPreferencesKey("dismissed_release")
+    private val NOTIFIED_RELEASE = stringPreferencesKey("notified_release")
     private val PENDING_SYNC = stringSetPreferencesKey("pending_sync")
     private val HIDDEN_THREADS = stringSetPreferencesKey("hidden_threads")
 

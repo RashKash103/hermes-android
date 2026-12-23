@@ -24,6 +24,8 @@
     <!-- Hermes' phone_tasker_run runs the tasks the user allowed, by Tasker's own permission. -->
     <uses-permission android:name="net.dinglisch.android.tasker.PERMISSION_RUN_TASKS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Installing this app's own releases from GitHub (Settings → Updates), with the user's OK each time. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- A run in progress as a Live Update (Android 16). -->
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
 
@@ -105,6 +107,10 @@
                 <action android:name="com.twofortyfouram.locale.intent.action.FIRE_SETTING" />
             </intent-filter>
         </receiver>
+        <!-- Android's installer answering an update of this app. -->
+        <receiver
+            android:name=".update.InstallResult"
+            android:exported="false" />
         <!-- Allow or Don't allow on a routine's ask of this phone. -->
         <receiver
             android:name=".push.PhoneAskReceiver"

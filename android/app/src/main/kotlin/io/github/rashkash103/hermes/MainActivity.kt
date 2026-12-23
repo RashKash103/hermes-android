@@ -136,14 +136,27 @@ class MainActivity : ComponentActivity() {
       .setShortLabel(getString(R.string.new_thread))
       .setIcon(android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_shortcut_new_thread))
       .setIntent(NewThreadTile.newThreadIntent(this))
+      .setRank(0)
       .build()
-    runCatching { shortcuts.dynamicShortcuts = listOf(shortcut) }
+    val temporary = android.content.pm.ShortcutInfo.Builder(this, "temporary_thread")
+      .setShortLabel(getString(R.string.temporary_thread))
+      .setLongLabel(getString(R.string.temporary_thread_long))
+      .setIcon(android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_shortcut_temporary_thread))
+      .setIntent(NewThreadTile.temporaryThreadIntent(this))
+      .setRank(1)
+      .build()
+    runCatching { shortcuts.dynamicShortcuts = listOf(shortcut, temporary) }
   }
 
   private fun sharedOf(intent: Intent?): Shared? = intent?.let {
     // The tile and the shortcut: a new, empty thread.
     if (it.action == NewThreadTile.ACTION_NEW_THREAD) return@let Shared(null, emptyList())
     if (it.action == NewThreadTile.ACTION_NEW_VOICE_THREAD) return@let Shared(null, emptyList(), dictate = true)
+    if (it.action == NewThreadTile.ACTION_NEW_TEMPORARY_THREAD) {
+      // So the launcher ranks the shortcut by use.
+      runCatching { getSystemService(android.content.pm.ShortcutManager::class.java)?.reportShortcutUsed("temporary_thread") }
+      return@let Shared(null, emptyList(), temporary = true)
+    }
     // The phone's assistant: listening, unless Android asked for the keyboard (a hardware key, say).
     if (it.action == Intent.ACTION_ASSIST) return@let Shared(null, emptyList(), dictate = !it.getBooleanExtra(Intent.EXTRA_ASSIST_INPUT_HINT_KEYBOARD, false))
     val streams = when (it.action) {

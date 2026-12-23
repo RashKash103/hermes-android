@@ -85,6 +85,15 @@ data class SettingsUiState(
   /** Whether Hermes may run commands on this phone. */
   val deviceMode: io.github.rashkash103.hermes.data.DeviceMode = io.github.rashkash103.hermes.data.DeviceMode.Off,
   val locationMode: io.github.rashkash103.hermes.data.DeviceMode = io.github.rashkash103.hermes.data.DeviceMode.Ask,
+  /** Whether this build can update itself from GitHub (a release build). */
+  val canUpdate: Boolean = false,
+  val checkUpdates: Boolean = true,
+  /** A notification when Hermes has been out of reach a while. */
+  val downAlerts: Boolean = true,
+  val updates: io.github.rashkash103.hermes.update.UpdateState = io.github.rashkash103.hermes.update.UpdateState(),
+  /** Asking GitHub now; then what it said, if anything worth saying. */
+  val checking: Boolean = false,
+  val checked: String? = null,
 )
 
 /** What the settings screen can change. */
@@ -111,6 +120,10 @@ class SettingsActions(
   /** A tap on the app's version: seven turn developer options on. */
   val onVersionTap: () -> Unit = {},
   val onDeveloper: () -> Unit = {},
+  val onCheckUpdates: (Boolean) -> Unit = {},
+  val onDownAlerts: (Boolean) -> Unit = {},
+  val onCheckNow: () -> Unit = {},
+  val onUpdate: () -> Unit = {},
 )
 
 @HiltViewModel
@@ -120,8 +133,10 @@ class SettingsViewModel @Inject constructor(
   global: GlobalEvents,
   private val bridge: BridgeApi,
   private val gateway: Gateway,
+  private val updates: io.github.rashkash103.hermes.update.UpdateCenter,
 ) : ViewModel() {
   private val versions = MutableStateFlow(Versions(BuildConfig.VERSION_NAME))
+  private val checkingNow = MutableStateFlow(false to (null as String?))
 
   val state: StateFlow<SettingsUiState> =
     combine(settings.useHermesColors, global.state, settings.credentials, settings.thinkingStyle, settings.autoFile) { on, g, creds, thinking, file ->
@@ -131,6 +146,10 @@ class SettingsViewModel @Inject constructor(
       .combine(settings.developerMode) { s, d -> s.copy(developer = d) }
       .combine(settings.deviceMode) { s, m -> s.copy(deviceMode = m) }
       .combine(settings.locationMode) { s, m -> s.copy(locationMode = m) }
+      .combine(settings.checkUpdates) { s, on -> s.copy(checkUpdates = on, canUpdate = BuildConfig.UPDATES) }
+      .combine(settings.downAlerts) { s, on -> s.copy(downAlerts = on) }
+      .combine(updates.state) { s, u -> s.copy(updates = u) }
+      .combine(checkingNow) { s, (busy, said) -> s.copy(checking = busy, checked = said) }
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState(loaded = false))
 
   init {
@@ -186,6 +205,32 @@ class SettingsViewModel @Inject constructor(
       sync.changed("thinking_faces")
     }
   }
+
+  fun setCheckUpdates(on: Boolean) {
+    viewModelScope.launch { settings.setCheckUpdates(on) }
+  }
+
+  fun setDownAlerts(on: Boolean) {
+    viewModelScope.launch { settings.setDownAlerts(on) }
+  }
+
+  /** Asks GitHub now, and says what it found. */
+  fun checkNow() {
+    if (checkingNow.value.first) return
+    checkingNow.value = true to null
+    viewModelScope.launch {
+      val said = try {
+        if (updates.checkApp() == null) "This is the newest version." else null
+      } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+      } catch (_: Exception) {
+        "Couldn't reach GitHub. Try again later."
+      }
+      checkingNow.value = false to said
+    }
+  }
+
+  fun update() = updates.install()
 
   fun setAutoFile(on: Boolean) {
     viewModelScope.launch {
@@ -243,6 +288,7 @@ fun SettingsRoute(
     onBack,
     SettingsActions(viewModel::setUseHermesColors, viewModel::setThinkingWords, viewModel::setThinkingFaces, viewModel::setAutoFile, onUnpair, onDevices, onMemory, onUsage, onLearning, onSoul, onExtensions, onActivity,
       onApiKeys = onApiKeys, onVoice = onVoice, onBoard = onBoard, onDesktop = onDesktop, onPhoneDevice = onPhoneDevice, onAssistant = openAssistant, onVersionTap = { viewModel.tapVersion(say) }, onDeveloper = onDeveloper,
+      onCheckUpdates = viewModel::setCheckUpdates, onDownAlerts = viewModel::setDownAlerts, onCheckNow = viewModel::checkNow, onUpdate = viewModel::update,
     ),
     certificate = { ClientCertificateSection(Modifier.padding(bottom = 16.dp)) },
     assistant = assistant,
@@ -424,15 +470,69 @@ fun SettingsScreen(
         ) { Text("Developer options") }
       }
       certificate()
+      SectionHeader("Notices and updates")
+      val updateRows = if (state.canUpdate) 3 else 1
+      SegmentedListItem(
+        checked = state.downAlerts,
+        onCheckedChange = actions.onDownAlerts,
+        shapes = ListItemDefaults.segmentedShapes(index = 0, count = updateRows),
+        supportingContent = { Text("A notification once your bridge has said Hermes is down for ${io.github.rashkash103.hermes.update.UpdateNotices.DOWN_ALERT_MINUTES} minutes.") },
+        trailingContent = { Switch(checked = state.downAlerts, onCheckedChange = null) },
+        modifier = Modifier.testTag("settings-down-alerts"),
+      ) { Text("Tell me when Hermes is down") }
+      if (state.canUpdate) {
+        SegmentedListItem(
+          checked = state.checkUpdates,
+          onCheckedChange = actions.onCheckUpdates,
+          shapes = ListItemDefaults.segmentedShapes(index = 1, count = updateRows),
+          supportingContent = { Text("Once a day, from this app's releases on GitHub. Updates install only with your OK.") },
+          trailingContent = { Switch(checked = state.checkUpdates, onCheckedChange = null) },
+          modifier = Modifier.testTag("settings-check-updates"),
+        ) { Text("Look for app updates") }
+        val release = state.updates.release
+        val download = state.updates.download
+        SegmentedListItem(
+          onClick = if (release != null) actions.onUpdate else actions.onCheckNow,
+          enabled = !state.checking && download !is io.github.rashkash103.hermes.update.UpdateDownload.Running,
+          shapes = ListItemDefaults.segmentedShapes(index = 2, count = updateRows),
+          leadingContent = { Icon(painterResource(R.drawable.ic_download), null) },
+          supportingContent = {
+            Text(
+              when {
+                download is io.github.rashkash103.hermes.update.UpdateDownload.Running -> "Downloading… ${(download.progress * 100).toInt()}%"
+                download is io.github.rashkash103.hermes.update.UpdateDownload.Failed -> download.reason
+                download == io.github.rashkash103.hermes.update.UpdateDownload.NeedsPermission -> "Allow this app to install updates, from the banner on Threads."
+                release != null -> "Hermes ${release.version} is out. Tap to download and install it."
+                state.checking -> "Asking GitHub…"
+                else -> state.checked ?: "You're on ${state.versions?.app ?: "this version"}."
+              },
+            )
+          },
+          modifier = Modifier.padding(bottom = 16.dp).testTag("settings-update-now"),
+        ) { Text(if (release != null) "Update to ${release.version}" else "Check now") }
+      } else {
+        Spacer(Modifier.height(16.dp))
+      }
       state.versions?.let { v ->
         SectionHeader("About")
         val rows = listOf("App" to v.app, "Bridge" to v.bridge, "Hermes" to v.hermes)
+        val behind = state.updates.behind
         rows.forEachIndexed { i, (name, version) ->
           SegmentedListItem(
             onClick = if (name == "App") actions.onVersionTap else ({}),
             enabled = name == "App",
             colors = ListItemDefaults.colors(disabledContentColor = MaterialTheme.colorScheme.onSurface),
             shapes = ListItemDefaults.segmentedShapes(index = i, count = rows.size),
+            supportingContent = if (name == "Bridge" && behind != null) {
+              {
+                Text(
+                  "Older than this app. " + if (behind.missing.isEmpty()) "Update it to match." else "Waiting on its update: ${behind.missing.joinToString(", ")}.",
+                  modifier = Modifier.testTag("settings-bridge-behind"),
+                )
+              }
+            } else {
+              null
+            },
             trailingContent = { Text(version ?: "…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) },
             modifier = Modifier.testTag("settings-version-${name.lowercase()}"),
           ) { Text(name) }

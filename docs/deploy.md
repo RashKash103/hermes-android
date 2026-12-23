@@ -379,7 +379,9 @@ The bridge also tells phones when Hermes goes and comes back (`status`, state `d
 and nothing else): `down` as it stops on SIGTERM, or once Hermes hasn't answered for about half a
 minute, and `up` when it can reach Hermes again. The app shows no notification for it. It says
 "Hermes is restarting" instead of a connection error, and reconnects as soon as `up` arrives. A
-crash or a lost node can't say `down`, so then the app falls back to its usual retrying.
+crash or a lost node can't say `down`, so then the app falls back to its usual retrying. If no
+`up` has come 10 minutes after a `down`, the app posts one notification, "Hermes is still down",
+cleared when `up` arrives (Settings > Notices and updates turns it off).
 
 ### A client certificate (mutual TLS)
 

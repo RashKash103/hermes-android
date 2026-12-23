@@ -488,15 +488,17 @@ fun SettingsNoSkin() = HermesTheme(dynamicColor = false) {
   SettingsScreen(SettingsUiState(bridgeUrl = "https://hermes-bridge.example.com"), null, SettingsActions(), assistant = false)
 }
 
-/** All of Settings, down to About's versions. */
+/** All of Settings, down to About's versions: a release build with a newer app out, and a bridge behind. */
 @PreviewTest
-@Preview(name = "light", device = "spec:width=411dp,height=1700dp")
+@Preview(name = "light", device = "spec:width=411dp,height=2500dp")
 @Composable
 fun SettingsAbout() = HermesTheme(dynamicColor = false) {
   SettingsScreen(
     SettingsUiState(
       bridgeUrl = "https://hermes-bridge.example.com",
-      versions = io.github.rashkash103.hermes.data.Versions("0.1.6", "0.1.6", null),
+      versions = io.github.rashkash103.hermes.data.Versions("0.1.22", "v0.1.20", null),
+      canUpdate = true,
+      updates = previewUpdates(),
     ),
     null,
     SettingsActions(),
@@ -1845,6 +1847,52 @@ fun VoiceSettings() = HermesTheme(dynamicColor = false) {
     initialEdits = mapOf("voice.voice_chat_mode" to "gpt-live", "voice.gpt_live.voice" to "marin"),
   )
 }
+
+/** Voice setup, speaking: OpenAI picked, its voice being played before it's saved. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun VoiceSettingsSample() = HermesTheme(dynamicColor = false) {
+  io.github.rashkash103.hermes.ui.admin.VoiceSettingsScreen(
+    io.github.rashkash103.hermes.ui.admin.Loadable.Ready(voicePreviewState()),
+    onBack = {}, onRefresh = {}, busy = false, onSave = { _, _, _ -> },
+    initialEdits = mapOf("voice.voice_chat_mode" to "gpt-live", "tts.provider" to "openai", "tts.openai.voice" to "nova"),
+    initialStep = 2,
+    samples = io.github.rashkash103.hermes.ui.admin.VoiceSamples(
+      io.github.rashkash103.hermes.ui.admin.SampleState(playing = io.github.rashkash103.hermes.ui.admin.SampleState.key("openai", "nova")), { _, _ -> }, {},
+    ),
+  )
+}
+
+/** A newer app on GitHub, and a bridge older than this app, over the thread list. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun UpdateBanners() = HermesTheme(dynamicColor = false) {
+  androidx.compose.material3.Surface {
+    androidx.compose.foundation.layout.Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp)) {
+      io.github.rashkash103.hermes.ui.components.UpdateBanners(previewUpdates(), {}, {}, {}, {})
+      io.github.rashkash103.hermes.ui.components.UpdateBanners(
+        previewUpdates().copy(download = io.github.rashkash103.hermes.update.UpdateDownload.Running(0.42f), showBehind = false), {}, {}, {}, {},
+      )
+      io.github.rashkash103.hermes.ui.components.UpdateBanners(
+        previewUpdates().copy(download = io.github.rashkash103.hermes.update.UpdateDownload.Failed("The download doesn't match the release's checksum, so it wasn't installed."), showBehind = false),
+        {}, {}, {}, {},
+      )
+    }
+  }
+}
+
+private fun previewUpdates() = io.github.rashkash103.hermes.update.UpdateState(
+  behind = io.github.rashkash103.hermes.data.BridgeFeatures.behind("v0.1.20", "0.1.22"),
+  release = io.github.rashkash103.hermes.data.AppRelease(
+    io.github.rashkash103.hermes.data.Release(0, 1, 23), "https://github.com/RashKash103/hermes-android/releases/tag/v0.1.23", "",
+    io.github.rashkash103.hermes.data.AppRelease.Asset("hermes-0.1.23-foss.apk", "https://github.com/x.apk", 1),
+    io.github.rashkash103.hermes.data.AppRelease.Asset("SHA256SUMS", "https://github.com/SHA256SUMS", 1),
+  ),
+  showBehind = true,
+  showRelease = true,
+)
 
 /** Voice setup, the review: GPT-Live with its key replaced, Gemini still without one. */
 @PreviewTest

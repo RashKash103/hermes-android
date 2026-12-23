@@ -124,6 +124,8 @@ fun ThreadRoute(
   sharedFiles: List<String> = emptyList(),
   /** Start dictating as soon as the composer is ready. */
   dictate: Boolean = false,
+  /** Make this new thread temporary as soon as it's open. */
+  temporary: Boolean = false,
   onOpenSubagent: (sessionId: String, Subagent) -> Unit = { _, _ -> },
   onReviewMemory: (() -> Unit)? = null,
   /** Opens another thread, e.g. a branch just made from this one. */
@@ -144,6 +146,15 @@ fun ThreadRoute(
     onPauseOrDispose { viewModel.setOnScreen(false) }
   }
   val state by viewModel.state.collectAsStateWithLifecycle()
+  // Once: a rotation or fold doesn't ask again, nor does a thread already under way.
+  var madeTemporary by rememberSaveable { mutableStateOf(false) }
+  val canMakeTemporary = state.canBeTemporary && state.connection == ConnectionState.Connected
+  LaunchedEffect(temporary, canMakeTemporary) {
+    if (temporary && !madeTemporary && canMakeTemporary) {
+      madeTemporary = true
+      viewModel.makeTemporary()
+    }
+  }
   val pinned by viewModel.pinned.collectAsStateWithLifecycle()
   var callAsked by remember { mutableStateOf(false) }
   val starred by viewModel.starred.collectAsStateWithLifecycle()

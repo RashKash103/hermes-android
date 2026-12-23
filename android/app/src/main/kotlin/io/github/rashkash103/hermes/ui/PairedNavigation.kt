@@ -146,6 +146,8 @@ data class ThreadKey(
   val shareId: Long? = null,
   /** A new thread that opens listening for dictation. */
   val dictate: Boolean = false,
+  /** A new thread made temporary as it opens. */
+  val temporary: Boolean = false,
   /** What the list called it, shown until the thread is read. */
   val title: String? = null,
 ) : NavKey
@@ -264,7 +266,7 @@ private fun PairedNavigationContent(
   LaunchedEffect(shared) {
     if (shared == null) return@LaunchedEffect
     tab = Tab.Threads
-    open(ThreadKey(null, draft = shared.draft, files = shared.files, shareId = System.nanoTime(), dictate = shared.dictate))
+    open(ThreadKey(null, draft = shared.draft, files = shared.files, shareId = System.nanoTime(), dictate = shared.dictate, temporary = shared.temporary))
     onShared()
   }
   NotificationPermission()
@@ -454,6 +456,7 @@ private fun PairedDisplay(
           initialText = key.draft.orEmpty(),
           sharedFiles = key.files,
           dictate = key.dictate,
+          temporary = key.temporary,
           onBack = pop,
           onUnpair = askUnpair,
           onOpenSubagent = { session, agent -> push(SubagentKey(session, agent.id, agent.goal)) },

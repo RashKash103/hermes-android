@@ -15,6 +15,20 @@ Tag a commit whose `android` and `e2e` runs passed on main: the release workflow
 doesn't test. The e2e workflow runs the minified build (the release as R8 shrinks it, debug-signed,
 allowed plain HTTP to the emulator's host), so shrinking problems show up there first.
 
+## In-app updates
+
+Release builds look for a newer release once a day (Settings > Notices and updates, on by default)
+and when the app comes to the front, at most every 6 hours. They ask only
+`api.github.com/repos/RashKash103/hermes-android/releases/latest`, skipping drafts and
+pre-releases. Update downloads the APK for the installed flavor (`hermes-<version>-<flavor>.apk`)
+from the release, from GitHub's own hosts only, checks it against the release's `SHA256SUMS`, and
+hands it to Android's package installer, which asks before installing. Android installs it only if
+it's signed with the same key. Debug and minified builds never check.
+
+The app also compares the bridge's version (`GET /v1/about`) with its own. When the bridge is
+older, it lists what won't work until the bridge is updated, from `BridgeFeatures.ADDED` in
+`data/Updates.kt`. Add a line there when a release's app needs that release's bridge.
+
 ## Versions
 
 The tag sets the app's version: `v1.2.3` gives versionName `1.2.3` and versionCode `1002003`
