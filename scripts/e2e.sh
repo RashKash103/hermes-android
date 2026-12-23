@@ -1305,6 +1305,7 @@ return 0
 
 STEPS+=("Hermes runs a Tasker task you allowed, and gets its answer")
 step_46() {
+go_to settings
 sleep 2
 for _ in 1 2 3 4; do adb shell input swipe 540 700 540 1900 150; done
 scroll_to "Hermes on this phone"
