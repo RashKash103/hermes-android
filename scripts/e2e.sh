@@ -496,6 +496,8 @@ PY
   adb shell run-as "$package" rm -rf files/chat-images files/threads
   adb shell monkey -p "$package" 1 >/dev/null 2>&1
   wait_for 'text="Search threads"' 60
+  # Its saved copy of the list went too: the rows come once Hermes answers.
+  wait_for 'text="7740"' 60
   tap "7740"
   wait_for "You said: 7740" 60
   wait_for 'content-desc="Picture you sent"' 30
