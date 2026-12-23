@@ -398,13 +398,36 @@ class AdminViewModel @Inject constructor(
   /** Hermes' voice settings, for the Voice screen. */
   val voice: StateFlow<Loadable<VoiceState>> = _voice.asStateFlow()
 
-  fun loadVoice() = load(_voice) { repo.voiceSettings().let { (settings, managed) -> VoiceState(settings, edits.installer(), managed) } }
+  fun loadVoice() = load(_voice) {
+    val (settings, managed) = repo.voiceSettings()
+    // An older plugin without Hermes' keys still has its voice settings.
+    val keys = runCatching { repo.hermesKeys() }.getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it else emptyList() }
+    VoiceState(settings, edits.installer(), managed, keys)
+  }
 
-  /** Saves (or proposes) voice setting changes, after biometrics. */
-  fun setVoice(request: InstallRequest, onDone: () -> Unit = {}) {
-    val proposes = (_voice.value as? Loadable.Ready)?.value?.installer?.proposes == true
+  /**
+   * Saves (or proposes) the voice setup: [settings] and the picked providers' [keys], as one change
+   * after biometrics. A bridge too old to take keys with voice settings gets the keys first, on their own.
+   */
+  fun setVoice(settings: Map<String, String>, keys: Map<String, String>, onDone: () -> Unit = {}) {
+    val info = (_voice.value as? Loadable.Ready)?.value?.installer ?: return
+    val requests = if (info.voiceKeys || keys.isEmpty()) {
+      listOf(InstallRequest.voice(settings, keys))
+    } else {
+      listOf(InstallRequest.hermesKeys(keys)) + (InstallRequest.voice(settings)?.let(::listOf) ?: emptyList())
+    }
+    if (requests.any { it == null }) return
     viewModelScope.launch {
-      if (edit("Saved. Hermes uses them from its next call.", ::loadVoice) { edits.install(request, proposes) }) onDone()
+      for ((i, r) in requests.withIndex()) {
+        val last = i == requests.lastIndex
+        if (!edit(if (keys.isEmpty()) "Saved. Hermes uses them from its next call." else "Saved. Hermes uses a new key from its next restart.", if (last) ::loadVoice else ({})) {
+            edits.install(r!!, info.proposes)
+          }
+        ) {
+          return@launch
+        }
+      }
+      onDone()
     }
   }
 

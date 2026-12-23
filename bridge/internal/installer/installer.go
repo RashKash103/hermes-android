@@ -232,12 +232,25 @@ func (r Request) validateHermesKeys() error {
 const MaxSettings = 24
 
 // validateVoice checks a request for Hermes' voice settings: settings on the list, and nothing else.
+// It may carry Hermes' own keys too, as a kind hermes request does, so a provider and its key go
+// as one change.
 func (r Request) validateVoice() error {
-	if r.Action != ActionSet || len(r.Settings) == 0 {
-		return errors.New("voice takes only set, with at least one setting")
+	if r.Action != ActionSet || len(r.Settings)+len(r.Keys) == 0 {
+		return errors.New("voice takes only set, with at least one setting or key")
 	}
-	if r.Name != "" || r.URL != "" || r.Command != "" || len(r.Args) > 0 || r.Source != "" || r.Ref != "" || r.Key != "" || r.KeyEnv != "" || len(r.Keys) > 0 {
-		return errors.New("voice takes only settings")
+	if r.Name != "" || r.URL != "" || r.Command != "" || len(r.Args) > 0 || r.Source != "" || r.Ref != "" || r.Key != "" || r.KeyEnv != "" {
+		return errors.New("voice takes only settings and Hermes' keys")
+	}
+	if len(r.Keys) > MaxPluginKeys {
+		return fmt.Errorf("at most %d keys at once", MaxPluginKeys)
+	}
+	for name, value := range r.Keys {
+		if err := hermesplugin.HermesKeyName(name); err != nil {
+			return err
+		}
+		if value == "" || len(value) > keys.MaxValue || strings.ContainsAny(value, "\r\n") {
+			return fmt.Errorf("%s is empty, too long, or spans lines", name)
+		}
 	}
 	if len(r.Settings) > MaxSettings {
 		return fmt.Errorf("at most %d settings at once", MaxSettings)

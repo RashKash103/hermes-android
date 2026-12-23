@@ -143,14 +143,16 @@ func HermesKeyName(name string) error {
 
 // VoiceSetting is one of Hermes' voice settings the phone may change (voice_settings.json).
 type VoiceSetting struct {
-	Key      string   `json:"key"`
-	Group    string   `json:"group"`
-	Label    string   `json:"label"`
-	Default  string   `json:"default"`
-	Choices  []string `json:"choices"`
-	Suggest  []string `json:"suggest"`
-	When     string   `json:"when"`
-	Language bool     `json:"language"`
+	Key     string   `json:"key"`
+	Group   string   `json:"group"`
+	Label   string   `json:"label"`
+	Default string   `json:"default"`
+	Choices []string `json:"choices"`
+	Suggest []string `json:"suggest"`
+	When    string   `json:"when"`
+	// More is the provider's page listing every voice, for the app to link to.
+	More     string `json:"more"`
+	Language bool   `json:"language"`
 }
 
 var voiceSettings = sync.OnceValue(func() []VoiceSetting {

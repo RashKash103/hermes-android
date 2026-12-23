@@ -100,7 +100,7 @@ needs another's screen or data (`prev`, `needs_of`) brings it along. It takes a 
 emulator that's already running: no need to wipe it first.
 
 ```sh
-ANDROID_SERIAL=emulator-5554 E2E_ONLY="voice settings|on this phone" scripts/e2e.sh
+ANDROID_SERIAL=emulator-5554 E2E_ONLY="voice setup|on this phone" scripts/e2e.sh
 ```
 
 A new step is a function after the others, with its title in `STEPS`; give it a start in

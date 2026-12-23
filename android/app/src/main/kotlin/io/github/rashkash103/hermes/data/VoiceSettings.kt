@@ -22,6 +22,8 @@ data class VoiceSetting(
   /** Shown only while tts.provider is this one. */
   val whenProvider: String? = null,
   val language: Boolean = false,
+  /** The provider's page listing every voice (https), when there's more than [suggest]. */
+  val more: String? = null,
 ) {
   /** What it's set to, or Hermes' default when it isn't. */
   val current: String get() = value.ifBlank { default }
@@ -41,6 +43,7 @@ data class VoiceSetting(
         suggest = list("suggest"),
         whenProvider = str("when"),
         language = (o["language"] as? JsonPrimitive)?.booleanOrNull == true,
+        more = str("more")?.takeIf { it.startsWith("https://") },
       )
     }
 

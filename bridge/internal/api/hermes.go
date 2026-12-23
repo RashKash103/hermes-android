@@ -274,5 +274,6 @@ func (s *Server) installerInfo(w http.ResponseWriter, _ *http.Request) {
 	}
 	d := s.Installer.Describe()
 	kt, ok := s.Installer.(installer.KeyTaker)
-	writeJSON(w, http.StatusOK, map[string]any{"installer": d, "mcp_toggle": d != "hermes", "keys": ok && kt.TakesKeys()})
+	// voice_keys: a voice request may carry Hermes' keys too, so a provider and its key are one change.
+	writeJSON(w, http.StatusOK, map[string]any{"installer": d, "mcp_toggle": d != "hermes", "keys": ok && kt.TakesKeys(), "voice_keys": true})
 }

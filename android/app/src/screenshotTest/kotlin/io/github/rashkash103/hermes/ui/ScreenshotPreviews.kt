@@ -1804,29 +1804,53 @@ fun UnpairSecondStep() = HermesTheme(dynamicColor = false) {
   io.github.rashkash103.hermes.ui.settings.UnpairConfirm(onDismiss = {}, onUnpair = {}, initialStep = 2, initialTyped = "unpair")
 }
 
-/** Voice settings: a GPT-Live call with one change waiting to be saved. */
+private fun voicePreviewState(): io.github.rashkash103.hermes.ui.admin.VoiceState {
+  fun s(key: String, group: String, label: String, value: String, default: String, choices: List<String> = emptyList(), suggest: List<String> = emptyList(), whenProvider: String? = null, language: Boolean = false, more: String? = null) =
+    io.github.rashkash103.hermes.data.VoiceSetting(key, group, label, value, default, choices, suggest, whenProvider, language, more)
+  fun k(name: String, set: Boolean) = io.github.rashkash103.hermes.data.HermesKey(name, "voice", set, if (set) "f3ab-f2a6" else null)
+  return io.github.rashkash103.hermes.ui.admin.VoiceState(
+    listOf(
+      s("voice.voice_chat_mode", "call", "How calls run", "chained", "auto", listOf("auto", "chained", "gpt-live", "grok-live", "gemini-live", "elevenlabs-live")),
+      s(
+        "voice.gpt_live.voice", "call", "GPT-Live's voice", "", "cedar",
+        suggest = listOf("marin", "cedar", "quartz", "ripple", "vesper", "willow", "stone", "gleam", "meridian", "bossa", "tempo", "beacon", "delta", "cinder"),
+        more = "https://platform.openai.com/docs/guides/realtime",
+      ),
+      s("voice.grok_live.voice", "call", "Grok's voice", "", "ara"),
+      s("tts.provider", "speak", "Hermes' voice comes from", "edge", "edge", listOf("edge", "openai", "elevenlabs", "gemini", "kittentts")),
+      s("tts.openai.voice", "speak", "OpenAI voice", "", "", suggest = listOf("alloy", "nova", "sage"), whenProvider = "openai"),
+      s("tts.edge.voice", "speak", "Edge voice", "", "en-US-AriaNeural", whenProvider = "edge"),
+      s("stt.provider", "hear", "Hermes hears you with", "local", "local", listOf("local", "groq", "openai")),
+      s("stt.language", "hear", "Language you speak", "", "en", language = true),
+    ),
+    io.github.rashkash103.hermes.data.InstallerInfo(installer = "plugin:hermes-android", keys = true, voiceKeys = true),
+    keys = listOf(k("VOICE_TOOLS_OPENAI_KEY", true), k("OPENAI_API_KEY", false), k("XAI_API_KEY", true), k("GROQ_API_KEY", false), k("GEMINI_API_KEY", false), k("ELEVENLABS_API_KEY", false)),
+  )
+}
+
+/** Voice setup, calls: GPT-Live picked, its voices listed, its key already set so not asked for. */
 @PreviewTest
 @PhonePreviews
 @Composable
 fun VoiceSettings() = HermesTheme(dynamicColor = false) {
-  fun s(key: String, group: String, label: String, value: String, default: String, choices: List<String> = emptyList(), suggest: List<String> = emptyList(), whenProvider: String? = null) =
-    io.github.rashkash103.hermes.data.VoiceSetting(key, group, label, value, default, choices, suggest, whenProvider)
   io.github.rashkash103.hermes.ui.admin.VoiceSettingsScreen(
-    io.github.rashkash103.hermes.ui.admin.Loadable.Ready(
-      io.github.rashkash103.hermes.ui.admin.VoiceState(
-        listOf(
-          s("voice.voice_chat_mode", "call", "How calls run", "gpt-live", "auto", listOf("auto", "chained", "gpt-live", "grok-live", "gemini-live", "elevenlabs-live")),
-          s("voice.gpt_live.voice", "call", "GPT-Live's voice", "", "cedar", suggest = listOf("cedar", "marin", "ash", "coral")),
-          s("tts.provider", "speak", "Hermes' voice comes from", "openai", "edge", listOf("edge", "openai", "elevenlabs", "gemini")),
-          s("tts.openai.voice", "speak", "OpenAI voice", "nova", "", whenProvider = "openai"),
-          s("tts.edge.voice", "speak", "Edge voice", "", "en-US-AriaNeural", whenProvider = "edge"),
-          s("stt.provider", "hear", "Hermes hears you with", "", "local", listOf("local", "groq", "openai")),
-        ),
-        io.github.rashkash103.hermes.data.InstallerInfo(installer = "hermes", keys = true),
-      ),
-    ),
-    onBack = {}, onRefresh = {}, busy = false, onSave = { _, _ -> },
-    initialEdits = mapOf("voice.gpt_live.voice" to "marin"),
+    io.github.rashkash103.hermes.ui.admin.Loadable.Ready(voicePreviewState()),
+    onBack = {}, onRefresh = {}, busy = false, onSave = { _, _, _ -> },
+    initialEdits = mapOf("voice.voice_chat_mode" to "gpt-live", "voice.gpt_live.voice" to "marin"),
+  )
+}
+
+/** Voice setup, the review: GPT-Live with its key replaced, Gemini still without one. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun VoiceSettingsReview() = HermesTheme(dynamicColor = false) {
+  io.github.rashkash103.hermes.ui.admin.VoiceSettingsScreen(
+    io.github.rashkash103.hermes.ui.admin.Loadable.Ready(voicePreviewState()),
+    onBack = {}, onRefresh = {}, busy = false, onSave = { _, _, _ -> },
+    initialEdits = mapOf("voice.voice_chat_mode" to "gpt-live", "voice.gpt_live.voice" to "marin", "tts.provider" to "gemini"),
+    initialTyped = mapOf("VOICE_TOOLS_OPENAI_KEY" to "sk-test"),
+    initialStep = 3,
   )
 }
 

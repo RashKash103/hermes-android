@@ -72,6 +72,13 @@ data class InstallRequest(
     fun voice(settings: Map<String, String>): InstallRequest? =
       settings.takeIf { it.isNotEmpty() && it.size <= 24 }?.let { InstallRequest(Kind.VOICE, Action.SET, "", settings = it) }
 
+    /** Voice settings and the keys of the providers they pick, as one change (InstallerInfo.voiceKeys). */
+    fun voice(settings: Map<String, String>, keys: Map<String, String>): InstallRequest? {
+      if (keys.isEmpty()) return voice(settings)
+      if (settings.size > 24) return null
+      return InstallRequest(Kind.VOICE, Action.SET, "", settings = settings).withKeys(keys)?.takeIf { it.keys.size == keys.size }
+    }
+
     fun validName(name: String) = NAME.matches(name)
 
     /**
@@ -117,6 +124,8 @@ data class InstallerInfo(
   @SerialName("mcp_toggle") val mcpToggle: Boolean = false,
   /** Whether a new server may carry an API key. */
   val keys: Boolean = false,
+  /** Whether a voice request may carry Hermes' keys too, so a provider and its key are one change. */
+  @SerialName("voice_keys") val voiceKeys: Boolean = false,
 ) {
   /** Changes go for review somewhere rather than into Hermes right away. */
   val proposes: Boolean get() = installer.startsWith("plugin:")

@@ -79,9 +79,21 @@ func (h *Hermes) Install(ctx context.Context, r Request) (Result, error) {
 		}
 		return Result{Status: StatusApplied, Message: "Saved. Hermes uses a new key from its next restart."}, nil
 	case r.Kind == KindVoice:
-		res, err := h.saveKeys(ctx, c, "plugin.hermes-android.set_voice_settings", map[string]any{"values": r.Settings}, len(r.Settings))
-		if err != nil || res.Status == StatusFailed {
-			return res, err
+		// The providers' keys first: settings that name a provider are no use without its key.
+		if len(r.Keys) > 0 {
+			res, err := h.saveKeys(ctx, c, "plugin.hermes-android.set_hermes_keys", map[string]any{"values": r.Keys}, len(r.Keys))
+			if err != nil || res.Status == StatusFailed {
+				return res, err
+			}
+		}
+		if len(r.Settings) > 0 {
+			res, err := h.saveKeys(ctx, c, "plugin.hermes-android.set_voice_settings", map[string]any{"values": r.Settings}, len(r.Settings))
+			if err != nil || res.Status == StatusFailed {
+				return res, err
+			}
+		}
+		if len(r.Keys) > 0 {
+			return Result{Status: StatusApplied, Message: "Saved. Hermes uses a new key from its next restart."}, nil
 		}
 		return Result{Status: StatusApplied, Message: "Saved. Hermes uses them from its next call."}, nil
 	case r.Kind == KindMCP && r.Action == ActionRemove:

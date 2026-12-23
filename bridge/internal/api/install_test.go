@@ -354,7 +354,19 @@ func TestVoiceSettings(t *testing.T) {
 	if e.fake.VoiceSetting("voice.voice_chat_mode") != "gpt-live" || e.fake.VoiceSetting("voice.gpt_live.voice") != "marin" {
 		t.Fatal("Hermes didn't save the settings")
 	}
+	// A provider and its key, as one change: the key is saved, never logged.
+	both := map[string]any{"kind": "voice", "action": "set", "settings": map[string]string{"tts.provider": "openai"},
+		"keys": map[string]string{"VOICE_TOOLS_OPENAI_KEY": "sk-voice-1"}}
+	if res, body := d.doApproval("POST", "/v1/hermes/install", both); res.StatusCode != http.StatusOK {
+		t.Fatalf("%d %s", res.StatusCode, body)
+	}
+	if e.fake.VoiceSetting("tts.provider") != "openai" || e.fake.PluginEnv("VOICE_TOOLS_OPENAI_KEY") != "sk-voice-1" {
+		t.Fatal("Hermes didn't save the provider and its key")
+	}
 	for _, bad := range []map[string]any{
+		{"kind": "voice", "action": "set", "keys": map[string]string{"HERMES_YOLO_MODE": "1"}},
+		{"kind": "voice", "action": "set", "keys": map[string]string{"OPENAI_BASE_URL": "https://x"}},
+		{"kind": "voice", "action": "set", "keys": map[string]string{"VOICE_TOOLS_OPENAI_KEY": "a\nb"}},
 		{"kind": "voice", "action": "set", "settings": map[string]string{"approvals.mode": "off"}},
 		{"kind": "voice", "action": "set", "settings": map[string]string{"stt.provider": "local_command"}},
 		{"kind": "voice", "action": "set", "settings": map[string]string{"tts.edge.voice": "../x"}},
@@ -370,6 +382,9 @@ func TestVoiceSettings(t *testing.T) {
 	log, _ := e.store.AuditLog(context.Background(), 50)
 	found := false
 	for _, a := range log {
+		if strings.Contains(a.Detail, "sk-voice-1") {
+			t.Fatalf("audit holds a key: %s", a.Detail)
+		}
 		if strings.Contains(a.Detail, "voice.voice_chat_mode=gpt-live") && a.RequestID == "Hermes' voice" {
 			found = true
 		}

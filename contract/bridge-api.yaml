@@ -705,6 +705,7 @@ paths:
                   installer: { type: string, description: "hermes, or plugin:<id>" }
                   mcp_toggle: { type: boolean, description: "whether MCP servers can be switched on and off" }
                   keys: { type: boolean, description: "whether a new server may carry an API key" }
+                  voice_keys: { type: boolean, description: "whether a voice request may carry Hermes' own keys too" }
         "401": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
   /v1/progress/{ref}:

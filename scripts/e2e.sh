@@ -1064,20 +1064,34 @@ wait_for 'text="API keys"' 15
 return 0
 }
 
-STEPS+=("Voice settings: GPT-Live for calls, saved with biometrics")
+STEPS+=("Voice setup: GPT-Live for calls with its key, one change saved with biometrics")
 step_36() {
 scroll_to "Voice"
 tap "Voice"
-wait_for 'text="How calls run"' 30
-wait_for "Hermes picks" 15
+wait_for 'text="How should calls with Hermes run?"' 30
+# Picking GPT-Live opens its own voice and key, and nothing of the other engines'.
 tap "GPT-Live"
-wait_for 'text="Save 1 change"' 10
-tap "Save 1 change"
-# The biometric prompt covers the button, so touch until Hermes' saved value is read back: the
-# call mode it saved, not just what was tapped.
+wait_for 'text="OpenAI, for voice"' 15
+grep -qF "Grok's voice" <<<"$(dump)" && fail "another engine's settings show"
+tap "OpenAI, for voice"
+# A password field shows dots, so type_text can't check it: the fingerprint does.
+sleep 1
+adb shell input text "sk-test"
+wait_for "Fingerprint f3ab-f2a6" 15
+tap "Next"
+wait_for 'text="What turns your speech into text?"' 15
+wait_for "GPT-Live hears and speaks for itself" 10
+tap "Next"
+wait_for 'text="What should Hermes sound like?"' 15
+tap "Review"
+wait_for 'text="Ready to save?"' 15
+wait_for "New key, fingerprint f3ab-f2a6" 10
+tap "Save 2 changes"
+# The biometric prompt covers the button, so touch until Hermes' saved values are read back: the
+# setup starts over on calls, with GPT-Live now picked and its key set.
 deadline=$((SECONDS + 60))
-until screen=$(dump); grep -qF "OpenAI's live voice talks with you" <<<"$screen" && ! grep -qF 'text="Save 1 change"' <<<"$screen"; do
-  ((SECONDS < deadline)) || fail "the voice setting wasn't saved"
+until grep -qF "Set (VOICE_TOOLS_OPENAI_KEY) · f3ab-f2a6" <<<"$(dump)"; do
+  ((SECONDS < deadline)) || fail "the voice setup wasn't saved"
   adb emu finger touch 1 >/dev/null 2>&1 || true
   sleep 2
 done
@@ -1415,7 +1429,7 @@ start_of() {
       "A plugin from Hermes' catalog"* | "Searching what's installed"* | "A plugin's key"*) echo prev ;;
     "A picture made"*) echo library ;;
     "Sign Hermes in to an OAuth"* | "An MCP server, added"*) echo extensions ;;
-    "Hermes' usage"* | "Hermes' kanban"* | "Hermes' desktop"* | "Hermes' soul"* | "An API key"* | "Voice settings"* | \
+    "Hermes' usage"* | "Hermes' kanban"* | "Hermes' desktop"* | "Hermes' soul"* | "An API key"* | "Voice setup"* | \
       "Seven taps"* | "Unpairing asks"* | "Activity:"* | "Hermes on this phone"* | "Memory to review"* | \
       "Hermes runs a Tasker task"*) echo settings ;;
     *) echo thread ;;

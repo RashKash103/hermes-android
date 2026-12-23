@@ -325,6 +325,9 @@ func (s *Server) installCall(method string, params json.RawMessage) (any, *rpcEr
 			if v.When != "" {
 				row["when"] = v.When
 			}
+			if v.More != "" {
+				row["more"] = v.More
+			}
 			if v.Language {
 				row["language"] = true
 			}

@@ -29,7 +29,7 @@ The installer is chosen in config only, never discovered: a plugin can't make it
 | `ref` | `plugin` `add` | optional: a tag, branch or commit |
 | `key` | `mcp` `add` | optional: the server's API key (one line, up to 4 KiB) |
 | `key_env` | `mcp` `add` with `command` and `key` | optional: the variable the server reads its key from |
-| `keys` | `plugin` `add` (optional), `plugin` `keys`, `hermes` `keys` | `{"NAME": "value"}`: up to 16, each one line up to 4 KiB |
+| `keys` | `plugin` `add` (optional), `plugin` `keys`, `hermes` `keys`, `voice` `set` (optional, Hermes' own) | `{"NAME": "value"}`: up to 16, each one line up to 4 KiB |
 
 A plugin's keys go only under variables its manifest asks for (`requires_env`, `optional_env`), and
 never under one Hermes reads itself: a model provider's key, a chat platform's token, a switch such
@@ -102,10 +102,13 @@ message for `failed`.
 whether a change applies now or goes for review:
 
 ```json
-{"installer": "hermes" | "plugin:<name>", "mcp_toggle": false, "keys": true}
+{"installer": "hermes" | "plugin:<name>", "mcp_toggle": false, "keys": true, "voice_keys": true}
 ```
 
 `keys` is whether a new server may carry a key.
+
+`voice_keys` is whether a `voice` request may carry `keys` too (Hermes' own, as `kind: hermes`
+takes), so a provider and its key are one change; an older bridge refuses them.
 
 `mcp_toggle` is whether `enable` and `disable` work for MCP servers: Hermes has no call for that,
 so the `hermes` installer refuses them; an installer plugin may support them.

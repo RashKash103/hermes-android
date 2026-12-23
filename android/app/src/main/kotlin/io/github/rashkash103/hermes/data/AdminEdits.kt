@@ -119,7 +119,8 @@ class AdminEdits(
       InstallRequest.Action.ENABLE -> "Turn on ${r.name}?" to "Hermes loads it again."
       InstallRequest.Action.DISABLE -> "Turn off ${r.name}?" to "Hermes stops loading it, until you turn it back on."
       InstallRequest.Action.SET -> "Change Hermes' voice settings?" to
-        r.settings.toSortedMap().entries.joinToString(", ") { (k, v) -> "${VoiceSetting.short(k)}: $v" } + "."
+        (r.settings.toSortedMap().entries.map { (k, v) -> "${VoiceSetting.short(k)}: $v" } +
+          r.keys.keys.sorted().map { "$it (${KeyFingerprint.of(r.keys.getValue(it))})" }).joinToString(", ") + "."
       InstallRequest.Action.KEYS -> if (r.kind == InstallRequest.Kind.HERMES) {
         "Set Hermes' API keys?" to r.keys.keys.sorted().joinToString(", ") { "$it (${KeyFingerprint.of(r.keys.getValue(it))})" } + "."
       } else {
