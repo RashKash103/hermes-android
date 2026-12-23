@@ -413,6 +413,8 @@ data class Transcript(
   val replayGap: Boolean = false,
   /** This phone's copy, shown until Hermes sends the thread ([TranscriptReducer.forCache]): to read, not to act on. */
   val cached: Boolean = false,
+  /** When this phone kept [cached]'s copy (epoch ms), to say how old it is while offline. */
+  val savedAt: Long? = null,
 ) {
   /** The turn's open approval or question, if any. */
   val openPrompt: TranscriptItem? get() = items.lastOrNull {

@@ -106,6 +106,13 @@ jobs:
           else
             prerelease=()
             [[ "$TAG" == *-* ]] && prerelease=(--prerelease)
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
+            # The notes are the annotated tag's message after its first line (the app shows them as
+            # "What's new"); GitHub's generated ones when it has none. Checkout may leave the tag
+            # lightweight, so fetch the tag object itself.
+            notes=(--generate-notes)
+            git -C "$GITHUB_WORKSPACE" fetch --quiet --force origin "refs/tags/$TAG:refs/tags/$TAG"
+            git -C "$GITHUB_WORKSPACE" for-each-ref "refs/tags/$TAG" --format='%(contents:body)' > "$RUNNER_TEMP/notes.md"
+            [ -n "$(tr -d '[:space:]' < "$RUNNER_TEMP/notes.md")" ] && notes=(--notes-file "$RUNNER_TEMP/notes.md")
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag "${notes[@]}" \
               --title "Hermes $TAG" "${prerelease[@]}" ./*.apk SHA256SUMS
           fi

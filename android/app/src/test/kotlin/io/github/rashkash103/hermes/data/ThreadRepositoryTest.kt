@@ -139,11 +139,12 @@ class ThreadRepositoryTest {
         running = true,
       )
     }
-    ThreadCache(dir).put(t)
+    ThreadCache(dir, now = { 1_700_000_000_000L }).put(t)
     val read = ThreadCache(dir).get("a")!!
     assertEquals(listOf("row-1", "tool-1", "x"), read.items.map { it.key })
     assertEquals(false, read.running)
-    assertEquals(TranscriptReducer.forCache(t), read)
+    // With when it was kept, for "this phone's copy, from …" while offline.
+    assertEquals(TranscriptReducer.forCache(t).copy(savedAt = 1_700_000_000_000L), read)
 
     // The list reads just the reply, from the file too, and nothing where there is no copy.
     val said = t.copy(sessionId = "said", running = false, items = listOf(TranscriptItem.Assistant("r", " Done.\nMore ", streaming = false)))

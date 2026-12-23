@@ -60,7 +60,7 @@ class ThreadCache(
     // Mid-turn the reply isn't whole: the one before it stands until the turn ends.
     val reply = if (t.running) null else replyOf(t)?.let { ThreadReply(it, now()) }
     val said = synchronized(recent) {
-      recent[t.sessionId] = TranscriptReducer.forCache(t)
+      recent[t.sessionId] = TranscriptReducer.forCache(t).copy(savedAt = now())
       if (reply != null) replies.put(t.sessionId, reply)?.text != reply.text else false
     }
     if (said) _replied.tryEmit(t.sessionId to reply!!)

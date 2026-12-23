@@ -24,7 +24,7 @@ and the small bridge that connects it to the agent's gateway.
 | --- | --- | --- |
 | M0 | Protocol spikes, bridge placement | Done |
 | M1 | Pairing, one streaming thread with tool cards | Done |
-| M2 | Thread list, history, search, cache, Main thread, folders | In, except the offline cache; also archive a thread, or hide one you rarely open (it stays under Hidden and in search, on every phone) |
+| M2 | Thread list, history, search, cache, Main thread, folders | Done: the list and the last 40 threads opened stay readable offline, saying how old the copy is; also archive a thread, or hide one you rarely open (it stays under Hidden and in search, on every phone) |
 | M3 | Approvals, questions, inbox, push | Done: approve or answer from the notification too; sudo passwords and secrets from the thread, with biometrics; review the memory writes Hermes staged (remember with biometrics, or discard) |
 | M4 | Stop/steer, slash commands, models, usage | Done: Stop, Steer, slash commands and skills, models, usage, thinking, subagents (read, steer, stop) |
 | M5 | Share sheet, attachments, voice, widget, offline outbox | In: share text, photos and files to a new thread; attach photos and files in the composer; Quick Settings tile and app shortcut for a new thread, and a launcher shortcut and widget button for a temporary one; offline outbox; dictation (tap the mic) and voice notes Hermes transcribes (hold it); home-screen widgets: Hermes (what needs you, Main, recent threads, new thread and dictate buttons) and Dashboard (a pinned dashboard's figures, covers counting down, or list) |

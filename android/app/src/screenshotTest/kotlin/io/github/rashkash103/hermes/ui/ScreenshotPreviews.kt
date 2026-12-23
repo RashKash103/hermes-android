@@ -112,6 +112,17 @@ fun ThreadFinished() = Thread(ThreadUiState(SampleThreads.finished, ConnectionSt
 @Composable
 fun ThreadRestarting() = Thread(ThreadUiState(SampleThreads.finished, ConnectionState.Restarting))
 
+/** Out of reach, on this phone's copy of the thread, kept two hours ago. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ThreadOfflineCopy() = Thread(
+  ThreadUiState(
+    SampleThreads.finished.copy(cached = true, savedAt = System.currentTimeMillis() - 2 * 3_600_000L),
+    ConnectionState.Waiting(kotlin.time.Duration.parse("8s"), "unreachable"),
+  ),
+)
+
 /** Find in thread, on the newest of two matches. */
 @PreviewTest
 @PhonePreviews
@@ -1880,6 +1891,27 @@ fun UpdateBanners() = HermesTheme(dynamicColor = false) {
         {}, {}, {}, {},
       )
     }
+  }
+}
+
+/** A release's notes, before Update. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun WhatsNew() = HermesTheme(dynamicColor = false) {
+  androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow) {
+    io.github.rashkash103.hermes.ui.components.WhatsNewContent(
+      previewUpdates().release!!.copy(
+        notes = """
+          - **Updates from the app.** Settings looks for new releases and installs them, with your OK.
+          - **Hear a voice first.** The voice setup plays each speaking voice before you save it.
+          - **A temporary thread from the home screen**, from the launcher icon or the widget.
+
+          The voice samples need the bridge from this release.
+        """.trimIndent(),
+      ),
+      {}, {},
+    )
   }
 }
 

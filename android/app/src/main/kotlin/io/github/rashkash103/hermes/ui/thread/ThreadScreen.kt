@@ -669,6 +669,7 @@ fun ThreadScreen(
         )
       }
       ConnectionBanner(state.connection)
+      OfflineCopyNote(transcript, state.connection)
       transcript?.let { NotificationBanners(it.notifications, events.onDismissNotification) }
       if (transcript == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -899,6 +900,19 @@ private fun ThreadTopBar(
 
 /** How long the app tries quietly, with only a thin bar, before it says it can't reach the bridge. */
 internal const val CONNECTION_GRACE_MILLIS = 10_000L
+
+/** Out of reach of Hermes, with this phone's copy of the thread: how old that copy is. */
+@Composable
+internal fun OfflineCopyNote(transcript: Transcript?, connection: ConnectionState, now: Long = System.currentTimeMillis()) {
+  val at = transcript?.takeIf { it.cached && connection != ConnectionState.Connected }?.savedAt ?: return
+  val ago = android.text.format.DateUtils.getRelativeTimeSpanString(at, now, android.text.format.DateUtils.MINUTE_IN_MILLIS).toString()
+  Text(
+    "This phone's copy, from ${ago.replaceFirstChar { it.lowercase() }}. It catches up once Hermes is back.",
+    style = MaterialTheme.typography.labelMedium,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).testTag("thread-offline-copy"),
+  )
+}
 
 /**
  * The connection, as little as it needs: a thin bar while the app (re)connects, which on opening

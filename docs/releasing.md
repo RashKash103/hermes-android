@@ -3,8 +3,12 @@
 A version tag releases both halves:
 
 ```sh
-git tag -a v0.2.0 -m "v0.2.0" && git push origin v0.2.0
+git tag -a v0.2.0 -F notes.txt && git push origin v0.2.0
 ```
+
+`notes.txt` starts with the version on its own line, then a blank line, then the release notes in
+Markdown: what changed, for the person updating. They become the GitHub release's text and the
+app's "What's new". Without them, GitHub writes its own, from pull requests.
 
 - **bridge.yml** publishes `ghcr.io/rashkash103/hermes-android-bridge:0.2.0` (and `:0.2`), signed
   with cosign.

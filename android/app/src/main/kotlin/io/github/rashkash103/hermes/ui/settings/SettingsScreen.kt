@@ -491,8 +491,16 @@ fun SettingsScreen(
         ) { Text("Look for app updates") }
         val release = state.updates.release
         val download = state.updates.download
+        var reading by androidx.compose.runtime.remember { mutableStateOf(false) }
+        if (reading && release != null) {
+          io.github.rashkash103.hermes.ui.components.WhatsNew(release, onUpdate = { reading = false; actions.onUpdate() }, onDismiss = { reading = false })
+        }
         SegmentedListItem(
-          onClick = if (release != null) actions.onUpdate else actions.onCheckNow,
+          onClick = when {
+            release == null -> actions.onCheckNow
+            release.notes.isBlank() -> actions.onUpdate
+            else -> ({ reading = true })
+          },
           enabled = !state.checking && download !is io.github.rashkash103.hermes.update.UpdateDownload.Running,
           shapes = ListItemDefaults.segmentedShapes(index = 2, count = updateRows),
           leadingContent = { Icon(painterResource(R.drawable.ic_download), null) },

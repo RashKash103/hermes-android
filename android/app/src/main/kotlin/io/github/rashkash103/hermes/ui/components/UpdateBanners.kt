@@ -20,6 +20,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import io.github.rashkash103.hermes.data.AppRelease
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -92,6 +98,8 @@ fun UpdateBanners(
   modifier: Modifier = Modifier,
 ) {
   val colors = MaterialTheme.colorScheme
+  var reading by rememberSaveable { mutableStateOf(false) }
+  if (reading) state.release?.let { WhatsNew(it, onUpdate = { reading = false; onUpdate() }, onDismiss = { reading = false }) }
   Column(modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) {
     val release = state.release
     val download = state.download
@@ -110,7 +118,8 @@ fun UpdateBanners(
         is UpdateDownload.Running -> null
         UpdateDownload.NeedsPermission -> "Allow" to onAllow
         is UpdateDownload.Failed -> "Try again" to onUpdate
-        UpdateDownload.Idle -> "Update" to onUpdate
+        // The release's notes first, when it has some; Update is in them.
+        UpdateDownload.Idle -> if (release?.notes.isNullOrBlank()) "Update" to onUpdate else "What's new" to { reading = true }
       },
       progress = (download as? UpdateDownload.Running)?.progress,
       onDismiss = onDismissRelease.takeIf { download !is UpdateDownload.Running },
@@ -157,6 +166,33 @@ private fun UpdateBanner(
           if (onDismiss != null) IconButton(onClick = onDismiss, modifier = Modifier.testTag("$tag-dismiss")) { Icon(painterResource(R.drawable.ic_close), "Dismiss") }
         }
         progress?.let { p -> LinearWavyProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) }
+      }
+    }
+  }
+}
+
+/** What [release] changed, as its notes say, with Update. */
+@Composable
+fun WhatsNew(release: AppRelease, onUpdate: () -> Unit, onDismiss: () -> Unit) {
+  androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.testTag("whats-new")) {
+    WhatsNewContent(release, onUpdate, onDismiss)
+  }
+}
+
+@Composable
+internal fun WhatsNewContent(release: AppRelease, onUpdate: () -> Unit, onDismiss: () -> Unit) {
+  run {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+      Text("What's new in Hermes ${release.version}", style = MaterialTheme.typography.headlineSmall)
+      Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+        com.mikepenz.markdown.m3.Markdown(
+          com.mikepenz.markdown.model.rememberMarkdownState(release.notes.trim(), immediate = true),
+          modifier = Modifier.fillMaxWidth(),
+        )
+      }
+      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)) {
+        TextButton(onClick = onDismiss) { Text("Not now") }
+        androidx.compose.material3.Button(onClick = onUpdate, modifier = Modifier.testTag("whats-new-update")) { Text("Update") }
       }
     }
   }
