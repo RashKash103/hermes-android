@@ -148,7 +148,7 @@ fun TurnFailureCard(item: TranscriptItem.TurnFailure, actions: TranscriptActions
   ) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
       CardHeader(R.drawable.ic_error, if (item.retryable) "The run failed. Trying again may work." else "The run failed")
-      Text(item.message, style = MaterialTheme.typography.bodyMedium)
+      ErrorNote(item.message, color = MaterialTheme.colorScheme.onErrorContainer, tag = "failure-message", offerLink = item.billingUrl == null)
       item.resetsAtMillis?.let {
         Text("The limit resets at " + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it)) + ".", style = MaterialTheme.typography.bodySmall)
       }

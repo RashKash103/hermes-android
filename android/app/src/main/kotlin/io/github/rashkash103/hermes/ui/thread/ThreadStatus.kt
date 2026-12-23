@@ -602,7 +602,7 @@ fun CheckpointsSheet(
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
-      state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+      state.error?.let { io.github.rashkash103.hermes.ui.components.ErrorNote(it) }
       when {
         state.loading -> LoadingIndicator(Modifier.align(Alignment.CenterHorizontally))
         !state.enabled -> Text("Checkpoints are off in Hermes' config.", style = MaterialTheme.typography.bodyMedium)
@@ -682,7 +682,7 @@ fun ContextSheet(state: io.github.rashkash103.hermes.data.ContextState, onDismis
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       Text("Context", style = MaterialTheme.typography.titleLarge)
-      state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+      state.error?.let { io.github.rashkash103.hermes.ui.components.ErrorNote(it) }
       if (state.loading) LoadingIndicator(Modifier.align(Alignment.CenterHorizontally))
       state.breakdown?.let { ContextBreakdownView(it) }
     }

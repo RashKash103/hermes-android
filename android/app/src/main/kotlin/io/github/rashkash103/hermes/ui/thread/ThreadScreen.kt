@@ -126,6 +126,8 @@ fun ThreadRoute(
   dictate: Boolean = false,
   /** Make this new thread temporary as soon as it's open. */
   temporary: Boolean = false,
+  /** Start a call as soon as the thread is open and connected. */
+  call: Boolean = false,
   onOpenSubagent: (sessionId: String, Subagent) -> Unit = { _, _ -> },
   onReviewMemory: (() -> Unit)? = null,
   /** Opens another thread, e.g. a branch just made from this one. */
@@ -157,6 +159,14 @@ fun ThreadRoute(
   }
   val pinned by viewModel.pinned.collectAsStateWithLifecycle()
   var callAsked by remember { mutableStateOf(false) }
+  var called by rememberSaveable { mutableStateOf(false) }
+  val canCall = viewModel.calls != null && state.transcript != null && state.connection == ConnectionState.Connected
+  LaunchedEffect(call, canCall) {
+    if (call && !called && canCall) {
+      called = true
+      callAsked = true
+    }
+  }
   val starred by viewModel.starred.collectAsStateWithLifecycle()
   val tracker by viewModel.tracker.collectAsStateWithLifecycle()
   LaunchedEffect(state.branchedTo) {
@@ -1676,7 +1686,7 @@ fun ExportOptions(tools: Boolean, onTools: (Boolean) -> Unit, note: String?, onS
       Text("Include tool calls", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
       androidx.compose.material3.Switch(checked = tools, onCheckedChange = onTools, modifier = Modifier.testTag("export-tools"))
     }
-    note?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+    note?.let { io.github.rashkash103.hermes.ui.components.ErrorNote(it) }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
       androidx.compose.material3.OutlinedButton(
         onClick = onSave,

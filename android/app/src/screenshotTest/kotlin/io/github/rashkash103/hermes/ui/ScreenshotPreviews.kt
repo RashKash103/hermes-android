@@ -376,7 +376,7 @@ private val sampleThreads = listOf(
 private fun Threads(state: ThreadListUiState) = HermesTheme(dynamicColor = false) {
   ThreadListScreen(
     state, now, onQueryChange = {}, onRefresh = {}, onLoadMore = {}, onOpen = { _, _ -> }, onNewThread = {},
-    onDismissError = {}, onUnpair = {},
+    onDismissError = {}, onUnpair = {}, onCall = {},
   )
 }
 
@@ -1872,6 +1872,52 @@ fun VoiceSettingsSample() = HermesTheme(dynamicColor = false) {
     samples = io.github.rashkash103.hermes.ui.admin.VoiceSamples(
       io.github.rashkash103.hermes.ui.admin.SampleState(playing = io.github.rashkash103.hermes.ui.admin.SampleState.key("openai", "nova")), { _, _ -> }, {},
     ),
+  )
+}
+
+/** Voice setup, speaking: OpenAI's voice couldn't play, for want of credits, said plainly with its link. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun VoiceSettingsSampleError() = HermesTheme(dynamicColor = false) {
+  io.github.rashkash103.hermes.ui.admin.VoiceSettingsScreen(
+    io.github.rashkash103.hermes.ui.admin.Loadable.Ready(voicePreviewState()),
+    onBack = {}, onRefresh = {}, busy = false, onSave = { _, _, _ -> },
+    initialEdits = mapOf("voice.voice_chat_mode" to "gpt-live", "voice.gpt_live.voice" to "alloy", "tts.provider" to "openai", "tts.openai.voice" to "nova"),
+    initialStep = 2,
+    samples = io.github.rashkash103.hermes.ui.admin.VoiceSamples(
+      io.github.rashkash103.hermes.ui.admin.SampleState(
+        error = io.github.rashkash103.hermes.ui.admin.SampleState.key("openai", "nova") to
+          "TTS generation failed (openai): Error code: 429 - {'error': {'message': 'You have no credits remaining. Add credits to continue using the API at " +
+          "https://platform.openai.com/settings/organization/billing/.', 'type': 'insufficient_quota', 'param': None, 'code': 'credit_balance_exhausted'}}",
+      ),
+      { _, _ -> }, {},
+    ),
+  )
+}
+
+/** Voice setup, the end: proposed for review, with the pull request a tap away. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun VoiceSettingsProposed() = HermesTheme(dynamicColor = false) {
+  io.github.rashkash103.hermes.ui.admin.VoiceSettingsScreen(
+    io.github.rashkash103.hermes.ui.admin.Loadable.Ready(voicePreviewState()),
+    onBack = {}, onRefresh = {}, busy = false, onSave = { _, _, _ -> },
+    initialDone = io.github.rashkash103.hermes.ui.admin.VoiceDone(proposed = true, keys = true, urls = listOf("https://github.com/example/hermes-config/pull/26")),
+  )
+}
+
+/** Voice setup, calls: GPT-Live's voice, heard through OpenAI's speech before a call. */
+@PreviewTest
+@Preview(name = "light", device = "spec:width=411dp,height=1300dp")
+@Composable
+fun VoiceSettingsCallSample() = HermesTheme(dynamicColor = false) {
+  io.github.rashkash103.hermes.ui.admin.VoiceSettingsScreen(
+    io.github.rashkash103.hermes.ui.admin.Loadable.Ready(voicePreviewState()),
+    onBack = {}, onRefresh = {}, busy = false, onSave = { _, _, _ -> },
+    initialEdits = mapOf("voice.voice_chat_mode" to "gpt-live", "voice.gpt_live.voice" to "alloy"),
+    samples = io.github.rashkash103.hermes.ui.admin.VoiceSamples(io.github.rashkash103.hermes.ui.admin.SampleState(), { _, _ -> }, {}),
   )
 }
 

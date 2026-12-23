@@ -372,7 +372,7 @@ fun JobsScreen(
           modifier = Modifier.fillMaxSize().testTag("jobs-list"),
         ) {
           state.error?.let { e ->
-            item(key = "error") { Text(e, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+            item(key = "error") { io.github.rashkash103.hermes.ui.components.ErrorNote(e) }
           }
           val (oneOffs, routines) = jobs.partition { it.once }
           @Composable

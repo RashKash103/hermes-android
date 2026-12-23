@@ -14,6 +14,8 @@ data class VoiceProvider(
   val voice: String? = null,
   /** Another way in than a key, when there is one. */
   val alsoSignIn: String? = null,
+  /** A live engine: the speech provider whose voices it shares, so a voice can be heard before a call. */
+  val sampleAs: String? = null,
 )
 
 /** A step of the voice setup: one setting, picked among [providers], plus settings that go with every choice. */
@@ -45,14 +47,14 @@ object VoiceSetup {
       VoiceProvider("chained", "Hermes' own voice", "Hermes hears you, answers, and speaks its answer, with the providers you pick next."),
       VoiceProvider(
         "gpt-live", "GPT-Live", "OpenAI's live voice talks with you, and hands real work to Hermes.",
-        OPENAI, "voice.gpt_live.voice", alsoSignIn = "or a ChatGPT sign-in on Hermes",
+        OPENAI, "voice.gpt_live.voice", alsoSignIn = "or a ChatGPT sign-in on Hermes", sampleAs = "openai",
       ),
       VoiceProvider(
         "grok-live", "Grok", "xAI's live voice talks with you, and hands real work to Hermes.",
-        listOf("XAI_API_KEY"), "voice.grok_live.voice", alsoSignIn = "or an xAI sign-in on Hermes",
+        listOf("XAI_API_KEY"), "voice.grok_live.voice", alsoSignIn = "or an xAI sign-in on Hermes", sampleAs = "xai",
       ),
-      VoiceProvider("gemini-live", "Gemini Live", "Google's live voice talks with you, and hands real work to Hermes.", GEMINI, "voice.gemini_live.voice"),
-      VoiceProvider("elevenlabs-live", "ElevenLabs", "ElevenLabs' live voice talks with you, and hands real work to Hermes.", listOf("ELEVENLABS_API_KEY"), "voice.elevenlabs_live.voice"),
+      VoiceProvider("gemini-live", "Gemini Live", "Google's live voice talks with you, and hands real work to Hermes.", GEMINI, "voice.gemini_live.voice", sampleAs = "gemini"),
+      VoiceProvider("elevenlabs-live", "ElevenLabs", "ElevenLabs' live voice talks with you, and hands real work to Hermes.", listOf("ELEVENLABS_API_KEY"), "voice.elevenlabs_live.voice", sampleAs = "elevenlabs"),
       VoiceProvider("auto", "Automatic", "The first live voice Hermes has a key for: GPT-Live, then Grok, then Gemini Live. Otherwise its own voice."),
     ),
   )
@@ -89,6 +91,28 @@ object VoiceSetup {
   )
 
   val STEPS = listOf(CALL, HEAR, SPEAK)
+
+  /**
+   * How to hear [p]'s [voice] before saving it: the speech provider and its voice setting, or null
+   * when it can't be heard outside a call (a live voice the provider's speech doesn't have).
+   */
+  fun sample(p: VoiceProvider, voice: String, byKey: Map<String, VoiceSetting>): Pair<String, String>? {
+    val speech = p.sampleAs ?: return p.voice?.let { p.id to voice }
+    val known = SPEAK.providers.firstOrNull { it.id == speech }?.voice?.let { byKey[it] }?.suggest.orEmpty()
+    return (speech to voice).takeIf { known.isEmpty() || voice in known }
+  }
+
+  /** Speech providers that cost nothing to use: everything else is paid for by its key's account. */
+  val FREE = setOf("edge", "kittentts", "piper")
+
+  /** Who charges for a sample from speech provider [id], by name; null when it's free. */
+  fun paidBy(id: String): String? = if (id in FREE) null else SPEAK.providers.firstOrNull { it.id == id }?.label ?: id
+
+  /** The live engine picked for calls whose voice the speech provider [speech] has too, with that voice. */
+  fun callVoice(speech: String, value: (String) -> String): String? {
+    val engine = CALL.providers.firstOrNull { it.id == value(CALL.setting) && it.sampleAs == speech } ?: return null
+    return engine.voice?.let(value)?.takeIf { it.isNotBlank() }
+  }
 
   /** A step's providers that the Hermes here offers (its setting lists them), in the setup's order. */
   fun offered(step: VoiceStep, settings: List<VoiceSetting>): List<VoiceProvider> {

@@ -121,7 +121,7 @@ fun CatalogPluginPage(
                 }
               }
               failure?.let {
-                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("catalog-install-error"))
+                io.github.rashkash103.hermes.ui.components.ErrorNote(it, tag = "catalog-install-error")
               }
               Note(
                 (if (e.reviewed) "" else "Community plugins come from their authors: install only ones you trust. ") +

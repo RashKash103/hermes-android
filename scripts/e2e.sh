@@ -1116,14 +1116,15 @@ tap "Review"
 wait_for 'text="Ready to save?"' 15
 wait_for "New key, fingerprint f3ab-f2a6" 10
 tap "Save 2 changes"
-# The biometric prompt covers the button, so touch until Hermes' saved values are read back: the
-# setup starts over on calls, with GPT-Live now picked and its key set.
-deadline=$((SECONDS + 60))
-until screen=$(dump) && grep -qF "OpenAI, for voice is set" <<<"$screen" && grep -qF 'text="f3ab-f2a6"' <<<"$screen"; do
-  ((SECONDS < deadline)) || fail "the voice setup wasn't saved"
-  adb emu finger touch 1 >/dev/null 2>&1 || true
-  sleep 2
-done
+# The biometric prompt covers the button, so touch until the setup ends on what it did.
+confirm_until "the new key from its next restart" 60
+tap "Done"
+wait_for 'text="Voice"' 15
+# Opened again, it reads back Hermes' saved values: GPT-Live picked, with its key set.
+tap "Voice"
+wait_for 'text="How should calls with Hermes run?"' 30
+scroll_to "OpenAI, for voice is set"
+wait_for 'text="f3ab-f2a6"' 10
 leave "How Hermes talks and listens"
 wait_for 'text="Voice"' 15
 return 0
@@ -1460,6 +1461,21 @@ go_to list
 return 0
 }
 
+STEPS+=("A call from Threads, in a new thread")
+step_50() {
+adb shell pm grant "$package" android.permission.RECORD_AUDIO
+wait_for 'text="New thread"' 30
+tap "Call Hermes"
+wait_for 'text="Listening"' 30
+tap "Hang up"
+wait_for 'text="Call ended"' 15
+tap "Close"
+# The call's thread is a new one, left open behind it.
+wait_for "What should Hermes do?" 15
+go_to list
+return 0
+}
+
 # Where a step starts when run without the one before it (E2E_ONLY): the thread list, the "Plan
 # the garden" thread, the Library or Settings tab, the Plugins & MCP page; or "prev", when it
 # needs what the step before did, which then runs too.
@@ -1467,7 +1483,7 @@ start_of() {
   case $1 in
     "A message and its streamed reply"* | "A picture shared in"* | "Ask Hermes about"* | "A routine's runs as"* | "A routine's whole"* | \
       "Search finds"* | "Archive a thread"* | "Hide a thread"* | "Rename a thread"* | "Mark a thread unread"* | \
-      "The Library tab: a dashboard Hermes kept"*) echo list ;;
+      "The Library tab: a dashboard Hermes kept"* | "A call from Threads"*) echo list ;;
     "A thread opened again"* | "A dashboard in the Library"* | "A place for an arrival"* | "Runs stay out"* | \
       "A plugin from Hermes' catalog"* | "Searching what's installed"* | "A plugin's key"*) echo prev ;;
     "A picture made"*) echo library ;;

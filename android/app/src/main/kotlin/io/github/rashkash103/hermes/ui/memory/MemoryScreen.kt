@@ -183,7 +183,7 @@ fun MemoryScreen(
           modifier = Modifier.fillMaxSize(),
         ) {
           state.review.error?.let { e ->
-            item(key = "error") { Text(e, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+            item(key = "error") { io.github.rashkash103.hermes.ui.components.ErrorNote(e) }
           }
           items(writes, key = { it.id }) { w ->
             WriteCard(

@@ -111,7 +111,7 @@ fun ApiKeysScreen(
   AdminScaffold("API keys", "Providers' keys Hermes uses", "api-keys", onBack, state is Loadable.Loading, onRefresh, snackbar) {
     when (state) {
       Loadable.Loading -> androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
-      is Loadable.Failed -> Text(state.message, Modifier.padding(24.dp), color = MaterialTheme.colorScheme.error)
+      is Loadable.Failed -> io.github.rashkash103.hermes.ui.components.ErrorNote(state.message, Modifier.padding(24.dp))
       is Loadable.Ready -> {
         val (keys, installer) = state.value
         LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {

@@ -229,7 +229,7 @@ fun ArchivedScreen(
             modifier = Modifier.fillMaxSize().testTag("archived-list"),
           ) {
             state.error?.let { e ->
-              item(key = "error") { Text(e, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(bottom = 12.dp)) }
+              item(key = "error") { io.github.rashkash103.hermes.ui.components.ErrorNote(e, Modifier.padding(bottom = 12.dp)) }
             }
             itemsIndexed(threads, key = { _, t -> t.id }) { index, thread ->
               ArchivedRow(

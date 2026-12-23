@@ -26,6 +26,8 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.toShape
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
@@ -66,6 +68,9 @@ import io.github.rashkash103.hermes.data.VoiceProvider
 import io.github.rashkash103.hermes.data.VoiceSetting
 import io.github.rashkash103.hermes.data.VoiceSetup
 import io.github.rashkash103.hermes.data.VoiceStep
+
+/** What the voice setup sent: proposed for review (at [urls]) or saved, and whether it held a key. */
+data class VoiceDone(val proposed: Boolean, val keys: Boolean, val urls: List<String> = emptyList())
 
 /** Hermes' voice settings and keys, and how a change is made (saved, or proposed for review). */
 data class VoiceState(
@@ -112,19 +117,20 @@ fun VoiceSettingsScreen(
   onBack: () -> Unit,
   onRefresh: () -> Unit,
   busy: Boolean,
-  onSave: (Map<String, String>, Map<String, String>, () -> Unit) -> Unit,
+  onSave: (Map<String, String>, Map<String, String>, (VoiceDone) -> Unit) -> Unit,
   snackbar: SnackbarHostState? = null,
   initialEdits: Map<String, String> = emptyMap(),
   initialTyped: Map<String, String> = emptyMap(),
   initialStep: Int = 0,
   /** Playing a speaking voice before it's saved; null where it can't (previews). */
   samples: VoiceSamples? = null,
+  initialDone: VoiceDone? = null,
 ) {
   AdminScaffold("Voice", "How Hermes talks and listens", "voice-settings", onBack, state is Loadable.Loading, onRefresh, snackbar) {
     when (state) {
       Loadable.Loading -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
-      is Loadable.Failed -> Text(state.message, Modifier.padding(24.dp), color = MaterialTheme.colorScheme.error)
-      is Loadable.Ready -> VoiceWizard(state.value, busy, onSave, initialEdits, initialTyped, initialStep, samples)
+      is Loadable.Failed -> io.github.rashkash103.hermes.ui.components.ErrorNote(state.message, Modifier.padding(24.dp))
+      is Loadable.Ready -> VoiceWizard(state.value, busy, onSave, initialEdits, initialTyped, initialStep, samples, onBack, initialDone)
     }
   }
 }
@@ -134,12 +140,20 @@ fun VoiceSettingsScreen(
 private fun VoiceWizard(
   state: VoiceState,
   busy: Boolean,
-  onSave: (Map<String, String>, Map<String, String>, () -> Unit) -> Unit,
+  onSave: (Map<String, String>, Map<String, String>, (VoiceDone) -> Unit) -> Unit,
   initialEdits: Map<String, String>,
   initialTyped: Map<String, String>,
   initialStep: Int,
   samples: VoiceSamples?,
+  onBack: () -> Unit,
+  initialDone: VoiceDone?,
 ) {
+  // Saved or proposed: the setup ends here, saying what happened, rather than starting over.
+  var done by remember { mutableStateOf(initialDone) }
+  done?.let { d ->
+    Finished(d, onClose = onBack)
+    return
+  }
   val (settings, installer, managed, keys) = state
   val steps = VoiceSetup.STEPS.filter { VoiceSetup.offered(it, settings).isNotEmpty() }
   var step by rememberSaveable { mutableIntStateOf(initialStep.coerceIn(0, steps.size)) }
@@ -194,7 +208,7 @@ private fun VoiceWizard(
         if (reviewing) {
           val n = plan.settings.size + plan.keys.size
           Button(
-            onClick = { keyboard?.hide(); onSave(plan.settings, plan.keys) { edits = emptyMap(); typed = emptyMap(); step = 0 } },
+            onClick = { keyboard?.hide(); onSave(plan.settings, plan.keys) { result -> edits = emptyMap(); typed = emptyMap(); step = 0; done = result } },
             enabled = enabled && !invalid && !plan.empty,
             modifier = Modifier.testTag("voice-save"),
           ) {
@@ -241,11 +255,38 @@ private fun StepPage(
         hasKey = VoiceSetup.hasKey(p, keys), newKey = VoiceSetup.keyToSet(p, keys)?.let { typed[it]?.isNotBlank() } == true,
         onPick = { set(step.setting, p.id) },
       ) {
-        p.voice?.let { byKey[it] }?.let { s -> VoiceField(s, value(s.key), enabled) { set(s.key, it) } }
+        val calls = step.id == VoiceSetup.CALL.id
+        p.voice?.let { byKey[it] }?.let { s ->
+          VoiceField(s, value(s.key), enabled, label = if (calls) "Voice on calls" else "Hermes' voice") { set(s.key, it) }
+          // Speaking: the voice picked for calls, when this provider has it too.
+          if (!calls) VoiceSetup.callVoice(p.id, value)?.takeIf { it != value(s.key).trim() && (s.suggest.isEmpty() || it in s.suggest) }?.let { same ->
+            androidx.compose.material3.AssistChip(
+              onClick = { set(s.key, same) },
+              enabled = enabled,
+              label = { Text("Same as calls: $same") },
+              modifier = Modifier.testTag("voice-same-as-calls"),
+            )
+          }
+        }
         // Hermes speaks with the keys it already has: one typed here and not yet saved isn't one of them.
-        if (step.id == VoiceSetup.SPEAK.id && samples != null) {
-          val voice = p.voice?.let { value(it) }?.trim()?.takeIf { it.isNotEmpty() }
-          SampleButton(samples, p.id, voice, enabled && (voice == null || p.voice?.let { byKey[it] }?.let { acceptable(it, voice) } != false))
+        if ((calls || step.id == VoiceSetup.SPEAK.id) && samples != null && p.voice != null) {
+          val setting = byKey[p.voice]
+          val typed = value(p.voice).trim()
+          // A live engine with no voice set uses its own default, not the speech one.
+          val voice = typed.ifEmpty { if (calls) setting?.default.orEmpty() else "" }
+          val how = if (voice.isEmpty()) (p.sampleAs ?: p.id) to "" else VoiceSetup.sample(p, voice, byKey)
+          when {
+            how != null -> SampleButton(
+              samples, how.first, how.second.ifEmpty { null },
+              enabled && (typed.isEmpty() || setting?.let { acceptable(it, typed) } != false),
+            )
+            else -> Text(
+              "$voice can only be heard on a call.",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.testTag("voice-sample-call-only"),
+            )
+          }
         }
         VoiceSetup.keyToSet(p, keys)?.let { name ->
           if (installer.keys) {
@@ -325,14 +366,14 @@ private fun ProviderCard(
 /** A voice, typed with suggestions, or a language code. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun VoiceField(s: VoiceSetting, value: String, enabled: Boolean, onChange: (String) -> Unit) {
+private fun VoiceField(s: VoiceSetting, value: String, enabled: Boolean, label: String = "Voice", onChange: (String) -> Unit) {
   OutlinedTextField(
     value = value,
     onValueChange = onChange,
     enabled = enabled,
     singleLine = true,
     isError = value.isNotEmpty() && !acceptable(s, value.trim()),
-    label = { Text(if (s.language) "Language you speak (code)" else "Voice") },
+    label = { Text(if (s.language) "Language you speak (code)" else label) },
     supportingText = if (s.default.isNotEmpty()) ({ Text("Hermes' default: ${s.default}") }) else null,
     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
     modifier = Modifier.fillMaxWidth().testTag("voice-field-${s.key}"),
@@ -512,8 +553,54 @@ private fun SampleButton(samples: VoiceSamples, provider: String, voice: String?
         Text(if (voice != null) "Hear $voice" else "Hear it")
       }
     }
-    state.error?.takeIf { it.first == key }?.let { (_, why) ->
-      Text(why, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("voice-sample-error"))
+    // Hermes asks the provider for each new sample, on your account; one heard before plays from the phone.
+    VoiceSetup.paidBy(provider)?.let { who ->
+      Text(
+        "Each new sample uses a little of your $who credit. Ones you've heard play again from this phone, free.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.testTag("voice-sample-cost"),
+      )
     }
+    state.error?.takeIf { it.first == key }?.let { (_, why) ->
+      io.github.rashkash103.hermes.ui.components.ErrorNote(why, style = MaterialTheme.typography.bodySmall, tag = "voice-sample-error")
+    }
+  }
+}
+
+/** The setup's last screen: what was saved, or the pull request it opened for review. */
+@Composable
+private fun Finished(done: VoiceDone, onClose: () -> Unit) {
+  val uri = androidx.compose.ui.platform.LocalUriHandler.current
+  Column(
+    Modifier.fillMaxSize().padding(32.dp).testTag("voice-finished"),
+    verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+    horizontalAlignment = Alignment.CenterHorizontally,
+  ) {
+    Surface(shape = MaterialShapes.Cookie9Sided.toShape(), color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(96.dp)) {
+      Box(contentAlignment = Alignment.Center) {
+        Icon(painterResource(R.drawable.ic_check_circle), null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+      }
+    }
+    Text(if (done.proposed) "Proposed" else "Saved", style = MaterialTheme.typography.headlineMedium)
+    Text(
+      when {
+        done.proposed -> "Your changes are in a pull request on Hermes' config. Hermes picks them up once it's merged" +
+          (if (done.keys) " and Hermes restarts." else ".")
+        done.keys -> "Hermes uses the new settings from its next call, and the new key from its next restart."
+        else -> "Hermes uses them from its next call."
+      },
+      style = MaterialTheme.typography.bodyLarge,
+      textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    done.urls.forEachIndexed { i, url ->
+      OutlinedButton(onClick = { runCatching { uri.openUri(url) } }, modifier = Modifier.testTag("voice-finished-pr")) {
+        Text(if (done.urls.size > 1) "Pull request ${i + 1}" else "See the pull request")
+        Spacer(Modifier.size(8.dp))
+        Icon(painterResource(R.drawable.ic_open_in_new), null, Modifier.size(16.dp))
+      }
+    }
+    Button(onClick = onClose, modifier = Modifier.testTag("voice-finished-done")) { Text("Done") }
   }
 }

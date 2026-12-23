@@ -116,6 +116,8 @@ fun ThreadListRoute(
   onOpen: (ThreadSummary, isMain: Boolean) -> Unit,
   onNewThread: (folderId: String?) -> Unit,
   onUnpair: () -> Unit,
+  /** A call with Hermes, in a new thread. */
+  onCall: ((folderId: String?) -> Unit)? = null,
   /** The thread open beside the list, shown as selected. */
   selectedId: String? = null,
   onOpenMemory: () -> Unit = {},
@@ -135,6 +137,7 @@ fun ThreadListRoute(
     onLoadMore = viewModel::loadMore,
     onOpen = onOpen,
     onNewThread = { onNewThread(state.folderId) },
+    onCall = onCall?.let { call -> { call(state.folderId) } },
     onDismissError = viewModel::dismissError,
     onUnpair = onUnpair,
     selectedId = selectedId,
@@ -202,6 +205,8 @@ fun ThreadListScreen(
   onDismissError: () -> Unit,
   onUnpair: () -> Unit,
   selectedId: String? = null,
+  /** A call with Hermes, in a new thread; null where calls can't be made. */
+  onCall: (() -> Unit)? = null,
   onOpenMemory: () -> Unit = {},
   onDismissSetup: () -> Unit = {},
   onDismissChallenge: () -> Unit = {},
@@ -270,13 +275,22 @@ fun ThreadListScreen(
       )
     },
     floatingActionButton = {
-      ExtendedFloatingActionButton(
-        onClick = onNewThread,
-        expanded = fabExpanded,
-        icon = { Icon(painterResource(R.drawable.ic_add), contentDescription = null) },
-        text = { Text("New thread") },
-        modifier = Modifier.testTag("threads-new"),
-      )
+      Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        onCall?.let { call ->
+          androidx.compose.material3.SmallFloatingActionButton(
+            onClick = call,
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            modifier = Modifier.testTag("threads-call"),
+          ) { Icon(painterResource(R.drawable.ic_call), contentDescription = "Call Hermes") }
+        }
+        ExtendedFloatingActionButton(
+          onClick = onNewThread,
+          expanded = fabExpanded,
+          icon = { Icon(painterResource(R.drawable.ic_add), contentDescription = null) },
+          text = { Text("New thread") },
+          modifier = Modifier.testTag("threads-new"),
+        )
+      }
     },
     snackbarHost = { SnackbarHost(snackbar) },
   ) { padding ->

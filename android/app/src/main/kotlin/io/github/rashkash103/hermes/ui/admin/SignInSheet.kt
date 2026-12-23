@@ -92,7 +92,7 @@ internal fun SignInForm(state: SignInState, onOpen: (String) -> Unit, onRetry: (
         }
       }
       is SignInState.Phase.Failed -> {
-        Text(p.why, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("sign-in-failed"))
+        io.github.rashkash103.hermes.ui.components.ErrorNote(p.why, style = MaterialTheme.typography.bodyLarge, tag = "sign-in-failed")
         Button(onClick = onRetry, modifier = Modifier.testTag("sign-in-retry")) { Text("Try again") }
       }
     }

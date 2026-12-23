@@ -195,7 +195,14 @@ class AdminViewModel @Inject constructor(
   val busy: StateFlow<Boolean> = _busy.asStateFlow()
 
   /** Runs an edit, says how it went, and on success (or a stale one) [reload]s. True when it was made. */
-  private suspend fun edit(done: String, reload: () -> Unit, block: suspend () -> EditOutcome): Boolean {
+  private suspend fun edit(
+    done: String,
+    reload: () -> Unit,
+    /** False where the screen itself says it worked; failures still show. */
+    announce: Boolean = true,
+    made: (EditOutcome) -> Unit = {},
+    block: suspend () -> EditOutcome,
+  ): Boolean {
     _busy.value = true
     val outcome = try {
       block()
@@ -203,15 +210,16 @@ class AdminViewModel @Inject constructor(
       _busy.value = false
     }
     when (outcome) {
-      EditOutcome.Done -> _notice.tryEmit(Notice(done))
-      is EditOutcome.Installed -> _notice.tryEmit(Notice(outcome.message.ifBlank { done }, outcome.url))
+      EditOutcome.Done -> if (announce) _notice.tryEmit(Notice(done))
+      is EditOutcome.Installed -> if (announce) _notice.tryEmit(Notice(outcome.message.ifBlank { done }, outcome.url))
       EditOutcome.Cancelled -> Unit
       is EditOutcome.Stale -> _notice.tryEmit(Notice("It changed elsewhere, so nothing was saved. Here's the latest."))
       is EditOutcome.Failed -> _notice.tryEmit(Notice(outcome.message))
     }
-    val made = outcome == EditOutcome.Done || outcome is EditOutcome.Installed
-    if (made || outcome is EditOutcome.Stale) reload()
-    return made
+    val worked = outcome == EditOutcome.Done || outcome is EditOutcome.Installed
+    if (worked) made(outcome)
+    if (worked || outcome is EditOutcome.Stale) reload()
+    return worked
   }
 
   /** Adds, removes or switches an MCP server or plugin; [onDone] runs once it's made or proposed. */
@@ -409,7 +417,7 @@ class AdminViewModel @Inject constructor(
    * Saves (or proposes) the voice setup: [settings] and the picked providers' [keys], as one change
    * after biometrics. A bridge too old to take keys with voice settings gets the keys first, on their own.
    */
-  fun setVoice(settings: Map<String, String>, keys: Map<String, String>, onDone: () -> Unit = {}) {
+  fun setVoice(settings: Map<String, String>, keys: Map<String, String>, onDone: (VoiceDone) -> Unit = {}) {
     val info = (_voice.value as? Loadable.Ready)?.value?.installer ?: return
     val requests = if (info.voiceKeys || keys.isEmpty()) {
       listOf(InstallRequest.voice(settings, keys))
@@ -418,16 +426,17 @@ class AdminViewModel @Inject constructor(
     }
     if (requests.any { it == null }) return
     viewModelScope.launch {
+      val installed = mutableListOf<EditOutcome.Installed>()
       for ((i, r) in requests.withIndex()) {
         val last = i == requests.lastIndex
-        if (!edit(if (keys.isEmpty()) "Saved. Hermes uses them from its next call." else "Saved. Hermes uses a new key from its next restart.", if (last) ::loadVoice else ({})) {
+        if (!edit("Saved.", if (last) ::loadVoice else ({}), announce = false, made = { (it as? EditOutcome.Installed)?.let(installed::add) }) {
             edits.install(r!!, info.proposes)
           }
         ) {
           return@launch
         }
       }
-      onDone()
+      onDone(VoiceDone(info.proposes || installed.any { it.proposed }, keys.isNotEmpty(), installed.mapNotNull { it.url }.distinct()))
     }
   }
 
@@ -1041,8 +1050,12 @@ internal fun NoticeEffect(viewModel: AdminViewModel, snackbar: SnackbarHostState
   val uri = LocalUriHandler.current
   LaunchedEffect(Unit) {
     viewModel.notice.collect { n ->
-      val result = snackbar.showSnackbar(n.text, actionLabel = n.url?.let { "Open" }, withDismissAction = n.url != null)
-      if (result == SnackbarResult.ActionPerformed) n.url?.let { runCatching { uri.openUri(it) } }
+      // An error as a provider wrote it, said plainly, with the link it names.
+      val plain = io.github.rashkash103.hermes.data.FriendlyError.of(n.text).takeIf { io.github.rashkash103.hermes.data.FriendlyError.isRaw(n.text) }
+      val url = n.url ?: plain?.link?.url
+      val label = if (n.url != null) "Open" else plain?.link?.label
+      val result = snackbar.showSnackbar(plain?.summary ?: n.text, actionLabel = label, withDismissAction = url != null)
+      if (result == SnackbarResult.ActionPerformed) url?.let { runCatching { uri.openUri(it) } }
     }
   }
 }
@@ -1549,7 +1562,7 @@ internal fun KeysForm(name: String, state: Loadable<List<PluginKey>>?, proposes:
     Text("$name's keys", style = MaterialTheme.typography.headlineSmall)
     when (state) {
       null, Loadable.Loading -> LoadingIndicator(Modifier.align(Alignment.CenterHorizontally))
-      is Loadable.Failed -> Text(state.message, color = MaterialTheme.colorScheme.error)
+      is Loadable.Failed -> io.github.rashkash103.hermes.ui.components.ErrorNote(state.message)
       is Loadable.Ready -> {
         val keys = state.value
         if (keys.isEmpty()) Text("It doesn't ask for any keys.", style = MaterialTheme.typography.bodyMedium)

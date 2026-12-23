@@ -856,7 +856,7 @@ private fun ApprovalChoices(choices: List<String>, answer: ApprovalAnswer?, onCh
       Text("Sent. Waiting for Hermes to go on…", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("approval-sent"))
     else -> {
       answer?.error?.let {
-        Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("approval-error"))
+        io.github.rashkash103.hermes.ui.components.ErrorNote(it, tag = "approval-error")
       }
       FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // Hermes lists what this request allows; the order here goes from narrowest to widest.
@@ -933,7 +933,7 @@ fun ValueRequestCard(
         sent -> Text("Sent. Waiting for Hermes to go on…", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("value-sent"))
         else -> {
           answer?.error?.let {
-            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("value-error"))
+            io.github.rashkash103.hermes.ui.components.ErrorNote(it, tag = "value-error")
           }
           OutlinedTextField(
             value = value,

@@ -81,4 +81,24 @@ class VoiceSetupTest {
     assertNull(InstallRequest.voice(emptyMap(), mapOf("VOICE_TOOLS_OPENAI_KEY" to "a\nb")))
     assertEquals(InstallRequest.voice(mapOf("tts.provider" to "edge")), InstallRequest.voice(mapOf("tts.provider" to "edge"), emptyMap()))
   }
+
+  @Test
+  fun aLiveVoiceIsHeardThroughItsProvidersSpeechWhenThatHasIt() {
+    val byKey = mapOf("tts.openai.voice" to VoiceSetting("tts.openai.voice", "speak", "", "", "", suggest = listOf("marin", "cedar", "alloy")))
+    val gpt = VoiceSetup.CALL.providers.first { it.id == "gpt-live" }
+    assertEquals("openai" to "cedar", VoiceSetup.sample(gpt, "cedar", byKey))
+    // GPT-Live has voices OpenAI's speech doesn't: those only on a call.
+    assertEquals(null, VoiceSetup.sample(gpt, "willow", byKey))
+    // A speech provider speaks its own.
+    val edge = VoiceSetup.SPEAK.providers.first { it.id == "edge" }
+    assertEquals("edge" to "en-US-GuyNeural", VoiceSetup.sample(edge, "en-US-GuyNeural", byKey))
+  }
+
+  @Test
+  fun speakingOffersTheCallsVoiceOnlyForTheSameProvider() {
+    val values = mapOf("voice.voice_chat_mode" to "gpt-live", "voice.gpt_live.voice" to "cedar")
+    assertEquals("cedar", VoiceSetup.callVoice("openai") { values[it].orEmpty() })
+    assertEquals(null, VoiceSetup.callVoice("gemini") { values[it].orEmpty() })
+    assertEquals(null, VoiceSetup.callVoice("openai") { (values + ("voice.voice_chat_mode" to "chained"))[it].orEmpty() })
+  }
 }

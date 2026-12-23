@@ -239,7 +239,7 @@ fun RoutineScreen(
               RunEntry(run, now, zone, onOpen = { onOpenRun(run.sessionId) }, modifier = Modifier.animateItem())
             }
             state.error?.let { e ->
-              item(key = "error") { Text(e, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+              item(key = "error") { io.github.rashkash103.hermes.ui.components.ErrorNote(e) }
             }
             if (state.loadingMore) {
               item(key = "more") {

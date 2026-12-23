@@ -426,7 +426,7 @@ fun LibraryScreen(
         ) {
           state.error?.let { e ->
             item(key = "error", span = { GridItemSpan(maxLineSpan) }) {
-              Text(e, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+              io.github.rashkash103.hermes.ui.components.ErrorNote(e)
             }
           }
           state.shelf?.takeIf { !archivedView && picked == null && (it.canMake || it.pictures.isNotEmpty()) }?.let { shelf ->

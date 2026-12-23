@@ -43,13 +43,36 @@ class VoiceSampleViewModel @Inject constructor(gateway: Gateway, @ApplicationCon
   private var player: MediaPlayer? = null
   private var file: File? = null
 
+  /** Samples heard before, kept so playing one again costs nothing: a file per provider and voice. */
+  private val kept = File(context.cacheDir, "voice-samples")
+
+  private fun nameOf(key: String) =
+    java.security.MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).joinToString("") { "%02x".format(it) }.take(32)
+
+  private fun keptFile(key: String): File? {
+    val name = nameOf(key)
+    return kept.listFiles { f -> f.nameWithoutExtension == name }?.firstOrNull()
+  }
+
+  private fun keep(key: String, audio: ByteArray, ext: String) {
+    val name = nameOf(key)
+    kept.mkdirs()
+    File(kept, "$name.$ext").writeBytes(audio)
+    kept.listFiles().orEmpty().sortedByDescending { it.lastModified() }.drop(MAX_KEPT).forEach { it.delete() }
+  }
+
   fun play(provider: String, voice: String?) {
     stop()
     val key = SampleState.key(provider, voice)
     _state.value = SampleState(loading = key)
     job = viewModelScope.launch {
+      val known = withContext(Dispatchers.IO) { keptFile(key)?.let { f -> f.setLastModified(System.currentTimeMillis()); f.readBytes() to f.extension } }
+      if (known != null) return@launch start(key, known.first, known.second)
       api.sample(provider, voice).fold(
-        onSuccess = { (audio, ext) -> start(key, audio, ext) },
+        onSuccess = { (audio, ext) ->
+          withContext(Dispatchers.IO) { runCatching { keep(key, audio, ext) } }
+          start(key, audio, ext)
+        },
         onFailure = { _state.value = SampleState(error = key to (it.message ?: "Hermes couldn't play it.")) },
       )
     }
@@ -86,4 +109,8 @@ class VoiceSampleViewModel @Inject constructor(gateway: Gateway, @ApplicationCon
   }
 
   override fun onCleared() = stop()
+
+  private companion object {
+    const val MAX_KEPT = 60
+  }
 }

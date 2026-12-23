@@ -148,6 +148,8 @@ data class ThreadKey(
   val dictate: Boolean = false,
   /** A new thread made temporary as it opens. */
   val temporary: Boolean = false,
+  /** A new thread that starts a call with Hermes as it opens. */
+  val call: Boolean = false,
   /** What the list called it, shown until the thread is read. */
   val title: String? = null,
 ) : NavKey
@@ -351,6 +353,7 @@ private fun PairedDisplay(
         ThreadListRoute(
           onOpen = { thread, isMain -> open(ThreadKey(thread.id, isMain, title = thread.label)) },
           onNewThread = { folder -> open(ThreadKey(null, folderId = folder)) },
+          onCall = { folder -> open(ThreadKey(null, folderId = folder, call = true, shareId = System.nanoTime())) },
           onUnpair = askUnpair,
           onOpenMemory = { open(MemoryKey) },
           onOpenArchived = { push(ArchivedKey) },
@@ -457,6 +460,7 @@ private fun PairedDisplay(
           sharedFiles = key.files,
           dictate = key.dictate,
           temporary = key.temporary,
+          call = key.call,
           onBack = pop,
           onUnpair = askUnpair,
           onOpenSubagent = { session, agent -> push(SubagentKey(session, agent.id, agent.goal)) },
