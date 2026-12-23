@@ -154,17 +154,35 @@ fake_location() {
 
 # Scrolls down until something called $1 is on screen (a list longer than the phone).
 scroll_to() {
-  local screen last=
-  for _ in $(seq 12); do
-    screen=$(dump)
-    grep -q "\(text\|content-desc\)=\"$1\"" <<<"$screen" && return
-    # The same screen after a swipe: the bottom of the page.
-    [ "$screen" = "$last" ] && break
-    last=$screen
-    adb shell input swipe 540 1600 540 800 300
-    sleep 1
+  local screen last='' from to way
+  # Down to the bottom of the page, then back up: a step may start scrolled past it.
+  for way in down up; do
+    [ "$way" = down ] && from=1600 to=800 || from=800 to=1600
+    last=
+    for _ in $(seq 12); do
+      screen=$(dump)
+      grep -q "\(text\|content-desc\)=\"$1\"" <<<"$screen" && return
+      # The same screen after a swipe: the end of the page.
+      [ "$screen" = "$last" ] && break
+      last=$screen
+      adb shell input swipe 540 $from 540 $to 300
+      sleep 1
+    done
   done
   fail "\"$1\" never scrolled into view"
+}
+
+# Waits until the node called $1 is in the same place on two looks a second apart (a page still
+# laying out moves it under the tap).
+settle() {
+  local where last='' deadline=$((SECONDS + ${2:-20}))
+  while ((SECONDS < deadline)); do
+    where=$(dump | grep -o "<node[^>]*\(text\|content-desc\)=\"$1\"[^>]*>" | head -1 | grep -o 'bounds="[^"]*"') || true
+    [ -n "$where" ] && [ "$where" = "$last" ] && return
+    last=$where
+    sleep 1
+  done
+  fail "\"$1\" kept moving"
 }
 
 # Scrolls down until some node's text holds $1 (scroll_to wants the whole text).
@@ -290,6 +308,8 @@ wait_for "Lisbon is sunny today" 60
 hide_keyboard
 # The page is read through the plugin and drawn in place; its button sends a visible message.
 wait_for "21°C" 30
+# The frame grows once the page reports its height: tap the button once it stays put.
+settle "Tomorrow"
 tap "Tomorrow"
 wait_for "You said: And tomorrow?" 60
 return 0
