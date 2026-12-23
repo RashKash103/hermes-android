@@ -17,7 +17,10 @@ Two phone tools of the hermes-android plugin (`phone.py`), answered like the oth
 - **What Hermes can run.** Only the tasks the user adds in Settings > Hermes on this phone > Tasker,
   by exact name, with what each does. The setting is Off, Ask each time (the default) or Don't ask.
   Listing the tasks never asks, since it shows only what the user wrote.
-- **Running a task.** The app sends `<tasker>.ACTION_TASK` to the installed Tasker, by task name. It
+- **Running a task.** The app sends `net.dinglisch.android.tasker.ACTION_TASK` to the installed
+  Tasker package, by task name. The action, like `…ACTION_TASK_COMPLETE` and the prefs authority,
+  is the same for the Play Store's `net.dinglisch.android.taskerm`: TaskerIntent builds them from
+  the base package name. It
   needs Tasker's `net.dinglisch.android.tasker.PERMISSION_RUN_TASKS` (a runtime permission) and
   Tasker's "Allow External Access" (its prefs provider's `ext_access`).
 - **What the task gets.** These local variables:

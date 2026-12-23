@@ -147,6 +147,38 @@ class ThreadListViewModelTest {
   }
 
   @Test
+  fun theLastListShowsAtOnceUntilHermesAnswers() = runTest(dispatcher) {
+    val dir = java.nio.file.Files.createTempDirectory("threads").toFile()
+    try {
+      val gw = FakeGateway()
+      gw.handlers["session.list"] = { page("a", "b") }
+      val cache = io.github.rashkash103.hermes.data.ThreadCache(dir, disk = dispatcher)
+      ThreadListViewModel(ThreadListRepository(gw, cache) { null }, gw)
+      advanceUntilIdle()
+
+      // Next launch, offline at first: the saved rows, not an empty list, and none shown as running.
+      gw.state.value = io.github.rashkash103.hermes.core.rpc.ConnectionState.Connecting(1)
+      gw.connectedCount.value = 0
+      gw.handlers["session.list"] = { page("c") }
+      val next = ThreadListViewModel(ThreadListRepository(gw, cache) { null }, gw)
+      advanceUntilIdle()
+      assertEquals(false, next.state.value.loading)
+      assertEquals(listOf("a", "b"), next.state.value.threads.map { it.id })
+      assertTrue(next.state.value.threads.none { it.running })
+
+      // Connected: Hermes' list replaces them all, even on a refresh that keeps rows scrolled to.
+      gw.state.value = io.github.rashkash103.hermes.core.rpc.ConnectionState.Connected
+      gw.connectedCount.value = 1
+      advanceUntilIdle()
+      next.reload()
+      advanceUntilIdle()
+      assertEquals(listOf("c"), next.state.value.threads.map { it.id })
+    } finally {
+      dir.deleteRecursively()
+    }
+  }
+
+  @Test
   fun hiddenThreadsLeaveTheListButSearchStillFindsThem() {
     fun t(id: String) = io.github.rashkash103.hermes.data.ThreadSummary(id, id, "", "", null, false, null)
     val state = ThreadListUiState(threads = listOf(t("a"), t("b"), t("c")), hidden = setOf("b"), loading = false)

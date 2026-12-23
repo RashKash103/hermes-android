@@ -71,10 +71,11 @@ fun TaskerSection(tasker: TaskerSettings, actions: TaskerActions) {
     }
     var name by rememberSaveable { mutableStateOf("") }
     var about by rememberSaveable { mutableStateOf("") }
-    OutlinedTextField(name, { name = it.take(100) }, Modifier.fillMaxWidth().testTag("tasker-new-name"), label = { Text("Task name, exactly as in Tasker") }, singleLine = true)
+    OutlinedTextField(name, { name = it.take(100) }, Modifier.fillMaxWidth().testTag("tasker-new-name"), label = { Text("Task name, exactly as in Tasker") }, singleLine = true, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences))
     OutlinedTextField(
       about, { about = it.take(500) }, Modifier.fillMaxWidth().testTag("tasker-new-about"),
       label = { Text("What it does, and its inputs") }, placeholder = { Text("Turns the porch light on. Input: minutes") },
+      keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences),
     )
     FilledTonalButton(
       enabled = name.isNotBlank() && tasker.tasks.none { it.name == name.trim() },

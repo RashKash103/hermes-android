@@ -71,13 +71,14 @@ class TaskerRunnerTest {
     installTasker()
     shadowOf(app).grantPermissions(TaskerProtocol.RUN_PERMISSION)
     val result = async(Dispatchers.IO) { runner.run(json("""{"task":"Battery","inputs":{"unit":"percent","room_":"ends in _"}}""")) }
-    var sent = shadowOf(app).broadcastIntents.lastOrNull { it.action == "net.dinglisch.android.taskerm.ACTION_TASK" }
+    var sent = shadowOf(app).broadcastIntents.lastOrNull { it.action == "net.dinglisch.android.tasker.ACTION_TASK" }
     var tries = 0
     while (sent == null && tries++ < 100) {
       delay(20)
-      sent = shadowOf(app).broadcastIntents.lastOrNull { it.action == "net.dinglisch.android.taskerm.ACTION_TASK" }
+      sent = shadowOf(app).broadcastIntents.lastOrNull { it.action == "net.dinglisch.android.tasker.ACTION_TASK" }
     }
     sent!!
+    // Play Store Tasker ("…taskerm") still takes the action TaskerIntent names, without the m.
     assertEquals("net.dinglisch.android.taskerm", sent.`package`)
     assertEquals("Battery", sent.getStringExtra(TaskerProtocol.EXTRA_TASK_NAME))
     val vars = sent.getStringArrayListExtra(TaskerProtocol.EXTRA_VAR_NAMES)!!.zip(sent.getStringArrayListExtra(TaskerProtocol.EXTRA_VAR_VALUES)!!).toMap()

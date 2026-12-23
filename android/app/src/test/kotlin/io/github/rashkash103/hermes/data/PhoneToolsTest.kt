@@ -126,6 +126,22 @@ class PhoneToolsTest {
     assertFalse(gateway.answers.containsKey("r6"))
     assertTrue(tools.asks.value.isEmpty())
   }
+
+  @Test
+  fun countsAnAbilityRunningUntilItsAnswerIsSent() = runBlocking {
+    val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+    val tools = PhoneTools(gateway, scope, { mode.value }) { _, _ -> release.await(); where }
+    delay(200)
+    gateway.serverRequests.emit(request("r9", """"plugin":"hermes-android","name":"location""""))
+    until { tools.asks.value.isNotEmpty() }
+    assertEquals(0, tools.running.value)
+    tools.decide(tools.asks.value.single(), allow = true)
+    // Hidden now, the app keeps its socket for this answer.
+    assertEquals(1, tools.running.value)
+    release.complete(Unit)
+    until { gateway.answers.containsKey("r9") }
+    until { tools.running.value == 0 }
+  }
 }
 
 class PhoneAbilitiesTimesTest {

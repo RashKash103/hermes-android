@@ -16,6 +16,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -42,6 +43,7 @@ class AppViewModel @Inject constructor(
   private val pins: io.github.rashkash103.hermes.data.PinRepository? = null,
   private val threads: io.github.rashkash103.hermes.data.ThreadRepository? = null,
   private val chatImages: io.github.rashkash103.hermes.data.ChatImages? = null,
+  private val phoneTools: io.github.rashkash103.hermes.data.PhoneTools? = null,
 ) : ViewModel() {
   val state: StateFlow<AppState> = combine(settings.credentials, signIn.needsSignIn) { creds, needsSignIn ->
     when {
@@ -71,8 +73,11 @@ class AppViewModel @Inject constructor(
     }
   }
 
+  private var stopping: kotlinx.coroutines.Job? = null
+
   fun onVisible() {
     visible = true
+    stopping?.cancel()
     if (state.value is AppState.Paired) {
       connection.start()
       // A new token or endpoint since last time reaches the bridge.
@@ -84,7 +89,23 @@ class AppViewModel @Inject constructor(
 
   fun onHidden() {
     visible = false
-    connection.stop()
+    val tools = phoneTools
+    if (tools == null || tools.running.value == 0) {
+      connection.stop()
+      return
+    }
+    // Hermes drops a phone tool's request when its viewer leaves: e.g. a Tasker task the user went
+    // to watch. Its answer goes first, then the socket closes.
+    stopping?.cancel()
+    stopping = viewModelScope.launch {
+      withTimeoutOrNull(ANSWER_GRACE_MILLIS) { tools.running.first { it == 0 } }
+      if (!visible) connection.stop()
+    }
+  }
+
+  private companion object {
+    /** Longer than any ability takes: a Tasker task's 60 seconds. */
+    const val ANSWER_GRACE_MILLIS = 90_000L
   }
 
   /** Forgets the bridge and deletes the device keys. */

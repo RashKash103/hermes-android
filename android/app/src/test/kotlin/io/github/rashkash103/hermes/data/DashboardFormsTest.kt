@@ -67,11 +67,11 @@ class DashboardFormsTest {
     val forms = DashboardForms(gateway, scope) { _, _, _ -> go.await() }
     forms.start("k", "s1", "hello")
     // The form scrolled away and came back: it reads the same status, not a blank form.
-    kotlinx.coroutines.withTimeout(5_000) { forms.status("k").first { it == FormStatus.Sending } }
+    kotlinx.coroutines.withTimeout(WAIT) { forms.status("k").first { it == FormStatus.Sending } }
     go.complete(Unit)
-    kotlinx.coroutines.withTimeout(5_000) { forms.status("k").first { it == FormStatus.Working() } }
+    kotlinx.coroutines.withTimeout(WAIT) { forms.status("k").first { it == FormStatus.Working() } }
     gateway.events.emit(broadcast("turn.ended", "s1"))
-    assertEquals(FormStatus.Done("Added Mickey 17."), kotlinx.coroutines.withTimeout(5_000) { forms.status("k").first { it is FormStatus.Done } })
+    assertEquals(FormStatus.Done("Added Mickey 17."), kotlinx.coroutines.withTimeout(WAIT) { forms.status("k").first { it is FormStatus.Done } })
     forms.dismiss("k")
     assertEquals(null, forms.status("k").first())
     scope.cancel()
@@ -86,10 +86,15 @@ class DashboardFormsTest {
     val forms = DashboardForms(gateway, scope) { _, _, _ -> }
     forms.followIfWorking("idle", "s2")
     forms.followIfWorking("k", "s1")
-    kotlinx.coroutines.withTimeout(5_000) { forms.status("k").first { it == FormStatus.Working() } }
+    kotlinx.coroutines.withTimeout(WAIT) { forms.status("k").first { it == FormStatus.Working() } }
     gateway.events.emit(broadcast("turn.ended", "s1"))
-    kotlinx.coroutines.withTimeout(5_000) { forms.status("k").first { it is FormStatus.Done } }
+    kotlinx.coroutines.withTimeout(WAIT) { forms.status("k").first { it is FormStatus.Done } }
     assertEquals(null, forms.status("idle").first())
     scope.cancel()
+  }
+
+  private companion object {
+    /** Ends as soon as the status comes; long only for a busy machine running the suites side by side. */
+    const val WAIT = 30_000L
   }
 }

@@ -14,6 +14,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 
 /** One row of the thread list. */
+@kotlinx.serialization.Serializable
 data class ThreadSummary(
   val id: String,
   val title: String?,
@@ -55,6 +56,7 @@ enum class ThreadActivity {
  * [routine]: the newest scheduled run with something to say (or, failing that, the newest run), for
  * the Routines row. Runs of scheduled jobs live under Routines, not in [threads], except in a search.
  */
+@kotlinx.serialization.Serializable
 data class ThreadPage(
   val main: ThreadSummary?,
   val threads: List<ThreadSummary>,
@@ -126,8 +128,12 @@ class ThreadListRepository(
     while (page.threads.isEmpty() && page.main == null && page.nextCursor != null && more++ < MAX_SKIPPED_PAGES) {
       page = loadPage(q, page.nextCursor).copy(routine = page.routine)
     }
+    if (q == null && cursor == null) cache?.putList(page)
     return page
   }
+
+  /** The list as Hermes last sent it to this phone, to show while it's asked again; null if none. */
+  suspend fun saved(): ThreadPage? = cache?.list()
 
   /** The threads open in Hermes now (session.active_list), as list rows; empty when it doesn't answer. */
   private suspend fun liveRows(): List<ThreadSummary> = try {

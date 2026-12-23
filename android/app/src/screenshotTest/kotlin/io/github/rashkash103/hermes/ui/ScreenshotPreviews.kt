@@ -567,7 +567,7 @@ private fun UnfoldedPanes() {
 @PhonePreviews
 @Composable
 fun ThreadListHidden() = Threads(
-  ThreadListUiState(sampleMain, sampleThreads, loading = false, connection = ConnectionState.Connected, hidden = setOf("s3"), showHidden = true),
+  ThreadListUiState(sampleMain, sampleThreads, loading = false, connection = ConnectionState.Connected, hidden = setOf("s3", "s4"), showHidden = true),
 )
 
 @PreviewTest

@@ -26,7 +26,7 @@
             android:exported="true"
             android:permission="net.dinglisch.android.tasker.PERMISSION_RUN_TASKS">
             <intent-filter>
-                <action android:name="io.github.rashkash103.faketasker.ACTION_TASK" />
+                <action android:name="net.dinglisch.android.tasker.ACTION_TASK" />
                 <data android:scheme="id" />
             </intent-filter>
         </receiver>

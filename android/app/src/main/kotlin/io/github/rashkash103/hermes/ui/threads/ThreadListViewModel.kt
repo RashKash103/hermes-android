@@ -118,7 +118,28 @@ class ThreadListViewModel @Inject constructor(
   private var loadJob: Job? = null
   private var hiddenMoved = false
 
+  /** The rows shown are the saved list's, not yet Hermes': a refresh replaces them all. */
+  @Volatile private var showingSaved = false
+
   init {
+    // The list as it was last time, while Hermes is asked again: not an empty screen.
+    viewModelScope.launch {
+      val saved = runCatching { repository.saved() }.getOrNull() ?: return@launch
+      _state.update {
+        if (!it.loading) it
+        else {
+          showingSaved = true
+          it.copy(
+          main = saved.main,
+          routine = saved.routine,
+          threads = saved.threads,
+          hidden = saved.threads.filter { t -> t.hidden }.mapTo(HashSet()) { t -> t.id },
+          loading = false,
+          syncing = true,
+        )
+        }
+      }
+    }
     viewModelScope.launch { gateway.state.collect { c -> _state.update { it.copy(connection = c) } } }
     global?.let { g -> viewModelScope.launch { g.state.collect { s -> _state.update { it.copy(global = s) } } } }
     inbox?.let { i -> viewModelScope.launch { i.state.collect { s -> _state.update { it.copy(inbox = s) } } } }
@@ -507,7 +528,7 @@ class ThreadListViewModel @Inject constructor(
           if (it.query != query) it
           else {
             val fresh = page.threads.mapTo(HashSet()) { t -> t.id } + listOfNotNull(page.main?.id)
-            val older = if (keepLoaded && it.threads.size > page.threads.size) it.threads.drop(page.threads.size).filterNot { t -> t.id in fresh } else emptyList()
+            val older = if (keepLoaded && !showingSaved && it.threads.size > page.threads.size) it.threads.drop(page.threads.size).filterNot { t -> t.id in fresh } else emptyList()
             it.copy(
               main = page.main,
               routine = if (query.isBlank()) page.routine else it.routine,
@@ -521,6 +542,7 @@ class ThreadListViewModel @Inject constructor(
             )
           }
         }
+        if (query.isBlank()) showingSaved = false
         // Once a list has said whether Hermes keeps the hidden flag: move this phone's own over.
         if (!hiddenMoved) {
           hiddenMoved = true

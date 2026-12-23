@@ -36,12 +36,19 @@ object TaskerProtocol {
   val packages: List<String> = listOf("net.dinglisch.android.taskerm", "net.dinglisch.android.tasker") +
     listOfNotNull(BuildConfig.FAKE_TASKER.ifEmpty { null })
 
-  fun actionTask(pkg: String) = "$pkg.ACTION_TASK"
-  fun actionTaskComplete(pkg: String) = "$pkg.ACTION_TASK_COMPLETE"
+  /**
+   * The actions are the same whichever Tasker package is installed: TaskerIntent builds them from
+   * "net.dinglisch.android.tasker", never from the Play Store's "…taskerm".
+   */
+  const val ACTION_TASK = "net.dinglisch.android.tasker.ACTION_TASK"
+  const val ACTION_TASK_COMPLETE = "net.dinglisch.android.tasker.ACTION_TASK_COMPLETE"
 
   /** The permission to run tasks, which both Tasker packages (and the e2e's stand-in) declare. */
   const val RUN_PERMISSION = "net.dinglisch.android.tasker.PERMISSION_RUN_TASKS"
-  fun prefsUri(pkg: String): Uri = Uri.parse("content://$pkg/prefs")
+
+  /** Tasker's prefs, under the same authority for both packages (TaskerIntent's TASKER_PREFS_URI). */
+  fun prefsUri(pkg: String): Uri =
+    Uri.parse("content://" + (if (pkg == BuildConfig.FAKE_TASKER && pkg.isNotEmpty()) pkg else "net.dinglisch.android.tasker") + "/prefs")
 
   const val EXTRA_TASK_NAME = "task_name"
   const val EXTRA_TASK_PRIORITY = "task_priority"
@@ -160,7 +167,7 @@ class TaskerRunner(private val context: Context, private val allowed: suspend ()
         answer.complete(false to i.getStringExtra(TaskerProtocol.EXTRA_TASK_OUTPUT))
       }
     }
-    val filter = IntentFilter(TaskerProtocol.actionTaskComplete(pkg)).apply {
+    val filter = IntentFilter(TaskerProtocol.ACTION_TASK_COMPLETE).apply {
       addDataScheme("task")
       addDataPath(task.name, PatternMatcher.PATTERN_LITERAL)
     }
@@ -173,7 +180,7 @@ class TaskerRunner(private val context: Context, private val allowed: suspend ()
         values += v
       }
       context.sendBroadcast(
-        Intent(TaskerProtocol.actionTask(pkg))
+        Intent(TaskerProtocol.ACTION_TASK)
           .setPackage(pkg)
           // Unique, as TaskerIntent makes each one.
           .setData(Uri.parse("id:$id"))

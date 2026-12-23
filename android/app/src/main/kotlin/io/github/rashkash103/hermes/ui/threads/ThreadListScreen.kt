@@ -463,7 +463,7 @@ fun ThreadListScreen(
                   onMove = { moving = thread },
                   onArchive = { archiveActions.onArchive(thread) },
                   isMain = false,
-                  modifier = Modifier.padding(top = 8.dp).animateItem(),
+                  modifier = Modifier.animateItem(),
                 )
               }
             }

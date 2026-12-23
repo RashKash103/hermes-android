@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -124,7 +126,7 @@ class TaskerEditActivity : ComponentActivity() {
           },
         ) { pad ->
           Column(
-            Modifier.fillMaxSize().padding(pad).padding(horizontal = 24.dp).verticalScroll(rememberScrollState()),
+            Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad).imePadding().padding(horizontal = 24.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp),
           ) {
             if (answer) AnswerEditor(old, ::done) else MessageEditor(old, deps, ::done)
@@ -155,7 +157,7 @@ private fun AnswerEditor(old: Bundle?, done: (Bundle, String, Int, Array<String>
     ),
     color = MaterialTheme.colorScheme.onSurfaceVariant,
   )
-  OutlinedTextField(output, { output = it.take(4000) }, Modifier.fillMaxWidth().testTag("tasker-output"), label = { Text("Result") }, minLines = 2)
+  OutlinedTextField(output, { output = it.take(4000) }, Modifier.fillMaxWidth().testTag("tasker-output"), label = { Text("Result") }, minLines = 2, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences))
   Button(
     onClick = {
       val b = Bundle().apply {
@@ -187,7 +189,7 @@ private fun MessageEditor(old: Bundle?, deps: TaskerPlugin.Deps, done: (Bundle, 
     "Sends a message to Hermes as you, with Tasker's variables filled in. Hermes' approvals still apply, and commands (/…) can't be sent.",
     color = MaterialTheme.colorScheme.onSurfaceVariant,
   )
-  OutlinedTextField(text, { text = it.take(16_000) }, Modifier.fillMaxWidth().testTag("tasker-text"), label = { Text("Message") }, minLines = 3)
+  OutlinedTextField(text, { text = it.take(16_000) }, Modifier.fillMaxWidth().testTag("tasker-text"), label = { Text("Message") }, minLines = 3, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences))
   Text("Thread", style = MaterialTheme.typography.titleSmall)
   threads.forEach { (id, label) ->
     Row(

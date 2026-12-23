@@ -45,6 +45,22 @@ class PhoneTools(
   /** Asks waiting on the user, oldest first. */
   val asks: StateFlow<List<ToolAsk>> = _asks.asStateFlow()
   private val waiting = ConcurrentHashMap<String, ServerRequest>()
+  private val _running = MutableStateFlow(0)
+
+  /**
+   * How many abilities are running now, their answers not yet sent: the app keeps its socket a
+   * while after it's hidden for them, since Hermes drops a request whose viewer leaves.
+   */
+  val running: StateFlow<Int> = _running.asStateFlow()
+
+  private suspend fun answer(r: ServerRequest, ability: Ability, payload: JsonObject) {
+    _running.update { it + 1 }
+    try {
+      gateway.respond(r, run(ability, payload))
+    } finally {
+      _running.update { it - 1 }
+    }
+  }
 
   init {
     scope.launch { gateway.serverRequests.collect { if (isOurs(it)) handle(it) } }
@@ -66,8 +82,8 @@ class PhoneTools(
     val payload = r.params["payload"] as? JsonObject ?: JsonObject(emptyMap())
     when (mode(ability.setting)) {
       DeviceMode.Off -> gateway.respond(r, ToolAnswer.failed(offText(ability)))
-      DeviceMode.Always -> if (ability == Ability.Photo) queue(r, ability, payload) else gateway.respond(r, run(ability, payload))
-      DeviceMode.Ask -> if (ability.asks) queue(r, ability, payload) else gateway.respond(r, run(ability, payload))
+      DeviceMode.Always -> if (ability == Ability.Photo) queue(r, ability, payload) else answer(r, ability, payload)
+      DeviceMode.Ask -> if (ability.asks) queue(r, ability, payload) else answer(r, ability, payload)
     }
   }
 
@@ -83,7 +99,14 @@ class PhoneTools(
       gateway.respond(r, ToolAnswer.failed(refusedText(ask.ability)))
       return
     }
-    scope.launch { gateway.respond(r, run(ask.ability, ask.payload)) }
+    _running.update { it + 1 }
+    scope.launch {
+      try {
+        gateway.respond(r, run(ask.ability, ask.payload))
+      } finally {
+        _running.update { it - 1 }
+      }
+    }
   }
 
   /** Answers [ask] with what the user gave in the app, such as a photo they picked. */

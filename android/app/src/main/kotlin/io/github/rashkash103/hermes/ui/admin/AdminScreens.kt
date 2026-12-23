@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -570,7 +572,12 @@ fun AdminScaffold(
       )
     },
   ) { padding ->
-    PullToRefreshBox(refreshing, onRefresh, Modifier.fillMaxSize().padding(padding)) { content() }
+    PullToRefreshBox(
+      refreshing,
+      onRefresh,
+      // The keyboard takes the bottom of the window: a field near the end of a page scrolls above it.
+      Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(),
+    ) { content() }
   }
 }
 

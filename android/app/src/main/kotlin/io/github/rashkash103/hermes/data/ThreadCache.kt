@@ -99,7 +99,50 @@ class ThreadCache(
       recent.remove(id)
       replies.remove(id)
     }
-    io { file(id).delete() }
+    io {
+      file(id).delete()
+      readList()?.let { p -> if (p.threads.any { it.id == id }) writeList(p.copy(threads = p.threads.filterNot { it.id == id })) }
+    }
+  }
+
+  /**
+   * Keeps the list's first page, so the next launch shows it at once while Hermes is asked again.
+   * Nothing is saved as running: a turn running now may be long over by then.
+   */
+  suspend fun putList(page: ThreadPage) {
+    io {
+      writeList(
+        ThreadPage(
+          main = page.main?.copy(running = false),
+          threads = page.threads.take(MAX_LISTED).map { it.copy(running = false) },
+          nextCursor = null,
+          routine = page.routine?.copy(running = false),
+        ),
+      )
+    }
+  }
+
+  /** The list's saved first page; null if none, or written by an app it can't read. */
+  suspend fun list(): ThreadPage? = io { readList() }
+
+  private fun listFile() = File(dir, "list.page")
+
+  private fun readList(): ThreadPage? {
+    val f = listFile()
+    if (!f.exists()) return null
+    return try {
+      json.decodeFromString(ThreadPage.serializer(), f.readText())
+    } catch (e: Exception) {
+      f.delete()
+      null
+    }
+  }
+
+  private fun writeList(page: ThreadPage) {
+    dir.mkdirs()
+    val tmp = File(dir, "list.tmp")
+    tmp.writeText(json.encodeToString(ThreadPage.serializer(), page))
+    tmp.renameTo(listFile())
   }
 
   suspend fun clear() {
@@ -129,6 +172,9 @@ class ThreadCache(
   private companion object {
     const val MAX_IN_MEMORY = 8
     const val MAX_FILES = 40
+
+    /** Rows of the list kept for the next launch: more than a screen. */
+    const val MAX_LISTED = 60
 
     /** A list row shows one line of it. */
     const val MAX_REPLY = 400
