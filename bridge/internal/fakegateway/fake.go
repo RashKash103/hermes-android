@@ -74,8 +74,11 @@ type Server struct {
 	mu       sync.Mutex
 	tickets  map[string]time.Time
 	sessions map[string]*session
-	order    []string // session ids, creation order
-	conns    map[*conn]struct{}
+	// temporary holds the ids set_temporary marked, as temporary.py keeps them: a new thread is
+	// marked before its first message, before this fake has a session for it.
+	temporaryIDs map[string]bool
+	order        []string // session ids, creation order
+	conns        map[*conn]struct{}
 	// broadcasts records global events sent, for tests.
 	broadcasts []map[string]any
 	// spoken is what the plugin's speak was asked to say, for tests.
@@ -125,14 +128,15 @@ func Start(opts Options) (*Server, error) {
 		opts.Log = slog.New(slog.DiscardHandler)
 	}
 	s := &Server{
-		opts:        opts,
-		InstanceID:  randomHex(16),
-		ProfileID:   opts.Dir,
-		tickets:     map[string]time.Time{},
-		sessions:    map[string]*session{},
-		conns:       map[*conn]struct{}{},
-		peerAllowed: true,
-		skin:        defaultSkin(),
+		opts:         opts,
+		InstanceID:   randomHex(16),
+		ProfileID:    opts.Dir,
+		tickets:      map[string]time.Time{},
+		sessions:     map[string]*session{},
+		temporaryIDs: map[string]bool{},
+		conns:        map[*conn]struct{}{},
+		peerAllowed:  true,
+		skin:         defaultSkin(),
 	}
 	sock := filepath.Join(opts.Dir, "gateway.sock")
 	_ = os.Remove(sock)

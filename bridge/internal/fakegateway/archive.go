@@ -88,18 +88,18 @@ func (s *Server) temporary(method string, params []byte) (any, *rpcError) {
 	defer s.mu.Unlock()
 	sess := s.sessions[p.SessionID]
 	if method == "plugin.hermes-android.set_temporary" {
-		if sess != nil {
-			sess.temporary = true
-		}
+		s.temporaryIDs[p.SessionID] = true
 		return map[string]any{"temporary": p.SessionID}, nil
 	}
-	if sess == nil || sess.deleted {
-		return map[string]any{"deleted": p.SessionID}, nil
-	}
-	if !sess.temporary {
+	if !s.temporaryIDs[p.SessionID] {
 		return map[string]any{"error": "That isn't a temporary thread.", "reason": "not_temporary"}, nil
 	}
+	if sess == nil || sess.deleted {
+		delete(s.temporaryIDs, p.SessionID)
+		return map[string]any{"deleted": p.SessionID}, nil
+	}
 	sess.deleted = true
+	delete(s.temporaryIDs, p.SessionID)
 	return map[string]any{"deleted": p.SessionID}, nil
 }
 
@@ -154,7 +154,7 @@ func (s *Server) threadFlags(params json.RawMessage) (any, *rpcError) {
 	for _, id := range p.SessionIDs {
 		if sess := s.sessions[id]; sess != nil && !sess.deleted {
 			f := map[string]any{"hidden": sess.hidden, "unread": sess.unread()}
-			if sess.temporary {
+			if s.temporaryIDs[id] {
 				f["temporary"] = true
 			}
 			flags[id] = f

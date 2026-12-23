@@ -47,8 +47,13 @@ func TestTemporaryThreads(t *testing.T) {
 	if _, ok := flags[kept]; !ok {
 		t.Fatalf("the kept thread went: %v", flags)
 	}
-	// Gone already: ending it again is fine.
-	if out := call("plugin.hermes-android.end_temporary", map[string]any{"session_id": tmp}); out["deleted"] != tmp {
+	// Gone already: it's forgotten, as temporary.py forgets it, which the app takes as done.
+	if out := call("plugin.hermes-android.end_temporary", map[string]any{"session_id": tmp}); out["reason"] != "not_temporary" {
 		t.Fatalf("end again = %v", out)
+	}
+	// A new thread is marked before its first message, so before there's a session for it.
+	call("plugin.hermes-android.set_temporary", map[string]any{"session_id": "sess_new"})
+	if out := call("plugin.hermes-android.end_temporary", map[string]any{"session_id": "sess_new"}); out["deleted"] != "sess_new" {
+		t.Fatalf("end before any message = %v", out)
 	}
 }
