@@ -1443,6 +1443,10 @@ type_text "7809"
 sleep 3
 grep -qF 'You said: 7809' <<<"$(dump)" && fail "search still finds the temporary thread"
 hide_keyboard
+# The search cleared, so the next step finds the list as it was.
+tap "Clear search"
+wait_for 'text="Search threads"' 15
+hide_keyboard
 return 0
 }
 
