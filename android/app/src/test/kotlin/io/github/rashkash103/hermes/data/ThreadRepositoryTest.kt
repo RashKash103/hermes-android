@@ -31,13 +31,14 @@ class ThreadRepositoryTest {
     override val state = MutableStateFlow<ConnectionState>(ConnectionState.Connected)
     override val events = MutableSharedFlow<GatewayEvent>(extraBufferCapacity = 64)
     override val serverRequests = MutableSharedFlow<ServerRequest>(extraBufferCapacity = 8)
-    val declined = mutableListOf<String>()
+    // Thread-safe: code under test may call from several threads at once (e.g. two forms checking).
+    val declined: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
     override fun decline(request: ServerRequest) {
       declined += request.id
     }
     override val connectedCount = MutableStateFlow(1)
-    val calls = mutableListOf<Pair<String, JsonObject>>()
-    val handlers = mutableMapOf<String, suspend (JsonObject) -> JsonElement>()
+    val calls: MutableList<Pair<String, JsonObject>> = java.util.concurrent.CopyOnWriteArrayList()
+    val handlers: MutableMap<String, suspend (JsonObject) -> JsonElement> = java.util.concurrent.ConcurrentHashMap()
 
     override suspend fun call(method: String, params: JsonObject): JsonElement {
       calls += method to params
