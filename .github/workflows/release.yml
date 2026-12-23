@@ -70,7 +70,15 @@ jobs:
           export HERMES_RELEASE_KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
           trap 'rm -f "$HERMES_RELEASE_KEYSTORE_FILE"' EXIT
           (umask 077 && printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$HERMES_RELEASE_KEYSTORE_FILE")
-          ./gradlew --console=plain --no-daemon assembleFossRelease assembleFcmRelease
+          # This job has no Gradle cache of its own (it never runs on main), so it downloads every
+          # dependency, and Maven Central sometimes answers that with 429 Too Many Requests. What
+          # came down stays in Gradle's cache, so each retry asks for less.
+          for attempt in 1 2 3; do
+            ./gradlew --console=plain --no-daemon assembleFossRelease assembleFcmRelease && exit 0
+            [ "$attempt" = 3 ] && exit 1
+            echo "::warning::the build failed (attempt $attempt), retrying in $((attempt * 60))s"
+            sleep $((attempt * 60))
+          done
 
       - name: Check the signatures and name the files
         env:
