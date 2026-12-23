@@ -73,6 +73,8 @@ class ThreadListRepository(
   private val gateway: Gateway,
   private val cache: ThreadCache? = null,
   private val now: () -> Long = System::currentTimeMillis,
+  /** The threads made temporary on this phone: never listed, even before Hermes' flags say so. */
+  val temporaries: TemporaryThreads? = null,
   /** Looks up the Main thread's session id; null when there is none or it can't be found. */
   private val mainSessionId: suspend () -> String?,
 ) {
@@ -114,7 +116,8 @@ class ThreadListRepository(
     return try {
       val out = gateway.call(SEARCH_METHOD, buildJsonObject { put("query", q); put("limit", MAX_HITS) }).jsonObject
       if (out.string("error") != null) return null
-      out.objects("hits").mapNotNull(MessageHit::parse)
+      // Not a temporary thread's: nothing of it is found, even while Hermes is deleting it.
+      out.objects("hits").mapNotNull(MessageHit::parse).filterNot { it.sessionId in temporaries?.ids?.value.orEmpty() }
     } catch (e: RpcException) {
       if (e.code == METHOD_NOT_FOUND || e.reason == "method_not_allowed") null else throw e
     }
@@ -220,7 +223,7 @@ class ThreadListRepository(
         return loadPage(q, null, withHidden = false, tree = treeRows)
       }
       withFlags(merged + live.filter { flags.orEmpty()[it.id]?.first == true }, flags.orEmpty())
-    }.filterNot { it.id in temporaryIds }
+    }.filterNot { it.id in temporaryIds || it.id in temporaries?.ids?.value.orEmpty() }
     if (q != null) return ThreadPage(null, all.filterNot { it.silentRun }, next)
     val rows = all.filterNot { it.source == ROUTINE_SOURCE || it.silentRun }
     if (cursor != null) return ThreadPage(null, rows, next)

@@ -66,6 +66,23 @@ class ThreadListViewModelTest {
 
 
   @Test
+  fun aThreadMadeTemporaryLeavesTheListAtOnceAndStaysOut() = runTest(dispatcher) {
+    val gw = FakeGateway()
+    gw.handlers["session.list"] = { page("tmp", "a") }
+    val temporaries = io.github.rashkash103.hermes.data.TemporaryThreads()
+    val vm = ThreadListViewModel(ThreadListRepository(gw, temporaries = temporaries) { null }, gw)
+    advanceUntilIdle()
+    assertEquals(listOf("tmp", "a"), vm.state.value.threads.map { it.id })
+    temporaries.add("tmp")
+    advanceUntilIdle()
+    assertEquals(listOf("a"), vm.state.value.threads.map { it.id })
+    // A reload whose list still has it, from before Hermes deleted it, and whose flags no longer do.
+    gw.events.emit(signal("sessions.changed"))
+    advanceUntilIdle()
+    assertEquals(listOf("a"), vm.state.value.threads.map { it.id })
+  }
+
+  @Test
   fun anOpenThreadShowsWhatItIsDoingThoughTheListCannotSay() = runTest(dispatcher) {
     val gw = FakeGateway()
     var status = "working"

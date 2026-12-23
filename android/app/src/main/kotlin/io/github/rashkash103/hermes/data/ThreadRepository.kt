@@ -88,6 +88,8 @@ class ThreadRepository(
   private val gateway: Gateway,
   private val scope: CoroutineScope,
   private val cache: ThreadCache? = null,
+  /** Shared with the list, which leaves these out at once. */
+  private val temporaries: TemporaryThreads? = null,
   private val onSessionOpened: suspend (String) -> Unit = {},
 ) {
   private val _transcript = MutableStateFlow<Transcript?>(null)
@@ -211,6 +213,7 @@ class ThreadRepository(
       return false
     }
     _temporary.value = t.sessionId
+    temporaries?.add(t.sessionId)
     return true
   }
 

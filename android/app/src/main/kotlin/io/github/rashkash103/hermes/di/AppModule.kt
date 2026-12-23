@@ -463,10 +463,20 @@ object AppModule {
 
   @Provides
   @Singleton
-  fun threadList(gateway: Gateway, settings: SettingsStore, bridge: BridgeApi, cache: io.github.rashkash103.hermes.data.ThreadCache) =
-    ThreadListRepository(gateway, cache) {
+  fun threadList(
+    gateway: Gateway,
+    settings: SettingsStore,
+    bridge: BridgeApi,
+    cache: io.github.rashkash103.hermes.data.ThreadCache,
+    temporaries: io.github.rashkash103.hermes.data.TemporaryThreads,
+  ) =
+    ThreadListRepository(gateway, cache, temporaries = temporaries) {
       settings.currentCredentials()?.let { bridge.main(it)?.sessionId }?.also { settings.setMainSession(it) }
     }
+
+  @Provides
+  @Singleton
+  fun temporaryThreads() = io.github.rashkash103.hermes.data.TemporaryThreads()
 
   @Provides
   @Singleton
@@ -481,8 +491,9 @@ object AppModule {
     bridge: BridgeApi,
     cache: io.github.rashkash103.hermes.data.ThreadCache,
     @AppScope scope: CoroutineScope,
+    temporaries: io.github.rashkash103.hermes.data.TemporaryThreads,
   ) =
-    ThreadRepository(gateway, scope, cache) { sessionId ->
+    ThreadRepository(gateway, scope, cache, temporaries) { sessionId ->
       settings.setLastSession(sessionId)
       settings.currentCredentials()?.let { creds ->
         scope.launch {

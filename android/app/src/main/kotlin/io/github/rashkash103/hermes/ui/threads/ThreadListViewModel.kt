@@ -166,6 +166,14 @@ class ThreadListViewModel @Inject constructor(
     }
     // Each new socket: the list may have changed while the app was away.
     viewModelScope.launch { gateway.connectedCount.collect { if (it > 0) load(showRefresh = false) } }
+    // A thread made temporary goes from the list at once, wherever it shows.
+    repository.temporaries?.let { tmp ->
+      viewModelScope.launch {
+        tmp.ids.collect { ids ->
+          _state.update { s -> s.copy(threads = s.threads.filterNot { it.id in ids }, folderThreads = s.folderThreads.filterNot { it.id in ids }) }
+        }
+      }
+    }
     // Hermes broadcasts sessions.changed and projects.changed when state.db or projects.db moves,
     // e.g. a thread started on the desktop or in Matrix. Bursts come together, so wait for a pause.
     viewModelScope.launch {
