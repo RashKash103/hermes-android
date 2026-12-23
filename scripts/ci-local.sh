@@ -59,7 +59,7 @@ android() {
   cd "$root/android"
   step "android: unit tests, coverage, screenshots, lint, builds"
   local apps=()
-  if want e2e; then apps=(assembleFossMinified); fi
+  if want e2e; then apps=(assembleFossMinified :faketasker:assembleDebug); fi
   ./gradlew --console=plain \
     testFossDebugUnitTest testFcmDebugUnitTest createFossDebugUnitTestCoverageReport \
     testFossDebugScreenshotTestDefaultTestSuite lintFossDebug lintFcmDebug \
