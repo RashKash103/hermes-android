@@ -201,7 +201,9 @@ internal fun ApiKeyForm(key: HermesKey, proposes: Boolean, busy: Boolean, onSave
       keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
       modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("api-key-field"),
     )
-    Button(onClick = { request?.let(onSave) }, enabled = !busy && request != null, modifier = Modifier.fillMaxWidth().testTag("api-key-save")) {
+    // The keyboard goes as it's sent: biometrics and the outcome show over the screen, not behind it.
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    Button(onClick = { keyboard?.hide(); request?.let(onSave) }, enabled = !busy && request != null, modifier = Modifier.fillMaxWidth().testTag("api-key-save")) {
       Text(if (proposes) "Propose" else "Save")
     }
     Text(

@@ -110,7 +110,8 @@ fun CatalogPluginPage(
             else -> {
               settable.forEach { name -> KeyField(name, values[name].orEmpty(), { values[name] = it }, working, optional = false, set = false) }
               // Stays lit while working (it says so), rather than greying out as if refused.
-              Button(onClick = { if (!working) onInstall(request) }, modifier = Modifier.fillMaxWidth().height(56.dp).testTag("catalog-install")) {
+              val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+              Button(onClick = { keyboard?.hide(); if (!working) onInstall(request) }, modifier = Modifier.fillMaxWidth().height(56.dp).testTag("catalog-install")) {
                 if (working) {
                   LoadingIndicator(Modifier.size(24.dp), color = MaterialTheme.colorScheme.onPrimary)
                   Spacer(Modifier.width(12.dp))

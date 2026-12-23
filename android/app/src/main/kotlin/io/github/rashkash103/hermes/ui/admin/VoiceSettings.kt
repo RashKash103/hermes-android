@@ -135,8 +135,9 @@ fun VoiceSettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                   )
                 }
+                val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
                 Button(
-                  onClick = { InstallRequest.voice(changes)?.let { r -> onSave(r) { edits = emptyMap() } } },
+                  onClick = { keyboard?.hide(); InstallRequest.voice(changes)?.let { r -> onSave(r) { edits = emptyMap() } } },
                   enabled = !busy && !invalid && changes.isNotEmpty(),
                   modifier = Modifier.testTag("voice-save"),
                 ) {

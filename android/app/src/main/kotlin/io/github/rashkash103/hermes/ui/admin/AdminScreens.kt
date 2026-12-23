@@ -1545,7 +1545,8 @@ internal fun KeysForm(name: String, state: Loadable<List<PluginKey>>?, proposes:
         }
         val request = InstallRequest.pluginKeys(name, values.toMap())
         if (keys.any { it.refused == null }) {
-          Button(onClick = { request?.let(onSave) }, enabled = !busy && request != null, modifier = Modifier.fillMaxWidth().testTag("keys-save")) {
+          val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+          Button(onClick = { keyboard?.hide(); request?.let(onSave) }, enabled = !busy && request != null, modifier = Modifier.fillMaxWidth().testTag("keys-save")) {
             Text(if (proposes) "Propose" else "Save")
           }
           Text(
@@ -1665,7 +1666,8 @@ internal fun AddForm(proposes: Boolean, busy: Boolean, keys: Boolean = false, on
         )
       }
     }
-    Button(onClick = { request?.let(onAdd) }, enabled = !busy && request != null, modifier = Modifier.fillMaxWidth().testTag("add-confirm")) {
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    Button(onClick = { keyboard?.hide(); request?.let(onAdd) }, enabled = !busy && request != null, modifier = Modifier.fillMaxWidth().testTag("add-confirm")) {
       Text(if (proposes) "Propose" else if (plugin) "Install plugin" else "Add server")
     }
     Text(
