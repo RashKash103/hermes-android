@@ -162,6 +162,75 @@ class ThreadRepositoryTest {
   }
 
   @Test
+  fun aTemporaryThreadIsMarkedBeforeItStartsAndEndedWhenLeft() = runTest(UnconfinedTestDispatcher()) {
+    val gw = FakeGateway()
+    gw.handlers["session.create"] = { snapshot(0) }
+    gw.handlers["plugin.hermes-android.set_temporary"] = { p -> json("""{"temporary":"${p.string("session_id")}"}""") }
+    gw.handlers["plugin.hermes-android.end_temporary"] = { p -> json("""{"deleted":"${p.string("session_id")}"}""") }
+    gw.handlers["session.resume"] = { p -> thread(p.string("session_id")!!, "kept") }
+    val dir = java.nio.file.Files.createTempDirectory("threads").toFile().also(dirs::add)
+    val r = ThreadRepository(gw, backgroundScope, ThreadCache(dir))
+    r.open(null)
+    runCurrent()
+    assertTrue(r.makeTemporary())
+    assertEquals("s1", r.temporary.value)
+    assertEquals("s1", gw.calls.last { it.first == "plugin.hermes-android.set_temporary" }.second.string("session_id"))
+
+    // Opening another thread leaves it: Hermes deletes it, and the phone keeps no copy.
+    r.open("b")
+    runCurrent()
+    assertEquals(null, r.temporary.value)
+    assertEquals("s1", gw.calls.single { it.first == "plugin.hermes-android.end_temporary" }.second.string("session_id"))
+    assertEquals(null, ThreadCache(dir).get("s1"))
+    r.leaveTemporary() // nothing left to leave
+    assertEquals(1, gw.calls.count { it.first == "plugin.hermes-android.end_temporary" })
+  }
+
+  @Test
+  fun aThreadUnderWayCantBeMadeTemporary() = runTest(UnconfinedTestDispatcher()) {
+    val gw = FakeGateway()
+    gw.handlers["session.resume"] = { p -> thread(p.string("session_id")!!, "hello") }
+    val r = repo(gw)
+    r.open("a")
+    runCurrent()
+    assertFalse(r.makeTemporary())
+    assertTrue(gw.calls.none { it.first == "plugin.hermes-android.set_temporary" })
+  }
+
+  @Test
+  fun aHermesWithoutThePluginSaysSo() = runTest(UnconfinedTestDispatcher()) {
+    val gw = FakeGateway()
+    gw.handlers["session.create"] = { snapshot(0) }
+    val r = repo(gw)
+    r.open(null)
+    runCurrent()
+    assertFalse(r.makeTemporary())
+    assertEquals(null, r.temporary.value)
+    assertTrue(r.error.value!!.contains("plugin"))
+  }
+
+  @Test
+  fun aTemporaryThreadLeftOfflineEndsOnTheNextConnect() = runTest(UnconfinedTestDispatcher()) {
+    val gw = FakeGateway()
+    gw.handlers["session.create"] = { snapshot(0) }
+    gw.handlers["plugin.hermes-android.set_temporary"] = { p -> json("""{"temporary":"${p.string("session_id")}"}""") }
+    val r = repo(gw)
+    r.open(null)
+    runCurrent()
+    assertTrue(r.makeTemporary())
+    // No end_temporary handler: the call fails, as offline.
+    r.leaveTemporary()
+    runCurrent()
+    gw.handlers["plugin.hermes-android.end_temporary"] = { p -> json("""{"deleted":"${p.string("session_id")}"}""") }
+    gw.connectedCount.value++
+    runCurrent()
+    assertEquals(2, gw.calls.count { it.first == "plugin.hermes-android.end_temporary" })
+    gw.connectedCount.value++
+    runCurrent()
+    assertEquals(2, gw.calls.count { it.first == "plugin.hermes-android.end_temporary" })
+  }
+
+  @Test
   fun createsNewSessionWithGuiSource() = runTest(UnconfinedTestDispatcher()) {
     val gw = FakeGateway()
     gw.handlers["session.create"] = { snapshot(0) }

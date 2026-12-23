@@ -284,6 +284,11 @@ fun ThreadEmpty() = Thread(ThreadUiState(Transcript("s1"), ConnectionState.Conne
 @PreviewTest
 @PhonePreviews
 @Composable
+fun ThreadTemporary() = Thread(ThreadUiState(Transcript("s1"), ConnectionState.Connected, temporary = true))
+
+@PreviewTest
+@PhonePreviews
+@Composable
 fun ThreadNoReply() = Thread(
   ThreadUiState(
     Transcript(

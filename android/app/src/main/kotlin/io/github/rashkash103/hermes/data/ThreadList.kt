@@ -220,7 +220,7 @@ class ThreadListRepository(
         return loadPage(q, null, withHidden = false, tree = treeRows)
       }
       withFlags(merged + live.filter { flags.orEmpty()[it.id]?.first == true }, flags.orEmpty())
-    }
+    }.filterNot { it.id in temporaryIds }
     if (q != null) return ThreadPage(null, all.filterNot { it.silentRun }, next)
     val rows = all.filterNot { it.source == ROUTINE_SOURCE || it.silentRun }
     if (cursor != null) return ThreadPage(null, rows, next)
@@ -248,7 +248,10 @@ class ThreadListRepository(
       ).jsonObject
       flagsMissing = false
       if (out.string("error") != null) return null
-      out.obj("flags")?.mapNotNull { (id, f) ->
+      val flags = out.obj("flags")
+      // A temporary thread (docs/temporary.md) is listed nowhere, searches included.
+      flags?.forEach { (id, f) -> if ((f as? JsonObject)?.bool("temporary") == true) temporaryIds = temporaryIds + id }
+      flags?.mapNotNull { (id, f) ->
         val o = f as? JsonObject ?: return@mapNotNull null
         id to ((o.bool("hidden") == true) to (o.bool("unread") == true))
       }?.toMap()
@@ -258,6 +261,9 @@ class ThreadListRepository(
       null
     }
   }
+
+  /** The threads [flags] said are temporary: never listed. */
+  @Volatile private var temporaryIds: Set<String> = emptySet()
 
   /** What [flags] last said of each thread, for when a lookup fails. */
   @Volatile private var lastFlags: Map<String, Pair<Boolean, Boolean>> = emptyMap()

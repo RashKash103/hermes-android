@@ -116,6 +116,9 @@ var allowed = map[string]check{
 	// The same archive and delete, for a Hermes whose serve mode refuses those methods (archive.go).
 	archiveSessionMethod: sessionArchiveRule,
 	deleteSessionMethod:  sessionDeleteRule,
+	// Temporary threads: no memory or skill saved from them, deleted once left (archive.go).
+	setTemporaryMethod: onlySessionID(setTemporaryMethod),
+	endTemporaryMethod: onlySessionID(endTemporaryMethod),
 	// Full-text search of what was said, read-only (search.go).
 	searchMethod: searchRule,
 	// One kanban board, read-only (search.go).

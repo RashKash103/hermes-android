@@ -116,7 +116,11 @@ data class ThreadUiState(
   val context: io.github.rashkash103.hermes.data.ContextState? = null,
   /** Compressing the thread or starting it over, with the turtle, until the user closes it. */
   val chore: ThreadChore? = null,
+  /** A temporary thread: nothing saved from it, deleted once the user leaves it (docs/temporary.md). */
+  val temporary: Boolean = false,
 ) {
+  /** A new thread with nothing said yet can still be made temporary. */
+  val canBeTemporary: Boolean get() = transcript != null && !transcript.cached && transcript.items.isEmpty() && !transcript.running && !isMain
   val canSend: Boolean get() = transcript != null && !transcript.cached && connection == ConnectionState.Connected
 
   /** Offline in a thread that's already open: a message goes to the outbox. */
@@ -247,6 +251,7 @@ class ThreadViewModel @Inject constructor(
       .combine(combine(editing, branchedTo) { e, b -> e to b }) { s, (e, b) -> s.copy(editing = e, branchedTo = b) }
       .combine(combine(checkpoints, context) { c, x -> c to x }) { s, (c, x) -> s.copy(checkpoints = c, context = x) }
       .combine(chore) { s, c -> s.copy(chore = c) }
+      .combine(repository.temporary) { s, t -> s.copy(temporary = t != null && t == s.transcript?.sessionId) }
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ThreadUiState())
 
   private var started = false
@@ -321,7 +326,14 @@ class ThreadViewModel @Inject constructor(
     onScreen.value = on
   }
 
+  /** Makes this new thread temporary, before anything is said in it. */
+  fun makeTemporary() {
+    viewModelScope.launch { repository.makeTemporary() }
+  }
+
   override fun onCleared() {
+    // Back to the list: a temporary thread goes.
+    repository.leaveTemporary()
     // Back to the list inside the app: the list shows the run, so no notification.
     live?.let { runs?.notWorking(it) }
     foreground?.hide(reported)

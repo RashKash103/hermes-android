@@ -80,13 +80,25 @@ class PluginTest(unittest.TestCase):
         sys.modules.pop("hermes_cli", None)
 
     def test_registers_hooks_and_rpc(self):
-        self.assertEqual(set(self.ctx.hooks), {"on_session_prompt", "on_session_prompt_settled", "on_session_end"})
-        self.assertEqual(set(self.ctx.rpcs), {"prompts", "transcribe", "artifact", "refresh_artifact", "image", "cron_runs", "cron_jobs", "memory_verdict", "artifacts", "archive_artifact", "delete_artifact", "archived_sessions", "thread_flags", "archive_session", "delete_session", "progress", "about", "usage", "search_messages", "kanban", "make_image", "pictures", "picture", "delete_picture", "memory_status", "learning", "soul", "soul_write", "memory_change", "curator_pause", "install", "catalog", "catalog_readme", "preview_file", "input_image", "plugin_keys", "set_plugin_keys", "hermes_keys", "set_hermes_keys", "voice_settings", "set_voice_settings", "voice_status", "voice_session", "voice_release", "speak", "phone_ask", "phone_answer"})
+        self.assertEqual(set(self.ctx.hooks), {"on_session_prompt", "on_session_prompt_settled", "on_session_end", "pre_tool_call"})
+        self.assertEqual(set(self.ctx.rpcs), {"prompts", "transcribe", "artifact", "refresh_artifact", "image", "cron_runs", "cron_jobs", "memory_verdict", "artifacts", "archive_artifact", "delete_artifact", "archived_sessions", "thread_flags", "archive_session", "delete_session", "progress", "about", "usage", "search_messages", "kanban", "make_image", "pictures", "picture", "delete_picture", "memory_status", "learning", "soul", "soul_write", "memory_change", "curator_pause", "install", "catalog", "catalog_readme", "preview_file", "input_image", "plugin_keys", "set_plugin_keys", "hermes_keys", "set_hermes_keys", "voice_settings", "set_voice_settings", "voice_status", "voice_session", "voice_release", "speak", "phone_ask", "phone_answer", "set_temporary", "end_temporary"})
         toolset, schema, _, kw = self.ctx.tools["show_artifact"]
         self.assertEqual(schema["name"], "show_artifact")
         # Only on the surface that can show it, never on messaging platforms.
         self.assertEqual(tuple(kw["default_platforms"]), ("cli",))
         self.assertEqual(set(self.ctx.tools), {"show_artifact", "show_progress", "phone_location", "phone_set_alarm", "phone_calendar_events", "phone_add_calendar_event", "phone_photo", "phone_tasker_tasks", "phone_tasker_run"})
+
+    def test_a_temporary_thread_saves_nothing_and_goes_when_left(self):
+        hook = self.ctx.hooks["pre_tool_call"]
+        self.assertIsNone(hook(tool_name="memory", session_id="t1", args={}))
+        self.assertEqual({"temporary": "t1"}, self.ctx.rpcs["set_temporary"]({"session_id": "t1"}))
+        self.assertEqual("block", hook(tool_name="memory", session_id="t1", args={})["action"])
+        self.assertIn("error", self.ctx.rpcs["set_temporary"]({"session_id": "a/b"}))
+        # Never a thread that isn't temporary, whatever the app asks.
+        self.assertEqual("not_temporary", self.ctx.rpcs["end_temporary"]({"session_id": "kept"})["reason"])
+        self.mod._delete_thread = lambda sid, archived_only: {"deleted": sid} if not archived_only else {}
+        self.assertEqual({"deleted": "t1"}, self.ctx.rpcs["end_temporary"]({"session_id": "t1"}))
+        self.assertIsNone(hook(tool_name="memory", session_id="t1", args={}))
 
     def test_about_says_which_hermes_runs(self):
         info = types.ModuleType("hermes_cli.version_info")

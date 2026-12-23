@@ -1376,6 +1376,32 @@ wait_for "7808 from Tasker hello" 30
 return 0
 }
 
+STEPS+=("A temporary thread: marked before it starts, gone once left")
+step_48() {
+go_to list
+tap "New thread"
+wait_for "What should Hermes do?" 30
+tap "Make this thread temporary"
+wait_for "Temporary thread" 30
+wait_for "it's deleted, here and in Hermes" 15
+tap "Message Hermes"
+type_text "7809"
+tap "Send"
+wait_for "You said: 7809" 60
+hide_keyboard
+adb shell input keyevent KEYCODE_BACK
+wait_for 'text="Search threads"' 30
+# Deleted in Hermes (the fake's end_temporary), and listed nowhere: not in Recent, not found by search.
+sleep 3
+grep -qF 'text="7809"' <<<"$(dump)" && fail "the temporary thread is still listed"
+tap "Search threads"
+type_text "7809"
+sleep 3
+grep -qF 'You said: 7809' <<<"$(dump)" && fail "search still finds the temporary thread"
+hide_keyboard
+return 0
+}
+
 # Where a step starts when run without the one before it (E2E_ONLY): the thread list, the "Plan
 # the garden" thread, the Library or Settings tab, the Plugins & MCP page; or "prev", when it
 # needs what the step before did, which then runs too.
@@ -1383,7 +1409,7 @@ start_of() {
   case $1 in
     "A message and its streamed reply"* | "A picture shared in"* | "Ask Hermes about"* | "A routine's runs as"* | "A routine's whole"* | \
       "Search finds"* | "Archive a thread"* | "Hide a thread"* | "Rename a thread"* | "Mark a thread unread"* | \
-      "The Library tab: a dashboard Hermes kept"*) echo list ;;
+      "The Library tab: a dashboard Hermes kept"* | "A temporary thread"*) echo list ;;
     "A thread opened again"* | "A dashboard in the Library"* | "A place for an arrival"* | "Runs stay out"* | \
       "A plugin from Hermes' catalog"* | "Searching what's installed"* | "A plugin's key"*) echo prev ;;
     "A picture made"*) echo library ;;

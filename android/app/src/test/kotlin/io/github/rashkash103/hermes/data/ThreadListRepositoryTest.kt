@@ -110,6 +110,18 @@ class ThreadListRepositoryTest {
   }
 
   @Test
+  fun aTemporaryThreadIsListedNowhere() = runTest {
+    val g = gateway().apply {
+      handlers[ThreadListRepository.FLAGS_METHOD] = {
+        GatewayJson.parseToJsonElement("""{"flags":{"s1":{"hidden":false,"unread":false,"temporary":true}}}""")
+      }
+    }
+    val repo = ThreadListRepository(g) { "dm" }
+    assertTrue(repo.load().threads.none { it.id == "s1" })
+    assertTrue(repo.load("s").threads.none { it.id == "s1" })
+  }
+
+  @Test
   fun withoutThePluginHermesLeavesHiddenThreadsOut() = runTest {
     val g = gateway() // no thread_flags: Hermes answers "unknown method"
     val repo = ThreadListRepository(g) { "dm" }

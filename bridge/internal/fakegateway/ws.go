@@ -660,6 +660,11 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 			return nil, unknownMethod(method)
 		}
 		return s.archivedSessions(params)
+	case "plugin.hermes-android.set_temporary", "plugin.hermes-android.end_temporary":
+		if s.opts.NoPlugin {
+			return nil, unknownMethod(method)
+		}
+		return s.temporary(method, params)
 	case "plugin.hermes-android.thread_flags":
 		if s.opts.NoPlugin {
 			return nil, unknownMethod(method)

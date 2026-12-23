@@ -118,6 +118,8 @@ def on_turn_end(session_id=None, turn_id=None, completed=False, failed=False, in
                 platform=None, **_ignored) -> None:
     """``on_session_end`` fires once per turn. A stopped turn is the user's own doing: no notice."""
     sid = _ident(session_id)
+    if sid:
+        _temporary().touch(sid)
     if not sid or interrupted:
         return
     outcome = "error" if failed else "done"
@@ -1059,6 +1061,9 @@ def thread_flags(params=None, **_ignored) -> dict:
                 entry = reader.sessions.summary(tip, compact_rows=True)
                 if entry is not None:
                     flags[sid] = {"hidden": bool(entry.session.hidden), "unread": bool(entry.unread)}
+                    # Only on a temporary thread, which the app keeps out of its lists.
+                    if _temporary().is_temporary(sid, tip):
+                        flags[sid]["temporary"] = True
     except Exception as exc:  # A missing or locked state.db: say so rather than fail the call.
         logger.debug("hermes-android: thread_flags failed: %s", exc)
         return {"error": "Hermes' session store can't be read right now"}
@@ -1107,6 +1112,47 @@ def delete_session(params=None, **_ignored) -> dict:
     sid = _session_id(params)
     if sid is None:
         return {"error": "delete_session takes a session_id"}
+    return _delete_thread(sid, archived_only=True)
+
+
+_TEMPORARY = None
+
+
+def _temporary():
+    """The temporary threads (temporary.py), kept with this plugin's other files."""
+    global _TEMPORARY
+    if _TEMPORARY is None:
+        _TEMPORARY = _submodule("temporary").Temporary(
+            os.path.join(_home(), PLUGIN_ID, "temporary.json"), lambda sid: _delete_thread(sid, archived_only=False))
+    return _TEMPORARY
+
+
+def set_temporary(params=None, **_ignored) -> dict:
+    """``plugin.hermes-android.set_temporary``: ``{session_id}`` → ``{temporary}``. Marks a thread the
+    app just started as temporary (temporary.py): nothing from it is saved as a memory or skill, and
+    it's deleted once the user leaves it. There's no unmarking: a temporary thread stays one."""
+    sid = _session_id(params)
+    if sid is None:
+        return {"error": "set_temporary takes a session_id"}
+    return _temporary().mark(sid)
+
+
+def end_temporary(params=None, **_ignored) -> dict:
+    """``plugin.hermes-android.end_temporary``: ``{session_id}`` → ``{deleted}``, or ``{pending}`` while
+    Hermes still holds it (deleted later). Only a thread marked temporary: never any other."""
+    sid = _session_id(params)
+    if sid is None:
+        return {"error": "end_temporary takes a session_id"}
+    return _temporary().end(sid)
+
+
+def temporary_tool_call(**kwargs):
+    """Hermes' pre_tool_call hook: no saved memory or skill from a temporary thread."""
+    return _temporary().pre_tool_call(**kwargs)
+
+
+def _delete_thread(sid: str, archived_only: bool) -> dict:
+    """Deletes thread ``sid`` as delete_session describes; ``archived_only`` refuses one not archived."""
     try:
         from hermes_constants import get_hermes_home
         from persistence.core.errors import SessionWriteGuarded
@@ -1119,7 +1165,7 @@ def delete_session(params=None, **_ignored) -> dict:
             row = store.sessions.get(key) if key else None
             if not key or row is None:
                 return {"error": "That thread is already gone.", "reason": "not_found"}
-            if not row.archived:
+            if archived_only and not row.archived:
                 return {"error": "Archive the thread before deleting it.", "reason": "not_archived"}
             try:
                 removed = store.sessions.delete(key, refuse_guarded=True, media_root=str(native_inputs_root()))
@@ -1183,6 +1229,10 @@ def register(ctx) -> None:
     ctx.register_hook("on_session_prompt", on_prompt)
     ctx.register_hook("on_session_prompt_settled", on_prompt_settled)
     ctx.register_hook("on_session_end", on_turn_end)
+    ctx.register_hook("pre_tool_call", temporary_tool_call)
+    ctx.register_rpc("set_temporary", set_temporary)
+    ctx.register_rpc("end_temporary", end_temporary)
+    _submodule("temporary").start_sweeping(_temporary())
     ctx.register_rpc("prompts", list_prompts)
     ctx.register_rpc("transcribe", transcribe)
     ctx.register_rpc("artifact", get_artifact)

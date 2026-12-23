@@ -53,6 +53,32 @@ const (
 	deleteSessionMethod  = "plugin.hermes-android.delete_session"
 )
 
+// Temporary threads (internal/hermesplugin/hermes-android temporary.py). set_temporary marks a
+// thread: the plugin's pre_tool_call hook then blocks Hermes' memory and skill_manage tools in it,
+// which only keeps something from being saved. end_temporary deletes a marked thread and refuses
+// any other, so it reaches no thread the app socket couldn't already archive and delete. Neither
+// runs a turn, nor answers or turns off an approval.
+const (
+	setTemporaryMethod = "plugin.hermes-android.set_temporary"
+	endTemporaryMethod = "plugin.hermes-android.end_temporary"
+)
+
+// onlySessionID admits params of just {session_id}, a thread id.
+func onlySessionID(method string) check {
+	return func(_ *connState, params json.RawMessage) *refusal {
+		deny := &refusal{"invalid_params", method + " takes only a session_id"}
+		var p map[string]json.RawMessage
+		if json.Unmarshal(params, &p) != nil || len(p) != 1 {
+			return deny
+		}
+		var id string
+		if json.Unmarshal(p["session_id"], &id) != nil || !sessionTarget.MatchString(id) {
+			return deny
+		}
+		return nil
+	}
+}
+
 // archivedMethod is the hermes-android plugin's list of archived threads
 // (internal/hermesplugin/hermes-android archived_sessions), read through Hermes' read-only store
 // reader: session.list never lists archived sessions. It runs no turn and changes nothing.

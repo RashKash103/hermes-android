@@ -16,3 +16,4 @@ provides_hooks:
   - on_session_prompt
   - on_session_prompt_settled
   - on_session_end
+  - pre_tool_call

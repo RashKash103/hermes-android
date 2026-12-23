@@ -96,6 +96,17 @@ class ThreadRepository(
   private val _error = MutableStateFlow<String?>(null)
   val error: StateFlow<String?> = _error.asStateFlow()
 
+  private val _temporary = MutableStateFlow<String?>(null)
+
+  /**
+   * The temporary thread open now, if it is one (docs/temporary.md): the plugin keeps Hermes from
+   * saving memories or skills from it, and deletes it once the user leaves it.
+   */
+  val temporary: StateFlow<String?> = _temporary.asStateFlow()
+
+  /** Temporary threads left while offline: ended on the next connect. */
+  private val leftTemporary = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
   val connection: StateFlow<ConnectionState> get() = gateway.state
 
   /** Fires when Hermes' skills change, so the command palette reloads. */
@@ -121,7 +132,9 @@ class ThreadRepository(
     cache?.let { c ->
       scope.launch {
         // Once things settle: a turn streams many changes a second.
-        _transcript.filterNotNull().filter { !it.cached }.debounce(CACHE_AFTER).collect { c.put(it) }
+        // Never a temporary thread: nothing of it stays on the phone either.
+        _transcript.filterNotNull().filter { !it.cached && it.sessionId != _temporary.value }.debounce(CACHE_AFTER)
+          .collect { if (it.sessionId != _temporary.value) c.put(it) }
       }
     }
     scope.launch {
@@ -148,17 +161,21 @@ class ThreadRepository(
     }
     scope.launch {
       // Each new socket must re-subscribe: the old subscription died with the old socket.
-      gateway.connectedCount.drop(1).collect { resubscribe() }
+      gateway.connectedCount.drop(1).collect {
+        resubscribe()
+        leftTemporary.toList().forEach { end(it) }
+      }
     }
   }
 
   /** Opens an existing session, or a new one when [sessionId] is null. */
   fun open(sessionId: String?, folderId: String? = null) {
+    if (_temporary.value != null && _temporary.value != sessionId) leaveTemporary()
     wantedSession = sessionId
     wantNew = sessionId == null
     wantedFolder = folderId
     val mine = ++opening
-    _transcript.value?.let { cache?.remember(it) }
+    _transcript.value?.takeIf { it.sessionId != _temporary.value }?.let { cache?.remember(it) }
     val copy = sessionId?.let { cache?.peek(it) }
     _transcript.value = copy
     if (copy == null && sessionId != null && cache != null) {
@@ -169,6 +186,63 @@ class ThreadRepository(
       }
     }
     if (gateway.state.value == ConnectionState.Connected) scope.launch { resubscribe() }
+  }
+
+  /**
+   * Makes the new thread open now temporary, before anything is said in it. False, with [error]
+   * set, when it can't be: a thread already under way, or a Hermes without this app's plugin.
+   */
+  suspend fun makeTemporary(): Boolean {
+    val t = _transcript.value ?: return false
+    if (t.items.isNotEmpty()) return false
+    val answer = try {
+      gateway.call("plugin.hermes-android.set_temporary", buildJsonObject { put("session_id", t.sessionId) }) as? JsonObject
+    } catch (e: RpcException) {
+      _error.value = if (e.code == -32601) "Temporary threads need the hermes-android plugin in Hermes." else e.describe()
+      return false
+    } catch (e: kotlinx.coroutines.CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      _error.value = "Couldn't reach Hermes. Try again."
+      return false
+    }
+    if (answer?.string("temporary") != t.sessionId) {
+      _error.value = answer?.string("error") ?: "Hermes couldn't make this thread temporary."
+      return false
+    }
+    _temporary.value = t.sessionId
+    return true
+  }
+
+  /** The user left the temporary thread: it's deleted, and this phone keeps none of it. */
+  fun leaveTemporary() {
+    val id = _temporary.value ?: return
+    _temporary.value = null
+    if (_transcript.value?.sessionId == id) {
+      opening++
+      wantedSession = null
+      _transcript.value = null
+    }
+    leftTemporary += id
+    scope.launch {
+      cache?.remove(id)
+      end(id)
+    }
+  }
+
+  /** Asks the plugin to delete [id]; offline, the next connect asks again (and the plugin itself, after a day). */
+  private suspend fun end(id: String) {
+    try {
+      val answer = gateway.call("plugin.hermes-android.end_temporary", buildJsonObject { put("session_id", id) }) as? JsonObject
+      // Deleted, or pending in the plugin, which retries on its own.
+      if (answer?.string("deleted") != null || answer?.string("pending") != null || answer?.string("reason") == "not_temporary") {
+        leftTemporary -= id
+      }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      // Offline: tried again on the next connect.
+    }
   }
 
   /** Forgets every thread, on unpairing. */

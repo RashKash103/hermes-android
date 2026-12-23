@@ -155,6 +155,8 @@ type session struct {
 	projectID *string
 	pinned    bool // the sidebar pin (session.mutate sidebar {pinned})
 	hidden    bool // out of session.list unless include_hidden (sidebar {hidden})
+	// Marked by the plugin's set_temporary: deleted by its end_temporary (temporary.py).
+	temporary bool
 	// readAt is Hermes' last_read_at watermark: nil never tracked (read), 0 marked unread.
 	readAt      *float64
 	checkpoints []*checkpoint

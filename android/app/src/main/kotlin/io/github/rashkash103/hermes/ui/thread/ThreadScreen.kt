@@ -201,6 +201,7 @@ fun ThreadRoute(
         onBranch = viewModel::branch,
         onCancelEdit = viewModel::cancelEdit,
         onOpenCheckpoints = viewModel::openCheckpoints,
+        onMakeTemporary = viewModel::makeTemporary,
         onControl = viewModel::control,
         onCloseCheckpoints = viewModel::closeCheckpoints,
         onOpenContext = viewModel::openContext,
@@ -319,6 +320,8 @@ data class ThreadEventActions(
   val onControl: (String) -> Unit = {},
   /** The checkpoints sheet: open, close, read a diff, restore one. */
   val onOpenCheckpoints: () -> Unit = {},
+  /** Makes a new thread temporary, before anything is said in it. */
+  val onMakeTemporary: () -> Unit = {},
   val onCloseCheckpoints: () -> Unit = {},
   /** The context sheet: what fills the window (session.context_breakdown). */
   val onOpenContext: () -> Unit = {},
@@ -582,6 +585,7 @@ fun ThreadScreen(
           onFind = { finding = true },
           onExport = { exporting = true },
           onCall = onCall?.takeIf { state.transcript != null },
+          onMakeTemporary = events.onMakeTemporary,
         )
       }
     },
@@ -660,7 +664,7 @@ fun ThreadScreen(
           LoadingIndicator(Modifier.size(64.dp).testTag("thread-loading"))
         }
       } else if (transcript.items.isEmpty() && !transcript.running) {
-        EmptyThread()
+        EmptyThread(temporary = state.temporary)
       } else {
         val actions = TranscriptActions(
           onAnswer = onAnswer,
@@ -721,6 +725,7 @@ private fun ThreadTopBar(
   onFind: () -> Unit = {},
   onExport: () -> Unit = {},
   onCall: (() -> Unit)? = null,
+  onMakeTemporary: () -> Unit = {},
 ) {
   var menu by remember { mutableStateOf(false) }
   TopAppBar(
@@ -742,9 +747,35 @@ private fun ThreadTopBar(
           overflow = TextOverflow.Ellipsis,
           style = MaterialTheme.typography.titleLarge,
         )
+        if (state.temporary) {
+          Text(
+            "Temporary thread",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.tertiary,
+            maxLines = 1,
+            modifier = Modifier.testTag("thread-temporary-note"),
+          )
+        }
       }
     },
     actions = {
+      if (state.temporary || state.canBeTemporary) {
+        // On until the user leaves: a temporary thread stays one.
+        androidx.compose.material3.IconToggleButton(
+          checked = state.temporary,
+          onCheckedChange = { if (it) onMakeTemporary() },
+          colors = androidx.compose.material3.IconButtonDefaults.iconToggleButtonColors(
+            checkedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+            checkedContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+          ),
+          modifier = Modifier.testTag("thread-temporary"),
+        ) {
+          Icon(
+            painterResource(R.drawable.ic_auto_delete),
+            contentDescription = if (state.temporary) "Temporary thread" else "Make this thread temporary",
+          )
+        }
+      }
       onCall?.let { call ->
         IconButton(onClick = call, modifier = Modifier.testTag("thread-call")) {
           Icon(painterResource(R.drawable.ic_call), contentDescription = "Call Hermes")
@@ -923,7 +954,7 @@ internal fun ConnectionBanner(connection: ConnectionState) {
 }
 
 @Composable
-private fun EmptyThread() {
+private fun EmptyThread(temporary: Boolean = false) {
   Column(
     Modifier.fillMaxSize().padding(32.dp),
     verticalArrangement = Arrangement.Center,
@@ -937,6 +968,15 @@ private fun EmptyThread() {
     )
     Spacer(Modifier.size(16.dp))
     Text("What should Hermes do?", style = MaterialTheme.typography.headlineSmallEmphasized)
+    if (temporary) {
+      Spacer(Modifier.size(12.dp))
+      Text(
+        "A temporary thread. Hermes won't save memories or skills from it, and it's deleted, here and in Hermes, when you leave it.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+      )
+    }
   }
 }
 

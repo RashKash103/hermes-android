@@ -77,6 +77,32 @@ func (s *Server) pluginArchiveOrDelete(method string, params []byte) (any, *rpcE
 	return map[string]any{"error": e.Message, "reason": reason}, nil
 }
 
+// temporary is the hermes-android plugin's set_temporary and end_temporary (temporary.py): the
+// first marks a thread, the second deletes a marked one and refuses any other.
+func (s *Server) temporary(method string, params []byte) (any, *rpcError) {
+	var p struct {
+		SessionID string `json:"session_id"`
+	}
+	_ = json.Unmarshal(params, &p)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess := s.sessions[p.SessionID]
+	if method == "plugin.hermes-android.set_temporary" {
+		if sess != nil {
+			sess.temporary = true
+		}
+		return map[string]any{"temporary": p.SessionID}, nil
+	}
+	if sess == nil || sess.deleted {
+		return map[string]any{"deleted": p.SessionID}, nil
+	}
+	if !sess.temporary {
+		return map[string]any{"error": "That isn't a temporary thread.", "reason": "not_temporary"}, nil
+	}
+	sess.deleted = true
+	return map[string]any{"deleted": p.SessionID}, nil
+}
+
 // archivedSessions is the hermes-android plugin's archived_sessions: archived threads, most
 // recently active first.
 func (s *Server) archivedSessions(params []byte) (any, *rpcError) {
@@ -127,7 +153,11 @@ func (s *Server) threadFlags(params json.RawMessage) (any, *rpcError) {
 	flags := map[string]any{}
 	for _, id := range p.SessionIDs {
 		if sess := s.sessions[id]; sess != nil && !sess.deleted {
-			flags[id] = map[string]any{"hidden": sess.hidden, "unread": sess.unread()}
+			f := map[string]any{"hidden": sess.hidden, "unread": sess.unread()}
+			if sess.temporary {
+				f["temporary"] = true
+			}
+			flags[id] = f
 		}
 	}
 	return map[string]any{"flags": flags}, nil
