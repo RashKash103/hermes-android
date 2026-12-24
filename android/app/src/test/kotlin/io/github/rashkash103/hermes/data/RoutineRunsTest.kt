@@ -94,4 +94,18 @@ class RoutineRunsTest {
       assertEquals("Hermes' session store can't be read right now", u.message)
     }
   }
+
+  @Test
+  fun namesTheRoutineARunBelongsTo() = runTest {
+    val g = ThreadRepositoryTest.FakeGateway().apply {
+      handlers[RoutineRuns.RUN_OF] = { params ->
+        val id = params["session_id"].toString().trim('"')
+        GatewayJson.parseToJsonElement(if (id == "cron_a1_0") """{"job_id":"a1","execution_id":null}""" else """{"job_id":null}""")
+      }
+    }
+    assertEquals("a1", RoutineRuns(g).jobOf("cron_a1_0"))
+    assertEquals(null, RoutineRuns(g).jobOf("20261223_120000_ab12"))
+    // No plugin's cron_run_of (an older bridge or plugin): not a routine, so the thread opens.
+    assertEquals(null, RoutineRuns(ThreadRepositoryTest.FakeGateway()).jobOf("cron_a1_0"))
+  }
 }

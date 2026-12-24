@@ -81,7 +81,7 @@ class PluginTest(unittest.TestCase):
 
     def test_registers_hooks_and_rpc(self):
         self.assertEqual(set(self.ctx.hooks), {"on_session_prompt", "on_session_prompt_settled", "on_session_end", "pre_tool_call"})
-        self.assertEqual(set(self.ctx.rpcs), {"prompts", "transcribe", "artifact", "refresh_artifact", "image", "cron_runs", "cron_jobs", "memory_verdict", "artifacts", "archive_artifact", "delete_artifact", "archived_sessions", "thread_flags", "archive_session", "delete_session", "progress", "about", "usage", "search_messages", "kanban", "make_image", "pictures", "picture", "delete_picture", "memory_status", "learning", "soul", "soul_write", "memory_change", "curator_pause", "install", "catalog", "catalog_readme", "preview_file", "input_image", "plugin_keys", "set_plugin_keys", "hermes_keys", "set_hermes_keys", "voice_settings", "set_voice_settings", "voice_status", "voice_session", "voice_release", "speak", "voice_sample", "pull_request", "phone_ask", "phone_answer", "set_temporary", "end_temporary"})
+        self.assertEqual(set(self.ctx.rpcs), {"prompts", "transcribe", "artifact", "refresh_artifact", "image", "cron_runs", "cron_run_of", "cron_jobs", "memory_verdict", "artifacts", "archive_artifact", "delete_artifact", "archived_sessions", "thread_flags", "archive_session", "delete_session", "progress", "about", "usage", "search_messages", "kanban", "make_image", "pictures", "picture", "delete_picture", "memory_status", "learning", "soul", "soul_write", "memory_change", "curator_pause", "install", "catalog", "catalog_readme", "preview_file", "input_image", "plugin_keys", "set_plugin_keys", "hermes_keys", "set_hermes_keys", "voice_settings", "set_voice_settings", "voice_status", "voice_session", "voice_release", "speak", "voice_sample", "pull_request", "phone_ask", "phone_answer", "set_temporary", "end_temporary"})
         toolset, schema, _, kw = self.ctx.tools["show_artifact"]
         self.assertEqual(schema["name"], "show_artifact")
         # Only on the surface that can show it, never on messaging platforms.
@@ -454,6 +454,13 @@ class CronRunsTest(unittest.TestCase):
                         cron_execution_id=f"x{i}") for i in range(3)]
                     return tuple(rows[window.offset:window.offset + window.limit])
 
+                @staticmethod
+                def cron_run_identity(session_id):
+                    test.asked.append(session_id)
+                    if session_id == "cron_a1b2_20261223":
+                        return types.SimpleNamespace(cron_job_id="a1b2", cron_execution_id="x9")
+                    return None
+
         class Open:
             def __init__(self, home):
                 test.home = home
@@ -490,6 +497,15 @@ class CronRunsTest(unittest.TestCase):
         out = self.mod.cron_runs({"job_id": "a1b2c3d4e5f6", "offset": 2})
         self.assertEqual([r["session_id"] for r in out["runs"]], ["local-2"])
         self.assertFalse(out["more"])
+
+    def test_names_the_job_a_session_is_a_run_of(self):
+        self.assertEqual(self.mod.cron_run_of({"session_id": "cron_a1b2_20261223"}), {"job_id": "a1b2", "execution_id": "x9"})
+        self.assertEqual(self.mod.cron_run_of({"session_id": "20261223_120000_ab12"}), {"job_id": None, "execution_id": None})
+        for params in (None, {}, {"session_id": "../x"}, {"session_id": 5}, {"session_id": "a", "job_id": "b"}):
+            self.assertIn("error", self.mod.cron_run_of(params), params)
+        self.assertEqual(self.asked, ["cron_a1b2_20261223", "20261223_120000_ab12"])
+        self.broken = True
+        self.assertIn("error", self.mod.cron_run_of({"session_id": "s1"}))
 
     def test_refuses_bad_input_without_reading(self):
         for params in (None, {}, {"job_id": ""}, {"job_id": "../x"}, {"job_id": 5}, {"job_id": "a" * 65},

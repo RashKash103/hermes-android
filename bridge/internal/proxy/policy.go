@@ -110,8 +110,9 @@ var allowed = map[string]check{
 	refreshArtifactMethod: refreshArtifactRule,
 	imageMethod:           imageRule,
 	// A scheduled job's runs, by session ID, for the routine timeline (cronruns.go).
-	cronRunsMethod: cronRunsRule,
-	cronJobsMethod: noParams(cronJobsMethod),
+	cronRunsMethod:  cronRunsRule,
+	cronRunOfMethod: cronRunOfRule,
+	cronJobsMethod:  noParams(cronJobsMethod),
 	// Archived threads, which session.list leaves out, and which listed ones are hidden or unread
 	// (archive.go).
 	archivedMethod:    archivedRule,

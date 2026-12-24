@@ -36,6 +36,12 @@ func TestCronRunsListAJobsRunsNewestFirst(t *testing.T) {
 	if last := rows[len(rows)-1].(map[string]any); last["role"] != "assistant" || last["text"] != "[SILENT]" {
 		t.Errorf("the middle run's reply: %v", last)
 	}
+	if of := call("plugin.hermes-android.cron_run_of", `{"session_id":"`+older["session_id"].(string)+`"}`); of["job_id"] != "a1b2c3" {
+		t.Errorf("cron_run_of a run: %v", of)
+	}
+	if of := call("plugin.hermes-android.cron_run_of", `{"session_id":"nobody"}`); of["job_id"] != nil {
+		t.Errorf("cron_run_of another session: %v", of)
+	}
 	rest := call("plugin.hermes-android.cron_runs", `{"job_id":"a1b2c3","offset":2}`)
 	if n := len(rest["runs"].([]any)); n != 1 || rest["more"] != false {
 		t.Errorf("second page: %v", rest)

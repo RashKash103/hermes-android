@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -163,11 +164,12 @@ fun RoutineRoute(
   schedule: String,
   onBack: () -> Unit,
   onOpenRun: (String) -> Unit,
+  focus: String? = null,
   viewModel: RoutineViewModel = hiltViewModel(),
 ) {
   LaunchedEffect(jobId) { viewModel.start(jobId) }
   val state by viewModel.state.collectAsStateWithLifecycle()
-  RoutineScreen(name, schedule, state, onBack, onOpenRun, onRefresh = viewModel::refresh, onLoadMore = viewModel::loadMore)
+  RoutineScreen(name, schedule, state, onBack, onOpenRun, onRefresh = viewModel::refresh, onLoadMore = viewModel::loadMore, focus = focus)
 }
 
 /**
@@ -186,6 +188,8 @@ fun RoutineScreen(
   onLoadMore: () -> Unit = {},
   now: Instant = Instant.now(),
   zone: ZoneId = ZoneId.systemDefault(),
+  /** The run a notification was about: scrolled to and set apart. */
+  focus: String? = null,
 ) {
   Scaffold(
     topBar = {
@@ -228,6 +232,15 @@ fun RoutineScreen(
             derivedStateOf { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index?.let { it >= list.layoutInfo.totalItemsCount - 2 } == true }
           }
           LaunchedEffect(nearOldest, state.more) { if (nearOldest && state.more) onLoadMore() }
+          // Once, when the notification's run is among those read.
+          var shown by androidx.compose.runtime.saveable.rememberSaveable(focus) { androidx.compose.runtime.mutableStateOf(false) }
+          LaunchedEffect(focus, runs) {
+            val at = runs.indexOfFirst { it.sessionId == focus }
+            if (!shown && at >= 0) {
+              list.scrollToItem(at)
+              shown = true
+            }
+          }
           LazyColumn(
             state = list,
             reverseLayout = true,
@@ -236,7 +249,7 @@ fun RoutineScreen(
             modifier = Modifier.fillMaxSize().testTag("routine-runs"),
           ) {
             items(runs, key = { it.sessionId }) { run ->
-              RunEntry(run, now, zone, onOpen = { onOpenRun(run.sessionId) }, modifier = Modifier.animateItem())
+              RunEntry(run, now, zone, onOpen = { onOpenRun(run.sessionId) }, modifier = Modifier.animateItem(), focused = run.sessionId == focus)
             }
             state.error?.let { e ->
               item(key = "error") { io.github.rashkash103.hermes.ui.components.ErrorNote(e) }
@@ -254,9 +267,13 @@ fun RoutineScreen(
 }
 
 @Composable
-private fun RunEntry(run: RoutineRun, now: Instant, zone: ZoneId, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+private fun RunEntry(run: RoutineRun, now: Instant, zone: ZoneId, onOpen: () -> Unit, modifier: Modifier = Modifier, focused: Boolean = false) {
   val colors = MaterialTheme.colorScheme
   val at = run.startedAt?.let { moment(it, now, zone).replaceFirstChar(Char::uppercaseChar) }
+  if (focused) {
+    FocusedRun(run, at, onOpen, modifier)
+    return
+  }
   if (run.silent || run.reply == null) {
     // A run with nothing to say: one quiet line, still a way into its thread.
     Row(modifier.fillMaxWidth().testTag("run-quiet-${run.sessionId}"), verticalAlignment = Alignment.CenterVertically) {
@@ -279,6 +296,38 @@ private fun RunEntry(run: RoutineRun, now: Instant, zone: ZoneId, onOpen: () -> 
     Surface(onClick = onOpen, color = colors.surfaceContainer, shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.fillMaxWidth()) {
       Box(Modifier.padding(16.dp)) {
         AssistantMessage(TranscriptItem.Assistant(key = run.sessionId, text = run.reply, streaming = false))
+      }
+    }
+  }
+}
+
+/** The run a notification was about: its whole reply, set apart, with its thread a tap away. */
+@Composable
+private fun FocusedRun(run: RoutineRun, at: String?, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+  val colors = MaterialTheme.colorScheme
+  Surface(
+    color = colors.secondaryContainer,
+    contentColor = colors.onSecondaryContainer,
+    shape = MaterialTheme.shapes.extraLarge,
+    modifier = modifier.fillMaxWidth().testTag("run-focused-${run.sessionId}"),
+  ) {
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(painterResource(R.drawable.ic_notifications), null, Modifier.size(16.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(
+          listOfNotNull(at, "this run").joinToString(" · "),
+          style = MaterialTheme.typography.labelLarge,
+          modifier = Modifier.weight(1f).semantics { heading() },
+        )
+      }
+      when {
+        run.reply == null -> Text("It left no reply.", style = MaterialTheme.typography.bodyMedium)
+        run.silent -> Text("It had nothing new to say.", style = MaterialTheme.typography.bodyMedium)
+        else -> AssistantMessage(TranscriptItem.Assistant(key = run.sessionId, text = run.reply, streaming = false))
+      }
+      TextButton(onClick = onOpen, modifier = Modifier.align(Alignment.End).testTag("run-focused-open")) {
+        Text("Open the run's thread")
       }
     }
   }

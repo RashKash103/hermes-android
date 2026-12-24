@@ -1050,7 +1050,16 @@ fun ContextBreakdownSheet() = HermesTheme(dynamicColor = false) {
 @PreviewTest
 @PhonePreviews
 @Composable
-fun RoutineTimeline() = HermesTheme(dynamicColor = false) {
+fun RoutineTimeline() = RoutineTimelineOf(focus = null)
+
+/** A routine opened from a run's notification: that run set apart, with its thread a tap away. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun RoutineFromNotification() = RoutineTimelineOf(focus = "r4")
+
+@Composable
+private fun RoutineTimelineOf(focus: String?) = HermesTheme(dynamicColor = false) {
   val now = java.time.Instant.parse("2026-12-19T17:00:00Z")
   fun run(id: String, at: String, reply: String?) =
     io.github.rashkash103.hermes.data.RoutineRun(id, java.time.Instant.parse(at), reply)
@@ -1067,6 +1076,7 @@ fun RoutineTimeline() = HermesTheme(dynamicColor = false) {
     ),
     onBack = {}, onOpenRun = {},
     now = now, zone = java.time.ZoneId.of("America/New_York"),
+    focus = focus,
   )
 }
 

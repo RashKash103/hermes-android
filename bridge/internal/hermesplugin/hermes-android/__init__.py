@@ -981,6 +981,30 @@ def cron_runs(params=None, **_ignored) -> dict:
     return {"runs": runs, "more": len(found) > limit}
 
 
+_SESSION_ID = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
+
+
+def cron_run_of(params=None, **_ignored) -> dict:
+    """``plugin.hermes-android.cron_run_of``: ``{session_id}`` → the scheduled job that session is a run
+    of, ``{"job_id": str|None, "execution_id": str|None}``, so a run's notification can open the
+    routine rather than the run's thread of instructions. Only reads."""
+    p = params if isinstance(params, dict) else {}
+    sid = p.get("session_id")
+    if not isinstance(sid, str) or not _SESSION_ID.match(sid) or set(p) - {"session_id"}:
+        return {"error": "cron_run_of takes a session_id"}
+    try:
+        from hermes_constants import get_hermes_home
+        from persistence_assembly import open_persistence_reader
+        with open_persistence_reader(get_hermes_home()) as reader:
+            found = reader.sessions.cron_run_identity(sid)
+    except Exception as exc:  # A missing or locked state.db: say so rather than fail the call.
+        logger.debug("hermes-android: cron_run_of %s failed: %s", sid, exc)
+        return {"error": "Hermes' session store can't be read right now"}
+    if found is None:
+        return {"job_id": None, "execution_id": None}
+    return {"job_id": str(found.cron_job_id), "execution_id": found.cron_execution_id}
+
+
 #: How many jobs cron_jobs describes at most, and how much of each instruction it sends.
 MAX_JOBS = 200
 MAX_PROMPT = 20_000
@@ -1282,6 +1306,7 @@ def register(ctx) -> None:
     ctx.register_rpc("voice_release", voice_release)
     ctx.register_rpc("speak", speak)
     ctx.register_rpc("voice_sample", voice_sample)
+    ctx.register_rpc("cron_run_of", cron_run_of)
     ctx.register_rpc("pull_request", pull_request)
     ctx.register_rpc("plugin_keys", plugin_keys)
     ctx.register_rpc("set_plugin_keys", set_plugin_keys)

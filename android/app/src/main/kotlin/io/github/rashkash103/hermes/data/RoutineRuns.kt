@@ -60,6 +60,19 @@ class RoutineRuns @Inject constructor(private val gateway: Gateway) {
     RoutineRunsPage(runs, r.bool("more") == true)
   }
 
+  /**
+   * The routine (scheduled job) whose run [sessionId] is, or null: not a run, or Hermes can't say
+   * (no plugin's cron_run_of, an older bridge, offline). Only reads.
+   */
+  suspend fun jobOf(sessionId: String): String? = try {
+    val r = gateway.call(RUN_OF, buildJsonObject { put("session_id", sessionId) }) as? JsonObject
+    r?.string("job_id")
+  } catch (e: CancellationException) {
+    throw e
+  } catch (_: Exception) {
+    null
+  }
+
   private suspend fun read(ref: JsonObject): RoutineRun? {
     val id = ref.string("session_id") ?: return null
     val started = ref.double("started_at")?.let { Instant.ofEpochMilli((it * 1000).toLong()) }
@@ -87,6 +100,7 @@ class RoutineRuns @Inject constructor(private val gateway: Gateway) {
 
   companion object {
     const val METHOD = "plugin.hermes-android.cron_runs"
+    const val RUN_OF = "plugin.hermes-android.cron_run_of"
     const val PAGE = 10
     private const val REPLY_ROWS = 20
     private const val PARALLEL_READS = 4

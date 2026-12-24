@@ -680,6 +680,11 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 			return nil, unknownMethod(method)
 		}
 		return s.cronRunsOf(params)
+	case "plugin.hermes-android.cron_run_of":
+		if s.opts.NoPlugin {
+			return nil, unknownMethod(method)
+		}
+		return s.cronRunOf(params)
 	case "plugin.hermes-android.artifacts":
 		if s.opts.NoPlugin {
 			return nil, unknownMethod(method)

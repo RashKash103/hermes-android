@@ -130,7 +130,13 @@ data object ArchivedKey : NavKey
 
 /** One routine's runs as a timeline. */
 @Serializable
-data class RoutineKey(val jobId: String, val name: String, val schedule: String) : NavKey
+data class RoutineKey(
+  val jobId: String,
+  val name: String,
+  val schedule: String,
+  /** A run to show first and set apart: the one a notification was about. */
+  val focus: String? = null,
+) : NavKey
 
 /** A thread; [sessionId] null starts a new one. */
 @Serializable
@@ -260,10 +266,21 @@ private fun PairedNavigationContent(
   }
   val panes = rememberListDetailSceneStrategy<NavKey>()
   // From a notification: the thread on top of the list, replacing a thread already open.
+  // A routine's run opens in its routine, at that run, rather than in a thread of its instructions.
+  val runOpener = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel<RunOpenerViewModel>()
   LaunchedEffect(openSession) {
     if (openSession == null) return@LaunchedEffect
-    tab = Tab.Threads
-    open(ThreadKey(openSession))
+    val routine = runOpener.routineOf(openSession)
+    if (routine != null) {
+      val stack = stacks.getValue(Tab.Routines)
+      while (stack.size > 1) stack.removeLastOrNull()
+      stack.add(routine)
+      switching = false
+      tab = Tab.Routines
+    } else {
+      tab = Tab.Threads
+      open(ThreadKey(openSession))
+    }
     onOpened()
   }
   // Shared from another app: a new thread with the text in its composer, not sent until the person does.
@@ -445,6 +462,7 @@ private fun PairedDisplay(
           jobId = key.jobId,
           name = key.name,
           schedule = key.schedule,
+          focus = key.focus,
           onBack = pop,
           onOpenRun = { push(ThreadKey(it)) },
         )
@@ -486,6 +504,25 @@ class NavigationBadgesViewModel @javax.inject.Inject constructor(
   val pendingMemory: kotlinx.coroutines.flow.StateFlow<Int> = memory.state
     .map { it.writes.size }
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+}
+
+/** Where a notification about a thread goes when that thread is a routine's run. */
+@dagger.hilt.android.lifecycle.HiltViewModel
+class RunOpenerViewModel @javax.inject.Inject constructor(
+  private val runs: io.github.rashkash103.hermes.data.RoutineRuns,
+  private val jobs: io.github.rashkash103.hermes.data.ScheduledJobs,
+) : androidx.lifecycle.ViewModel() {
+  /** The routine [sessionId] is a run of, opened at that run; null for any other thread, or when
+   *  Hermes doesn't answer soon (offline, say): then the thread opens as before. */
+  suspend fun routineOf(sessionId: String): RoutineKey? = kotlinx.coroutines.withTimeoutOrNull(OPEN_WAIT_MS) {
+    val jobId = runs.jobOf(sessionId) ?: return@withTimeoutOrNull null
+    val job = jobs.list().getOrNull()?.firstOrNull { it.id == jobId }
+    RoutineKey(jobId, job?.name ?: "Routine", job?.schedule.orEmpty(), focus = sessionId)
+  }
+
+  private companion object {
+    const val OPEN_WAIT_MS = 4_000L
+  }
 }
 
 /** Beside the list when no thread is open. */

@@ -2,6 +2,7 @@ package fakegateway
 
 import (
 	"encoding/json"
+	"fmt"
 	"time"
 )
 
@@ -153,14 +154,41 @@ func (s *Server) seedCronLocked() {
 			"**Today**\n\n- 09:00 Standup\n\nClear skies, 18°.", 10 * time.Hour},
 		{"d4e5f6", "Release check", "Research date changes for my tracked releases.", "[SILENT]", 30 * time.Hour},
 	}
-	for _, r := range runs {
+	for i, r := range runs {
 		sess := s.newSessionLocked("cron", r.name)
+		// Hermes' legacy run ids name the job: cron_<job>_<when>. Fixed here, so a test can open one.
+		delete(s.sessions, sess.id)
+		s.order = s.order[:len(s.order)-1]
+		sess.id = fmt.Sprintf("cron_%s_%d", r.job, i)
+		s.sessions[sess.id] = sess
+		s.order = append(s.order, sess.id)
 		sess.appendMessage("user", r.prompt)
 		sess.appendMessage("assistant", r.reply)
 		at := float64(now.Add(-r.ago).UnixMilli()) / 1000
 		sess.startedAt, sess.lastActive = at, at+20
 		s.cronRuns[r.job] = append(s.cronRuns[r.job], sess.id)
 	}
+}
+
+// cronRunOf is plugin.hermes-android.cron_run_of: the job a session is a run of, if any.
+func (s *Server) cronRunOf(params json.RawMessage) (any, *rpcError) {
+	var p struct {
+		SessionID string `json:"session_id"`
+	}
+	if e := decode(params, []string{"session_id"}, &p); e != nil {
+		return nil, e
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.seedCronLocked()
+	for job, ids := range s.cronRuns {
+		for _, id := range ids {
+			if id == p.SessionID {
+				return map[string]any{"job_id": job, "execution_id": nil}, nil
+			}
+		}
+	}
+	return map[string]any{"job_id": nil, "execution_id": nil}, nil
 }
 
 // cronRunsOf is plugin.hermes-android.cron_runs: a job's runs, newest first.
