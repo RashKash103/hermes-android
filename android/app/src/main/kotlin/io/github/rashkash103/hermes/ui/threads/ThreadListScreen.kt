@@ -267,6 +267,11 @@ fun ThreadListScreen(
       LargeFlexibleTopAppBar(
         title = { Text("Threads") },
         actions = {
+          onCall?.let { call ->
+            IconButton(onClick = call, modifier = Modifier.testTag("threads-call")) {
+              Icon(painterResource(R.drawable.ic_call), contentDescription = "Call Hermes")
+            }
+          }
           IconButton(onClick = archiveActions.onOpenArchived, modifier = Modifier.testTag("threads-archived")) {
             Icon(painterResource(R.drawable.ic_archive), contentDescription = "Archived threads")
           }
@@ -275,22 +280,13 @@ fun ThreadListScreen(
       )
     },
     floatingActionButton = {
-      Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        onCall?.let { call ->
-          androidx.compose.material3.SmallFloatingActionButton(
-            onClick = call,
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-            modifier = Modifier.testTag("threads-call"),
-          ) { Icon(painterResource(R.drawable.ic_call), contentDescription = "Call Hermes") }
-        }
-        ExtendedFloatingActionButton(
-          onClick = onNewThread,
-          expanded = fabExpanded,
-          icon = { Icon(painterResource(R.drawable.ic_add), contentDescription = null) },
-          text = { Text("New thread") },
-          modifier = Modifier.testTag("threads-new"),
-        )
-      }
+      ExtendedFloatingActionButton(
+        onClick = onNewThread,
+        expanded = fabExpanded,
+        icon = { Icon(painterResource(R.drawable.ic_add), contentDescription = null) },
+        text = { Text("New thread") },
+        modifier = Modifier.testTag("threads-new"),
+      )
     },
     snackbarHost = { SnackbarHost(snackbar) },
   ) { padding ->

@@ -162,6 +162,8 @@ fun ThreadRoute(
   val pinned by viewModel.pinned.collectAsStateWithLifecycle()
   var callAsked by remember { mutableStateOf(false) }
   var called by rememberSaveable { mutableStateOf(false) }
+  // Opened to call: the call's screen shows at once, not the thread, while the call gets going.
+  var calling by rememberSaveable { mutableStateOf(call) }
   val canCall = viewModel.calls != null && state.transcript != null && state.connection == ConnectionState.Connected
   LaunchedEffect(call, canCall) {
     if (call && !called && canCall) {
@@ -246,7 +248,15 @@ fun ThreadRoute(
       onCall = viewModel.calls?.let { calls -> { callAsked = true } },
     )
     viewModel.calls?.let { calls ->
-      ThreadCall(calls, asked = callAsked, onAsked = { callAsked = false }, title = if (state.isMain) "Main" else state.transcript?.title ?: title ?: "Thread")
+      ThreadCall(
+        calls,
+        asked = callAsked,
+        onAsked = { callAsked = false },
+        title = if (state.isMain) "Main" else state.transcript?.title ?: title ?: "Thread",
+        opening = calling,
+        onOpened = { calling = false },
+        onLeave = onBack,
+      )
     }
     }
   }
@@ -257,16 +267,31 @@ fun ThreadRoute(
  * it is put away. Hidden, it keeps going, with a bar to bring it back.
  */
 @Composable
-private fun ThreadCall(calls: io.github.rashkash103.hermes.voice.CallManager, asked: Boolean, onAsked: () -> Unit, title: String) {
+private fun ThreadCall(
+  calls: io.github.rashkash103.hermes.voice.CallManager,
+  asked: Boolean,
+  onAsked: () -> Unit,
+  title: String,
+  opening: Boolean = false,
+  onOpened: () -> Unit = {},
+  onLeave: () -> Unit = {},
+) {
   val context = androidx.compose.ui.platform.LocalContext.current
   val call by calls.state.collectAsStateWithLifecycle()
   var hidden by rememberSaveable { mutableStateOf(false) }
+  // "Show thread" while it was still connecting: the call starts out of sight.
+  var putAway by rememberSaveable { mutableStateOf(false) }
   val askMic = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok ->
     if (ok) {
-      hidden = false
+      hidden = putAway
+      putAway = false
       calls.start()
+    } else {
+      onOpened()
     }
   }
+  val going = call?.let { it.phase != io.github.rashkash103.hermes.voice.CallPhase.Ended } == true
+  LaunchedEffect(opening, going) { if (opening && going) onOpened() }
   LaunchedEffect(asked) {
     if (!asked) return@LaunchedEffect
     onAsked()
@@ -274,11 +299,23 @@ private fun ThreadCall(calls: io.github.rashkash103.hermes.voice.CallManager, as
       hidden = false
     } else if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
       calls.dismiss()
-      hidden = false
+      hidden = putAway
+      putAway = false
       calls.start()
     } else {
       askMic.launch(android.Manifest.permission.RECORD_AUDIO)
     }
+  }
+  if (opening && !going) {
+    // Until the thread is open and the call has started, the call's screen, already connecting.
+    val waiting = io.github.rashkash103.hermes.voice.CallState(sessionId = "", live = false)
+    androidx.activity.compose.BackHandler { onLeave() }
+    io.github.rashkash103.hermes.ui.call.CallScreen(
+      waiting,
+      title,
+      io.github.rashkash103.hermes.ui.call.CallActions(onMute = {}, onHangUp = onLeave, onHide = { putAway = true; onOpened() }, onGoLive = {}, onDismiss = onLeave),
+    )
+    return
   }
   val c = call ?: return
   val actions = io.github.rashkash103.hermes.ui.call.CallActions(
