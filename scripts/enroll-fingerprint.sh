@@ -71,6 +71,7 @@ sleep 2
 pin_tries=0
 detours=0
 unlocks=0
+waits=0
 for _ in $(seq 1 60); do
   if enrolled; then
     tap_text "Done" || true
@@ -105,6 +106,16 @@ for _ in $(seq 1 60); do
   # (a phone-number sign-in, "No accounts found"). Back out of anything that isn't Settings or
   # the system UI, and start enrollment again.
   screen=$(dump)
+  # A just-booted emulator can be slow enough that Android asks whether Settings is responding.
+  # It is, only slowly: Wait gives it the time. Backing out would start enrollment again in the
+  # same stuck Settings.
+  if grep -q "isn't responding" <<<"$screen" && grep -q 'text="Wait"' <<<"$screen"; then
+    ((waits++ < 6)) || break
+    echo "Settings is slow to answer; waiting for it." >&2
+    tap_text "Wait" || true
+    sleep 5
+    continue
+  fi
   package=$(grep -o 'package="[^"]*"' <<<"$screen" | head -1 | cut -d'"' -f2) || true
   case "$package" in
     "" | com.android.settings | com.android.systemui) ;;
