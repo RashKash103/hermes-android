@@ -33,4 +33,16 @@ object CronText {
       .getOrNull()
       ?.takeIf { it.isNotBlank() }
   }
+
+  private val clock = Regex("""(?<![\d:])([01]?\d|2[0-3]):([0-5]\d)(?![\d:])""")
+
+  /**
+   * Hermes' own words ("every day at 08:00") with each time said as the phone says times: "8:00 AM"
+   * on a 12-hour phone, so a schedule reads like the run times under it.
+   */
+  fun localTimes(text: String, use24Hour: Boolean, locale: Locale = Locale.getDefault()): String {
+    if (use24Hour) return text
+    val format = java.time.format.DateTimeFormatter.ofPattern("h:mm a", locale)
+    return clock.replace(text) { m -> java.time.LocalTime.of(m.groupValues[1].toInt(), m.groupValues[2].toInt()).format(format) }
+  }
 }

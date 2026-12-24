@@ -176,7 +176,7 @@ internal fun FolderDialog(folder: Folder?, onConfirm: (String, String?) -> Unit,
           keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
           modifier = Modifier.fillMaxWidth().testTag("folder-name"),
         )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), maxItemsInEachRow = 4) {
           Swatch(null, color == null) { color = null }
           FOLDER_COLORS.forEach { hex -> Swatch(hex, color.equals(hex, ignoreCase = true)) { color = hex } }
         }

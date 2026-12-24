@@ -491,8 +491,9 @@ private fun LibraryCard(
     onClick = onClick,
     colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
     shape = MaterialTheme.shapes.large,
-    modifier = modifier.fillMaxWidth().heightIn(min = 136.dp).testTag("library-card-${a.id}"),
+    modifier = modifier.fillMaxWidth().heightIn(min = 148.dp).testTag("library-card-${a.id}"),
   ) {
+    // Room for a two-line title in every card, so cards side by side are the same height.
     Column(Modifier.padding(start = 16.dp, top = 12.dp, bottom = 16.dp)) {
       Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(40.dp).clip(shape).background(colors.tertiaryContainer), contentAlignment = Alignment.Center) {

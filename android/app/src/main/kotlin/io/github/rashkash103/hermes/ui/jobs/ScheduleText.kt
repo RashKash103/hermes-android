@@ -32,7 +32,8 @@ fun ScheduleText(schedule: String, style: TextStyle, color: Color, modifier: Mod
   val context = LocalContext.current
   val words = remember(schedule) { CronText.describe(schedule, use24Hour = DateFormat.is24HourFormat(context)) }
   if (words == null) {
-    Text(schedule, style = style, color = color, maxLines = maxLines, modifier = modifier.testTag("schedule"))
+    val said = remember(schedule) { CronText.localTimes(schedule, DateFormat.is24HourFormat(context)) }
+    Text(said, style = style, color = color, maxLines = maxLines, modifier = modifier.testTag("schedule"))
     return
   }
   var raw by rememberSaveable(schedule) { mutableStateOf(false) }

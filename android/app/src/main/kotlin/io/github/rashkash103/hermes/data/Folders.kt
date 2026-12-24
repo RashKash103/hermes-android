@@ -27,7 +27,7 @@ data class Folder(
 )
 
 /** The folder colours the app offers: Material hues that read on light and dark. */
-val FOLDER_COLORS = listOf("#4F6BED", "#1E9E75", "#C2185B", "#E65100", "#7B1FA2", "#00838F", "#8D6E63")
+val FOLDER_COLORS = listOf("#4F6BED", "#1E9E75", "#C2185B", "#E65100", "#7B1FA2", "#F9A825", "#8D6E63")
 
 /**
  * Hermes projects as folders: listing comes from projects.tree (explicit projects only: no

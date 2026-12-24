@@ -195,14 +195,14 @@ private fun Caption(text: String) {
   Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
-/** Stat tiles two to a row, each row as tall as its tallest tile. */
+/** Stat tiles two to a row, each row as tall as its tallest tile; one left over spans its row. */
 @Composable
 internal fun StatGrid(stats: List<Dashboard.Stat>, columns: Int = 2, compact: Boolean = false) {
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     stats.chunked(columns).forEach { row ->
       Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // A last tile on its own takes the whole row rather than leaving half of it empty.
         row.forEach { StatTile(it, compact, Modifier.weight(1f).fillMaxHeight()) }
-        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
       }
     }
   }
@@ -276,6 +276,18 @@ internal fun niceCeiling(max: Double): Double {
   return step * p
 }
 
+/**
+ * The top of a chart's axis for values up to [max]: four even gridline steps, each a round number,
+ * and whole numbers when the values are ([whole]), so a count never reads 1.25.
+ */
+internal fun axisTop(max: Double, whole: Boolean): Double {
+  if (max <= 0) return 4.0
+  val p = 10.0.pow(floor(log10(max / 4)))
+  var step = listOf(1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0).first { it * p >= max / 4 - 1e-9 } * p
+  if (whole) step = ceil(step).coerceAtLeast(1.0)
+  return step * 4
+}
+
 /** A bar, stacked bar, line or area chart. Tap or drag across it to read a point's values. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -290,9 +302,10 @@ private fun ChartView(chart: Dashboard.Chart) {
   LaunchedEffect(chart) { grow.animateTo(1f, spec) }
   val n = chart.x.size
   val stacked = chart.style == "stacked"
-  val top = niceCeiling(
+  val top = axisTop(
     if (stacked) (0 until n).maxOf { i -> chart.series.sumOf { (it.values[i] ?: 0.0).coerceAtLeast(0.0) } }
     else chart.series.maxOf { s -> s.values.maxOf { it ?: 0.0 } },
+    whole = chart.series.all { s -> s.values.all { it == null || it == floor(it) } },
   )
 
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -408,10 +421,15 @@ private fun ChartView(chart: Dashboard.Chart) {
       }
       // Up to six x labels, evenly spread.
       val every = ceil(n / 6.0).toInt().coerceAtLeast(1)
+      // One that would run into the label before it is left out.
+      var end = Float.NEGATIVE_INFINITY
       for (i in 0 until n step every) {
         val t = measurer.measure(chart.x[i], labelStyle, maxLines = 1, overflow = TextOverflow.Ellipsis, constraints = androidx.compose.ui.unit.Constraints(maxWidth = (band * every).toInt().coerceAtLeast(1)))
         val cx = axisW + band * (i + 0.5f)
-        drawText(t, topLeft = Offset((cx - t.size.width / 2f).coerceIn(axisW, size.width - t.size.width), plotH + 4.dp.toPx()))
+        val left = (cx - t.size.width / 2f).coerceIn(axisW, size.width - t.size.width)
+        if (left < end + 8.dp.toPx()) continue
+        drawText(t, topLeft = Offset(left, plotH + 4.dp.toPx()))
+        end = left + t.size.width
       }
     }
     chart.caption?.let { Caption(it) }

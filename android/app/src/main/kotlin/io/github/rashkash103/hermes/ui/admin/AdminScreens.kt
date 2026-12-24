@@ -782,8 +782,9 @@ private fun Constellation(learning: Learning, onOpen: (Learning.Node) -> Unit) {
       // Names under the stars while there's room for them; a crowded sky leaves them to the lists.
       if (nodes.size <= MAX_LABELLED) {
         val width = 92.dp.toPx().toInt()
+        // A name breaks after its hyphens, underscores and slashes, not in the middle of a word.
         val text = measurer.measure(
-          n.label, labelStyle, overflow = TextOverflow.Ellipsis, maxLines = 2,
+          n.label.replace(Regex("([-_/])"), "$1\u200B"), labelStyle, overflow = TextOverflow.Ellipsis, maxLines = 2,
           constraints = androidx.compose.ui.unit.Constraints(maxWidth = width),
         )
         val x = (c.x - text.size.width / 2f).coerceIn(0f, size.width - text.size.width)
@@ -1754,7 +1755,7 @@ fun ActivityScreen(state: Loadable<List<AuditEntry>>, onBack: () -> Unit, onRefr
             shapes = ListItemDefaults.segmentedShapes(index = i, count = entries.size),
             supportingContent = {
               Column {
-                val lines = e.detail.lines().map { it.trim() }.filter { it.isNotEmpty() }.take(3)
+                val lines = e.detail.lines().map { it.trim() }.filter { it.isNotEmpty() }.take(3).map { l -> l.replaceFirstChar { it.uppercase() } }
                 if (lines.isNotEmpty()) Text(lines.joinToString("\n"), maxLines = 4, overflow = TextOverflow.Ellipsis)
                 Text(
                   (if (e.thisDevice) "This phone" else e.device) + " · " + lastRun(e.at),

@@ -70,3 +70,10 @@ data class FriendlyError(val summary: String, val link: Link? = null, val detail
     private fun linkLabel(url: String) = "Open " + url.removePrefix("https://").substringBefore('/').removePrefix("www.")
   }
 }
+
+/** "a", "a and b", "a, b and c". */
+internal fun joinedWithAnd(items: List<String>): String = when (items.size) {
+  0 -> ""
+  1 -> items[0]
+  else -> items.dropLast(1).joinToString(", ") + " and " + items.last()
+}

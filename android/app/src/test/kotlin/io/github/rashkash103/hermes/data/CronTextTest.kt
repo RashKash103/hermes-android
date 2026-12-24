@@ -29,4 +29,13 @@ class CronTextTest {
     assertNull(say(""))
     assertTrue(CronText.isCron("0 7 * * MON-FRI"))
   }
+
+  @Test
+  fun hermesTimesFollowThePhoneClock() {
+    val us = java.util.Locale.US
+    assertEquals("every day at 8:00 AM", CronText.localTimes("every day at 08:00", use24Hour = false, locale = us))
+    assertEquals("once at 2026-01-02 9:05 PM", CronText.localTimes("once at 2026-01-02 21:05", use24Hour = false, locale = us))
+    assertEquals("every day at 08:00", CronText.localTimes("every day at 08:00", use24Hour = true, locale = us))
+    assertEquals("every 30m", CronText.localTimes("every 30m", use24Hour = false, locale = us))
+  }
 }

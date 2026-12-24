@@ -63,7 +63,7 @@ internal fun InboxSection(
 ) {
   // A tinted panel of its own, so what follows (Main, Routines) doesn't read as part of it.
   Surface(
-    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f),
+    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.4f),
     shape = MaterialTheme.shapes.extraLarge,
     modifier = modifier.testTag("inbox"),
   ) {
@@ -75,7 +75,7 @@ internal fun InboxSection(
         Text(
           "Needs you",
           style = MaterialTheme.typography.titleSmall,
-          color = MaterialTheme.colorScheme.error,
+          color = MaterialTheme.colorScheme.tertiary,
           modifier = Modifier.weight(1f).semantics { heading() },
         )
         // Waiting on you: the turtle looks up with a "!".
@@ -159,8 +159,8 @@ internal fun memoryHeadline(count: Int) =
 private fun InboxRow(item: InboxItem, shape: androidx.compose.ui.graphics.Shape, onClick: () -> Unit) {
   val colors = MaterialTheme.colorScheme
   Surface(
-    color = colors.errorContainer,
-    contentColor = colors.onErrorContainer,
+    color = colors.tertiaryContainer,
+    contentColor = colors.onTertiaryContainer,
     shape = shape,
     modifier = Modifier
       .fillMaxWidth()
@@ -169,10 +169,10 @@ private fun InboxRow(item: InboxItem, shape: androidx.compose.ui.graphics.Shape,
   ) {
     Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
       Box(
-        Modifier.size(40.dp).background(colors.error, MaterialShapes.Cookie6Sided.toShape()),
+        Modifier.size(40.dp).background(colors.tertiary, MaterialShapes.Cookie6Sided.toShape()),
         contentAlignment = Alignment.Center,
       ) {
-        Icon(painterResource(inboxIcon(item.kind)), contentDescription = null, tint = colors.onError, modifier = Modifier.size(20.dp))
+        Icon(painterResource(inboxIcon(item.kind)), contentDescription = null, tint = colors.onTertiary, modifier = Modifier.size(20.dp))
       }
       Spacer(Modifier.size(16.dp))
       Column(Modifier.weight(1f)) {

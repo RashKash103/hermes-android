@@ -135,7 +135,7 @@ internal fun LoopForm(
       OutlinedTextField(
         value = until,
         onValueChange = { until = it },
-        label = { Text("Stop once") },
+        label = { Text("Stop when") },
         placeholder = { Text("the build passes") },
         singleLine = true,
         modifier = Modifier.fillMaxWidth().testTag("loop-until"),
@@ -151,7 +151,8 @@ internal fun LoopForm(
       Switch(checked = later, onCheckedChange = { later = it }, modifier = Modifier.testTag("loop-later"))
     }
 
-    val problem = command.problem.takeIf { prompt.isNotBlank() }
+    // Nothing to fix until there's something to read: an empty "Stop when" isn't a mistake yet.
+    val problem = command.problem.takeIf { prompt.isNotBlank() && (stop != "until" || until.isNotBlank()) }
     problem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
     Button(
       onClick = { command.text?.let(onStart) },

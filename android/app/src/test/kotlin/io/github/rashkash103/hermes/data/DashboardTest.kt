@@ -88,6 +88,11 @@ class DashboardTest {
     assertEquals(50.0, niceCeiling(41.0), 1e-9)
     assertEquals(2.5, niceCeiling(2.1), 1e-9)
     assertEquals(1.0, niceCeiling(0.0), 1e-9)
+    // Four gridline steps, whole for counts.
+    assertEquals(8.0, io.github.rashkash103.hermes.ui.artifacts.axisTop(5.0, whole = true), 1e-9)
+    assertEquals(4.0, io.github.rashkash103.hermes.ui.artifacts.axisTop(3.0, whole = true), 1e-9)
+    assertEquals(60.0, io.github.rashkash103.hermes.ui.artifacts.axisTop(41.0, whole = true), 1e-9)
+    assertEquals(1.0, io.github.rashkash103.hermes.ui.artifacts.axisTop(0.9, whole = false), 1e-9)
   }
 
   @Test

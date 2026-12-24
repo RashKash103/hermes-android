@@ -831,8 +831,8 @@ fun ApprovalCard(
 ) {
   Card(
     colors = CardDefaults.cardColors(
-      containerColor = if (item.open) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainer,
-      contentColor = if (item.open) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface,
+      containerColor = if (item.open) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+      contentColor = if (item.open) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurface,
     ),
     shape = MaterialTheme.shapes.extraLarge,
     modifier = modifier.fillMaxWidth().testTag("approval-card"),
@@ -911,8 +911,8 @@ fun ValueRequestCard(
   val sent = answer?.choice != null && answer.error == null && !answer.sending
   Card(
     colors = CardDefaults.cardColors(
-      containerColor = if (item.open) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainer,
-      contentColor = if (item.open) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface,
+      containerColor = if (item.open) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+      contentColor = if (item.open) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurface,
     ),
     shape = MaterialTheme.shapes.extraLarge,
     modifier = modifier.fillMaxWidth().testTag("value-card"),

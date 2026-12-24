@@ -334,7 +334,7 @@ private fun ProviderCard(
         Column(Modifier.weight(1f).padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
           Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(p.label, style = MaterialTheme.typography.titleMedium)
-            if (current) Text("Now", style = MaterialTheme.typography.labelMedium, color = colors.primary)
+            if (current) Text("Current", style = MaterialTheme.typography.labelMedium, color = colors.primary)
           }
           Text(p.about, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
           if (p.keys.isNotEmpty()) {

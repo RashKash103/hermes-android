@@ -845,8 +845,11 @@ private fun ThreadTopBar(
           Icon(painterResource(R.drawable.ic_call), contentDescription = "Call Hermes")
         }
       }
-      IconButton(onClick = onNewThread, modifier = Modifier.testTag("new-thread")) {
-        Icon(painterResource(R.drawable.ic_add), contentDescription = "New thread")
+      // Already a new, empty thread: another would be the same.
+      if (state.transcript?.items?.isEmpty() != true) {
+        IconButton(onClick = onNewThread, modifier = Modifier.testTag("new-thread")) {
+          Icon(painterResource(R.drawable.ic_add), contentDescription = "New thread")
+        }
       }
       Box {
         IconButton(onClick = { menu = true }) {

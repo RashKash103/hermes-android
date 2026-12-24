@@ -338,6 +338,7 @@ fun SettingsScreen(
         enabled = skin != null,
         shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
         leadingContent = { SkinSwatch(skin) },
+        colors = toggleRowColors(),
         supportingContent = {
           Text(
             when {
@@ -354,6 +355,8 @@ fun SettingsScreen(
 
       SectionHeader("While Hermes works")
       SegmentedListItem(
+        leadingContent = { Icon(painterResource(R.drawable.ic_lightbulb), null) },
+        colors = toggleRowColors(),
         checked = state.thinking.words,
         onCheckedChange = actions.onThinkingWords,
         shapes = ListItemDefaults.segmentedShapes(index = 0, count = 2),
@@ -362,6 +365,8 @@ fun SettingsScreen(
         modifier = Modifier.testTag("settings-thinking-words"),
       ) { Text("Hermes' thinking words") }
       SegmentedListItem(
+        leadingContent = { Icon(painterResource(R.drawable.ic_turtle), null) },
+        colors = toggleRowColors(),
         checked = state.thinking.words && state.thinking.faces,
         onCheckedChange = actions.onThinkingFaces,
         enabled = state.thinking.words,
@@ -375,6 +380,8 @@ fun SettingsScreen(
 
       SectionHeader("Folders")
       SegmentedListItem(
+        leadingContent = { Icon(painterResource(R.drawable.ic_drive_file_move), null) },
+        colors = toggleRowColors(),
         checked = state.autoFile,
         onCheckedChange = actions.onAutoFile,
         shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
@@ -386,6 +393,7 @@ fun SettingsScreen(
       SectionHeader("This phone")
       val phoneRows = if (assistant != null) 2 else 1
       SegmentedListItem(
+        leadingContent = { Icon(painterResource(R.drawable.ic_location), null) },
         onClick = actions.onPhoneDevice,
         shapes = ListItemDefaults.segmentedShapes(index = 0, count = phoneRows),
         supportingContent = {
@@ -401,6 +409,7 @@ fun SettingsScreen(
       ) { Text("Hermes on this phone") }
       if (assistant != null) {
         SegmentedListItem(
+          leadingContent = { Icon(painterResource(R.drawable.ic_forum), null) },
           onClick = actions.onAssistant,
           shapes = ListItemDefaults.segmentedShapes(index = 1, count = phoneRows),
           supportingContent = {
@@ -473,6 +482,8 @@ fun SettingsScreen(
       SectionHeader("Notices and updates")
       val updateRows = if (state.canUpdate) 3 else 1
       SegmentedListItem(
+        leadingContent = { Icon(painterResource(R.drawable.ic_notifications), null) },
+        colors = toggleRowColors(),
         checked = state.downAlerts,
         onCheckedChange = actions.onDownAlerts,
         shapes = ListItemDefaults.segmentedShapes(index = 0, count = updateRows),
@@ -482,6 +493,8 @@ fun SettingsScreen(
       ) { Text("Tell me when Hermes is down") }
       if (state.canUpdate) {
         SegmentedListItem(
+          leadingContent = { Icon(painterResource(R.drawable.ic_refresh), null) },
+          colors = toggleRowColors(),
           checked = state.checkUpdates,
           onCheckedChange = actions.onCheckUpdates,
           shapes = ListItemDefaults.segmentedShapes(index = 1, count = updateRows),
@@ -634,4 +647,16 @@ private fun SkinSwatch(skin: HermesSkin?) {
       Box(Modifier.size(24.dp).clip(CircleShape).background(color))
     }
   }
+}
+
+/** A switch row looks the same on or off: the switch says which, not a filled row. */
+@Composable
+private fun toggleRowColors() = ListItemDefaults.segmentedColors().let { b ->
+  b.copy(
+    selectedContainerColor = b.containerColor,
+    selectedContentColor = b.contentColor,
+    selectedLeadingContentColor = b.leadingContentColor,
+    selectedTrailingContentColor = b.trailingContentColor,
+    selectedSupportingContentColor = b.supportingContentColor,
+  )
 }

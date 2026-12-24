@@ -190,7 +190,7 @@ fun DesktopScreen(
       !status.supported -> Note("Hermes can't run a desktop where it is.")
       !status.installed -> Note(
         "Hermes has no desktop set up." +
-          (if (status.missing.isNotEmpty()) " It needs ${status.missing.joinToString(", ")}." else "") +
+          (if (status.missing.isNotEmpty()) " It needs ${io.github.rashkash103.hermes.data.joinedWithAnd(status.missing)}." else "") +
           " Once it has one, you can watch it here.",
       )
       state.held -> Note("Someone has taken over Hermes' desktop. The picture comes back when they hand it back.")

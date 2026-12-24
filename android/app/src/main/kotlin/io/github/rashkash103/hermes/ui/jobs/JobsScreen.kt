@@ -344,7 +344,7 @@ fun JobsScreen(
           Text(
             when {
               jobs == null -> "Reading…"
-              jobs.isEmpty() -> "None yet"
+              jobs.isEmpty() -> "None on a schedule"
               else -> jobs.count { !it.paused }.let { on -> "$on running" + (jobs.size - on).takeIf { it > 0 }?.let { ", $it paused" }.orEmpty() }
             },
           )

@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AssistChip
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -103,12 +104,14 @@ fun CallScreen(state: CallState, title: String, actions: CallActions, modifier: 
       )
       CallThoughts(state, still, Modifier.padding(top = 16.dp).fillMaxWidth())
       if (state.approval) {
-        Card(
+        androidx.compose.material3.Button(
           onClick = actions.onHide,
-          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
-          modifier = Modifier.padding(top = 16.dp).testTag("call-approval"),
+          colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary, contentColor = MaterialTheme.colorScheme.onTertiary),
+          contentPadding = ButtonDefaults.contentPaddingFor(ButtonDefaults.MediumContainerHeight),
+          modifier = Modifier.padding(top = 16.dp).heightIn(min = ButtonDefaults.MediumContainerHeight).testTag("call-approval"),
         ) {
-          Text("Hermes needs your OK. Tap to look at it.", Modifier.padding(16.dp))
+          Icon(painterResource(R.drawable.ic_gpp_maybe), null, Modifier.padding(end = 8.dp).size(20.dp))
+          Text("Hermes needs your OK. Look at it")
         }
       }
       Captions(state, Modifier.weight(1.4f).fillMaxWidth().padding(top = 16.dp))
@@ -119,19 +122,19 @@ fun CallScreen(state: CallState, title: String, actions: CallActions, modifier: 
         if (state.phase == CallPhase.Ended) {
           FilledIconButton(
             onClick = actions.onDismiss,
-            modifier = Modifier.size(72.dp).testTag("call-close"),
+            modifier = Modifier.size(80.dp).testTag("call-close"),
           ) { Icon(painterResource(R.drawable.ic_close), "Close") }
         } else {
           FilledTonalIconToggleButton(
             checked = state.muted,
             onCheckedChange = actions.onMute,
-            modifier = Modifier.size(64.dp).testTag("call-mute"),
-          ) { Icon(painterResource(if (state.muted) R.drawable.ic_mic_off else R.drawable.ic_mic), if (state.muted) "Unmute" else "Mute") }
+            modifier = Modifier.size(80.dp).testTag("call-mute"),
+          ) { Icon(painterResource(if (state.muted) R.drawable.ic_mic_off else R.drawable.ic_mic), if (state.muted) "Unmute" else "Mute", Modifier.size(32.dp)) }
           FilledIconButton(
             onClick = actions.onHangUp,
             colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
-            shape = ButtonDefaults.squareShape,
-            modifier = Modifier.size(80.dp).testTag("call-hang-up"),
+            shape = androidx.compose.foundation.shape.CircleShape,
+            modifier = Modifier.size(width = 128.dp, height = 80.dp).testTag("call-hang-up"),
           ) { Icon(painterResource(R.drawable.ic_call_end), "Hang up", Modifier.size(32.dp)) }
         }
       }
