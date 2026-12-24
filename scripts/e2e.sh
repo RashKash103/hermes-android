@@ -1471,7 +1471,7 @@ return 0
 STEPS+=("A call from Threads, in a new thread")
 step_50() {
 adb shell pm grant "$package" android.permission.RECORD_AUDIO
-wait_for 'text="New thread"' 30
+wait_for 'content-desc="Call Hermes"' 30
 tap "Call Hermes"
 wait_for 'text="Listening"' 30
 tap "Hang up"
@@ -1485,6 +1485,9 @@ return 0
 
 STEPS+=("A pull request linked in a reply, as a card, and Hermes' desktop watched from its tool")
 step_51() {
+# From the thread list, where the call before it left off.
+tap "Plan the garden"
+wait_for "Message Hermes" 30
 tap "Message Hermes"
 type_text "7741%s/pullreq%s/desktop"
 tap "Send"
@@ -1500,6 +1503,7 @@ tap "Watch"
 wait_for "Watching only" 30
 adb shell input keyevent KEYCODE_BACK
 wait_for "Message Hermes" 15
+go_to list
 return 0
 }
 
@@ -1516,11 +1520,10 @@ grep -qF "stay silent if there" <<<"$(dump)" && fail "the run opened in a thread
 tap "See all runs"
 wait_for "nothing new" 15
 grep -qF "Open the run's thread" <<<"$(dump)" && fail "the run's page stayed open"
-# Back goes to the routines, then Threads.
+# Back goes to the routines; then the thread list.
 adb shell input keyevent KEYCODE_BACK
 wait_for 'text="Library"' 15
-tap "Threads"
-wait_for 'text="Search threads"' 30
+go_to list
 return 0
 }
 
@@ -1531,7 +1534,7 @@ start_of() {
   case $1 in
     "A message and its streamed reply"* | "A picture shared in"* | "Ask Hermes about"* | "A routine's runs as"* | "A routine's whole"* | \
       "Search finds"* | "Archive a thread"* | "Hide a thread"* | "Rename a thread"* | "Mark a thread unread"* | \
-      "The Library tab: a dashboard Hermes kept"* | "A call from Threads"* | "A routine run's notification"*) echo list ;;
+      "The Library tab: a dashboard Hermes kept"* | "A call from Threads"* | "A routine run's notification"* | "A pull request linked"*) echo list ;;
     "A thread opened again"* | "A dashboard in the Library"* | "A place for an arrival"* | "Runs stay out"* | \
       "A plugin from Hermes' catalog"* | "Searching what's installed"* | "A plugin's key"*) echo prev ;;
     "A picture made"*) echo library ;;
