@@ -102,6 +102,8 @@ data class TranscriptActions(
   val onStopSubagent: ((Subagent) -> Unit)? = null,
   /** Open the memory writes waiting for review; null where that can't be done. */
   val onReviewMemory: (() -> Unit)? = null,
+  /** Watch Hermes' desktop, from a tool that works on it; null where that can't be done. */
+  val onWatchDesktop: (() -> Unit)? = null,
   /** A refused outbox message: send it again, or drop it. */
   val onQueued: (key: String, retry: Boolean) -> Unit = { _, _ -> },
   /** Send a message as the user, from a directive (a follow-up chip, a page's button); null where that can't be done. */

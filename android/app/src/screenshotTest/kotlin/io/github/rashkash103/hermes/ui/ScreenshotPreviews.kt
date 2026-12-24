@@ -1940,6 +1940,46 @@ fun UpdateBanners() = HermesTheme(dynamicColor = false) {
   }
 }
 
+/** Hermes working on its desktop: its tool card offers to watch, running and done. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun DesktopToolCards() = HermesTheme(dynamicColor = false) {
+  androidx.compose.material3.Surface {
+    androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.padding(16.dp)) {
+      val tool = io.github.rashkash103.hermes.data.TranscriptItem.Tool(
+        "t1", "computer_use", "screenshot", null, io.github.rashkash103.hermes.data.ToolStatus.Running, null, null,
+      )
+      io.github.rashkash103.hermes.ui.components.ToolCard(tool, onWatchDesktop = {})
+      io.github.rashkash103.hermes.ui.components.ToolCard(
+        tool.copy(key = "t2", summary = "click Save", status = io.github.rashkash103.hermes.data.ToolStatus.Succeeded, durationSeconds = 0.4),
+        onWatchDesktop = {},
+      )
+    }
+  }
+}
+
+/** Pull request cards under a reply: open with a check running, merged, and one with a failed check. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun PullRequestCards() = HermesTheme(dynamicColor = false) {
+  androidx.compose.material3.Surface {
+    androidx.compose.foundation.layout.Column(
+      androidx.compose.ui.Modifier.padding(16.dp),
+      verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+    ) {
+      val pr = io.github.rashkash103.hermes.data.PullRequest(
+        "https://github.com/example/garden/pull/26", "example/garden", 26, "Plant peas and spinach in March, onions in April", "open", "sam",
+        42, 3, 2, 1, io.github.rashkash103.hermes.data.PullRequest.Checks(3, 0, 1),
+      )
+      io.github.rashkash103.hermes.ui.components.PullRequestCard(pr)
+      io.github.rashkash103.hermes.ui.components.PullRequestCard(pr.copy(number = 25, title = "Raised beds layout", state = "merged", checks = io.github.rashkash103.hermes.data.PullRequest.Checks(4, 0, 0)))
+      io.github.rashkash103.hermes.ui.components.PullRequestCard(pr.copy(number = 27, title = "Water on a timer", state = "draft", comments = 0, checks = io.github.rashkash103.hermes.data.PullRequest.Checks(2, 1, 0)))
+    }
+  }
+}
+
 /** A release's notes, before Update. */
 @PreviewTest
 @PhonePreviews

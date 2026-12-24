@@ -165,6 +165,7 @@ class LiveArtifactsViewModel @javax.inject.Inject constructor(
   val images: io.github.rashkash103.hermes.data.ArtifactImages,
   val forms: io.github.rashkash103.hermes.data.DashboardForms,
   val chatImages: io.github.rashkash103.hermes.data.ChatImages,
+  val pullRequests: io.github.rashkash103.hermes.data.PullRequests,
 ) : androidx.lifecycle.ViewModel()
 
 /**
@@ -186,6 +187,7 @@ fun PairedNavigation(
     io.github.rashkash103.hermes.ui.artifacts.LocalArtifactImages provides artifacts.images,
     io.github.rashkash103.hermes.ui.artifacts.LocalDashboardForms provides artifacts.forms,
     io.github.rashkash103.hermes.ui.components.LocalChatImages provides artifacts.chatImages,
+    io.github.rashkash103.hermes.ui.components.LocalPullRequests provides artifacts.pullRequests,
   ) {
     PairedNavigationContent(onUnpair, openSession, onOpened, shared, onShared)
   }
@@ -465,6 +467,7 @@ private fun PairedDisplay(
           onUnpair = askUnpair,
           onOpenSubagent = { session, agent -> push(SubagentKey(session, agent.id, agent.goal)) },
           onReviewMemory = { push(MemoryKey) },
+          onWatchDesktop = { push(DesktopKey) },
           onOpenThread = { push(ThreadKey(it)) },
         )
       }

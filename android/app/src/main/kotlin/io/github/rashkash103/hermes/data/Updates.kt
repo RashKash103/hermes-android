@@ -37,6 +37,7 @@ object BridgeFeatures {
     Release(0, 1, 21) to listOf("Tasker"),
     Release(0, 1, 22) to listOf("Temporary threads", "Voice keys saved with voice settings", "\"Hermes is restarting\" notices"),
     Release(0, 1, 23) to listOf("Hearing a voice before saving it"),
+    Release(0, 1, 24) to listOf("Pull request cards"),
   )
 
   /** Null unless both are releases and the bridge is behind; then what this app has that it lacks. */

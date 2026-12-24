@@ -444,6 +444,10 @@ object AppModule {
 
   @Provides
   @Singleton
+  fun pullRequests(gateway: Gateway) = io.github.rashkash103.hermes.data.PullRequests(gateway)
+
+  @Provides
+  @Singleton
   fun progress(settings: SettingsStore, bridge: BridgeApi, gateway: Gateway, notifier: Notifier, @AppScope scope: CoroutineScope) =
     io.github.rashkash103.hermes.data.ProgressRepository(
       gateway = gateway,

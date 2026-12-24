@@ -133,7 +133,7 @@ fun TranscriptRow(
       ?.let { ArtifactCard(it, modifier) }
       ?: io.github.rashkash103.hermes.data.ProgressConclusion.of(item)?.let { io.github.rashkash103.hermes.ui.progress.ProgressConclusionCard(it, modifier) }
       ?: io.github.rashkash103.hermes.ui.artifacts.PreviewCalls.of(item)?.let { PreviewCard(it, modifier) }
-      ?: ToolCard(item, modifier, onReviewMemory = actions.onReviewMemory)
+      ?: ToolCard(item, modifier, onReviewMemory = actions.onReviewMemory, onWatchDesktop = actions.onWatchDesktop)
     is TranscriptItem.Question -> QuestionCard(item, actions.onAnswer, modifier)
     is TranscriptItem.Approval -> ApprovalCard(item, actions.approvals[item.promptId], { actions.onApprove(item, it) }, modifier)
     is TranscriptItem.CommandResult -> CommandResultCard(item, modifier)
@@ -384,6 +384,8 @@ fun AssistantMessage(
         }
       }
     }
+    // The pull requests the reply links to, once it's whole: as cards, read by Hermes.
+    if (!item.streaming) PullRequestCards(item.text)
     if (item.interrupted) {
       Text(
         "Stopped",
@@ -556,8 +558,11 @@ internal fun ExpandIcon(expanded: Boolean) {
 }
 
 /** A tool call: name, what it is doing, and its output on demand. */
+/** Hermes' tools that work on its desktop (tools/computer_use_tool.py), which the Desktop screen shows. */
+private val DESKTOP_TOOLS = setOf("computer_use")
+
 @Composable
-fun ToolCard(item: TranscriptItem.Tool, modifier: Modifier = Modifier, onReviewMemory: (() -> Unit)? = null) {
+fun ToolCard(item: TranscriptItem.Tool, modifier: Modifier = Modifier, onReviewMemory: (() -> Unit)? = null, onWatchDesktop: (() -> Unit)? = null) {
   var expanded by rememberSaveable(item.key) { mutableStateOf(false) }
   val colors = MaterialTheme.colorScheme
   val (badgeColor, onBadge) = when (item.status) {
@@ -680,6 +685,20 @@ fun ToolCard(item: TranscriptItem.Tool, modifier: Modifier = Modifier, onReviewM
             shapes = androidx.compose.material3.ButtonDefaults.shapes(),
             modifier = Modifier.testTag("tool-review-memory"),
           ) { Text("Review") }
+        }
+      }
+      // Hermes working on its desktop: watch it, never drive it, from here.
+      if (onWatchDesktop != null && item.name in DESKTOP_TOOLS) {
+        Row(Modifier.padding(start = 52.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+          Text(
+            if (item.status == ToolStatus.Running || item.status == ToolStatus.Generating) "On Hermes' desktop now" else "On Hermes' desktop",
+            style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, modifier = Modifier.weight(1f),
+          )
+          androidx.compose.material3.FilledTonalButton(
+            onClick = onWatchDesktop,
+            shapes = androidx.compose.material3.ButtonDefaults.shapes(),
+            modifier = Modifier.testTag("tool-watch-desktop"),
+          ) { Text("Watch") }
         }
       }
       item.imagePath?.let {

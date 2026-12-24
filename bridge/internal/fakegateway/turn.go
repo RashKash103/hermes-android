@@ -501,6 +501,23 @@ func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen in
 		s.mu.Unlock()
 		reasoning = ""
 	}
+	if strings.Contains(text, "/desktop") {
+		// Hermes working on its desktop (computer_use), which the phone can watch.
+		start := map[string]any{"tool_id": "call_desk", "name": "computer_use", "context": "screenshot", "tool_call_id": "call_desk",
+			"tool_name": "computer_use", "args": map[string]any{"action": "screenshot"}}
+		s.publish(sess, "tool.start", start)
+		complete := map[string]any{"duration_s": 0.2, "is_error": false, "result": "Took a screenshot."}
+		for k, v := range start {
+			complete[k] = v
+		}
+		s.publish(sess, "tool.complete", complete)
+		call := toolCall{ID: "call_desk", Type: "function"}
+		call.Function.Name, call.Function.Arguments = "computer_use", `{"action":"screenshot"}`
+		s.mu.Lock()
+		sess.appendRow(message{Role: "assistant", ToolCalls: []toolCall{call}})
+		sess.appendRow(message{Role: "tool", Content: "Took a screenshot.", ToolCallID: "call_desk", ToolName: "computer_use"})
+		s.mu.Unlock()
+	}
 	if _, what, ok := strings.Cut(text, "/remember"); ok {
 		s.rememberTool(sess, strings.TrimSpace(what))
 	}
@@ -568,6 +585,10 @@ func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen in
 	if strings.Contains(text, "/preview") {
 		// Hermes Desktop's inline page (::preview), as a skill writes it: the file is the plugin's to read.
 		body += "\n\nLisbon is sunny today.\n\n::preview{file=\"forecast.html\"}"
+	}
+	if strings.Contains(text, "/pullreq") {
+		// A pull request link, which the phone shows as a card (plugin.hermes-android.pull_request).
+		body += "\n\nI opened https://github.com/example/garden/pull/26 for it."
 	}
 	if strings.Contains(text, "/slow") {
 		// Long enough to stop part-way through.

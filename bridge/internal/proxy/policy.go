@@ -100,6 +100,8 @@ var allowed = map[string]check{
 	voiceReleaseMethod: voiceReleaseRule,
 	speakMethod:        speakRule,
 	voiceSampleMethod:  voiceSampleRule,
+	// A GitHub pull request, read by Hermes for a card (pullrequest.go).
+	pullRequestMethod: pullRequestRule,
 	// An artifact's newest version, from the files show_artifact keeps (artifact.go).
 	artifactMethod:        artifactRule,
 	artifactsMethod:       artifactsRule,

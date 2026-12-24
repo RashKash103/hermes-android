@@ -130,6 +130,8 @@ fun ThreadRoute(
   call: Boolean = false,
   onOpenSubagent: (sessionId: String, Subagent) -> Unit = { _, _ -> },
   onReviewMemory: (() -> Unit)? = null,
+  /** Opens Hermes' desktop, to watch. */
+  onWatchDesktop: (() -> Unit)? = null,
   /** Opens another thread, e.g. a branch just made from this one. */
   onOpenThread: (String) -> Unit = {},
   viewModel: ThreadViewModel = hiltViewModel(),
@@ -231,6 +233,7 @@ fun ThreadRoute(
         onRestoreCheckpoint = viewModel::restore,
         onKillProcess = viewModel::killProcess,
         onReviewMemory = onReviewMemory,
+        onWatchDesktop = onWatchDesktop,
         onQueued = viewModel::queued,
         onVoiceNote = viewModel::voiceNote,
         onAttach = viewModel::attach,
@@ -354,6 +357,7 @@ data class ThreadEventActions(
   val onKillProcess: ((String) -> Unit)? = null,
   /** Open the memory writes waiting for review. */
   val onReviewMemory: (() -> Unit)? = null,
+  val onWatchDesktop: (() -> Unit)? = null,
   val onQueued: (key: String, retry: Boolean) -> Unit = { _, _ -> },
   /** Send a recorded voice note; null offers dictation only. */
   val onVoiceNote: ((ByteArray, String) -> Unit)? = null,
@@ -699,6 +703,7 @@ fun ThreadScreen(
           onOpenSubagent = { agent -> events.onOpenSubagent(transcript.sessionId, agent) },
           onStopSubagent = events.onStopSubagent,
           onReviewMemory = events.onReviewMemory,
+          onWatchDesktop = events.onWatchDesktop,
           onQueued = events.onQueued,
           onSend = onSend.takeIf { state.canSend },
           onEdit = events.onEdit.takeIf { !transcript.running && state.canSend },

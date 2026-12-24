@@ -720,6 +720,22 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 			return nil, unknownMethod(method)
 		}
 		return s.voice(method, params)
+	case "plugin.hermes-android.pull_request":
+		if s.opts.NoPlugin {
+			return nil, unknownMethod(method)
+		}
+		var p struct {
+			URL string `json:"url"`
+		}
+		if e := decode(params, []string{"url", "profile"}, &p); e != nil {
+			return nil, e
+		}
+		// Any pull request is the same one here: open, its checks partly through.
+		return map[string]any{
+			"url": p.URL, "repo": "example/garden", "number": 26, "title": "Plant peas in March", "state": "open",
+			"author": "sam", "additions": 42, "deletions": 3, "files": 2, "comments": 1, "updated_at": "2026-12-23T10:00:00Z",
+			"checks": map[string]int{"passed": 3, "failed": 0, "running": 1},
+		}, nil
 	case "plugin.hermes-android.transcribe":
 		if s.opts.NoPlugin {
 			return nil, unknownMethod(method)

@@ -902,6 +902,13 @@ first=$(dump | grep -o 'desktop, as of [0-9:]*' | head -1)
 sleep 3
 second=$(dump | grep -o 'desktop, as of [0-9:]*' | head -1)
 [ -n "$second" ] && [ "$first" != "$second" ] || fail "the desktop's picture isn't live ($first, then $second)"
+# Full screen, turned to landscape, and back; then the picture saved to Photos.
+tap "Full screen"
+wait_for "Close full screen" 15
+tap "Close full screen"
+wait_for "Save picture" 15
+tap "Save picture"
+wait_for "Saved to Photos." 15
 adb shell input keyevent KEYCODE_BACK
 # Settings keeps its scroll position, so its header may be off screen: scroll_to checks instead.
 sleep 2
@@ -1473,6 +1480,26 @@ tap "Close"
 # The call's thread is a new one, left open behind it.
 wait_for "What should Hermes do?" 15
 go_to list
+return 0
+}
+
+STEPS+=("A pull request linked in a reply, as a card, and Hermes' desktop watched from its tool")
+step_51() {
+tap "Message Hermes"
+type_text "7741%s/pullreq%s/desktop"
+tap "Send"
+wait_for "I opened https://github.com/example/garden/pull/26" 60
+hide_keyboard
+# The link's card, read through the plugin: its title, state and checks.
+scroll_to "Plant peas in March"
+wait_for "1 of 4 checks running" 15
+wait_for 'example/garden #26' 5
+# The desktop tool's card offers to watch, and Watch opens the Desktop screen: watching only.
+scroll_to "On Hermes' desktop"
+tap "Watch"
+wait_for "Watching only" 30
+adb shell input keyevent KEYCODE_BACK
+wait_for "Message Hermes" 15
 return 0
 }
 
