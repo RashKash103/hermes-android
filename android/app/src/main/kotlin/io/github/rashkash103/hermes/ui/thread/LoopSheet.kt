@@ -157,7 +157,7 @@ internal fun LoopForm(
     Button(
       onClick = { command.text?.let(onStart) },
       enabled = command.text != null,
-      modifier = Modifier.align(Alignment.End).testTag("loop-start"),
+      modifier = Modifier.fillMaxWidth().testTag("loop-start"),
     ) { Text("Start loop") }
   }
 }

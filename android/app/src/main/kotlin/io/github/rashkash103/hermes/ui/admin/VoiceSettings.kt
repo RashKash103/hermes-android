@@ -594,13 +594,18 @@ private fun Finished(done: VoiceDone, onClose: () -> Unit) {
       textAlign = androidx.compose.ui.text.style.TextAlign.Center,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+    // As on every finished page: the proposal to review is the main button, then the way out.
     done.urls.forEachIndexed { i, url ->
-      OutlinedButton(onClick = { runCatching { uri.openUri(url) } }, modifier = Modifier.testTag("voice-finished-pr")) {
-        Text(if (done.urls.size > 1) "Pull request ${i + 1}" else "See the pull request")
+      Button(onClick = { runCatching { uri.openUri(url) } }, modifier = Modifier.fillMaxWidth().testTag("voice-finished-pr")) {
+        Icon(painterResource(R.drawable.ic_open_in_new), null, Modifier.size(18.dp))
         Spacer(Modifier.size(8.dp))
-        Icon(painterResource(R.drawable.ic_open_in_new), null, Modifier.size(16.dp))
+        Text(if (done.urls.size > 1) "Review proposal ${i + 1}" else "Review the proposal")
       }
     }
-    Button(onClick = onClose, modifier = Modifier.testTag("voice-finished-done")) { Text("Done") }
+    if (done.urls.isEmpty()) {
+      Button(onClick = onClose, modifier = Modifier.fillMaxWidth().testTag("voice-finished-done")) { Text("Done") }
+    } else {
+      OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth().testTag("voice-finished-done")) { Text("Done") }
+    }
   }
 }

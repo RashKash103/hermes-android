@@ -311,7 +311,12 @@ fun CatalogDonePage(e: CatalogPlugin, done: CatalogInstall.Done, onBack: () -> U
           Text(if (done.proposed) "Review the proposal" else "Open")
         }
       }
-      OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth().testTag("catalog-done-back")) { Text("Back to the catalog") }
+      // One main button: the proposal to review when there is one, else the way back.
+      if (done.url != null) {
+        OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth().testTag("catalog-done-back")) { Text("Back to the catalog") }
+      } else {
+        Button(onClick = onBack, modifier = Modifier.fillMaxWidth().testTag("catalog-done-back")) { Text("Back to the catalog") }
+      }
     }
   }
 }

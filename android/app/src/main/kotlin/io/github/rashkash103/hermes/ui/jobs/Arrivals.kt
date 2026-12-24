@@ -178,12 +178,11 @@ internal fun ArrivalForm(here: Here, onLocate: () -> Unit, onSave: (String, Int,
         modifier = Modifier.weight(1f),
       )
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-      Button(
-        onClick = { onSave(name, radius, prompt) },
-        enabled = here is Here.Found && name.isNotBlank() && prompt.isNotBlank(),
-        modifier = Modifier.testTag("arrival-save"),
-      ) { Text("Save") }
-    }
+    // A sheet's buttons span it, as on every sheet.
+    Button(
+      onClick = { onSave(name, radius, prompt) },
+      enabled = here is Here.Found && name.isNotBlank() && prompt.isNotBlank(),
+      modifier = Modifier.fillMaxWidth().testTag("arrival-save"),
+    ) { Text("Save") }
   }
 }

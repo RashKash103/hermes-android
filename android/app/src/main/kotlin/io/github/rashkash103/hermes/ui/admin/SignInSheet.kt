@@ -86,17 +86,15 @@ internal fun SignInForm(state: SignInState, onOpen: (String) -> Unit, onRetry: (
           singleLine = true,
           modifier = Modifier.fillMaxWidth().testTag("sign-in-paste"),
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          OutlinedButton(onClick = { onOpen(p.authUrl) }, modifier = Modifier.testTag("sign-in-open")) { Text("Open the page again") }
-          Button(onClick = { wrong = !onPaste(address) }, enabled = address.isNotBlank(), modifier = Modifier.testTag("sign-in-use")) { Text("Use it") }
-        }
+        Button(onClick = { wrong = !onPaste(address) }, enabled = address.isNotBlank(), modifier = Modifier.fillMaxWidth().testTag("sign-in-use")) { Text("Use it") }
+        OutlinedButton(onClick = { onOpen(p.authUrl) }, modifier = Modifier.fillMaxWidth().testTag("sign-in-open")) { Text("Open the page again") }
       }
       is SignInState.Phase.Failed -> {
         io.github.rashkash103.hermes.ui.components.ErrorNote(p.why, style = MaterialTheme.typography.bodyLarge, tag = "sign-in-failed")
-        Button(onClick = onRetry, modifier = Modifier.testTag("sign-in-retry")) { Text("Try again") }
+        Button(onClick = onRetry, modifier = Modifier.fillMaxWidth().testTag("sign-in-retry")) { Text("Try again") }
       }
     }
-    TextButton(onClick = onCancel, modifier = Modifier.align(Alignment.End).testTag("sign-in-cancel")) {
+    TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth().testTag("sign-in-cancel")) {
       Text(if (state.phase is SignInState.Phase.Failed) "Close" else "Cancel")
     }
   }

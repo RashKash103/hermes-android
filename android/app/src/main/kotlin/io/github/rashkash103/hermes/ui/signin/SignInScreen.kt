@@ -146,6 +146,12 @@ fun SignInScreen(
   onPassword: (String, String) -> Unit,
   onSecondary: () -> Unit,
 ) {
+  // Buttons sit together at the end, as on every form: the way out beside the way in.
+  val secondary = @Composable {
+    TextButton(onClick = onSecondary, enabled = !state.busy, modifier = Modifier.testTag("signin-secondary")) {
+      Text(secondaryLabel)
+    }
+  }
   SignInScaffold(title, subtitle, error = state.error) {
     when (val method = state.method) {
       is AuthMethod.Oidc -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -155,32 +161,32 @@ fun SignInScreen(
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           textAlign = TextAlign.Center,
         )
-        if (state.busy) {
-          LoadingIndicator(Modifier.size(48.dp).testTag("signin-busy"))
-        } else {
-          Button(
-            onClick = onBrowser,
-            modifier = Modifier.height(ButtonDefaults.MediumContainerHeight).testTag("signin-browser"),
-            contentPadding = ButtonDefaults.contentPaddingFor(ButtonDefaults.MediumContainerHeight),
-          ) {
-            Icon(painterResource(R.drawable.ic_open_in_new), contentDescription = null, Modifier.size(ButtonDefaults.MediumIconSize))
-            Spacer(Modifier.size(ButtonDefaults.iconSpacingFor(ButtonDefaults.MediumContainerHeight)))
-            Text("Sign in with ${method.host}", style = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight))
+        ColumnScopeEnd {
+          secondary()
+          Spacer(Modifier.size(8.dp))
+          if (state.busy) {
+            LoadingIndicator(Modifier.size(40.dp).testTag("signin-busy"))
+          } else {
+            Button(onClick = onBrowser, modifier = Modifier.weight(1f, fill = false).testTag("signin-browser")) {
+              Icon(painterResource(R.drawable.ic_open_in_new), contentDescription = null, Modifier.size(ButtonDefaults.IconSize))
+              Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+              Text("Sign in with ${method.host}", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
           }
         }
       }
-      AuthMethod.Token -> TokenForm(state.busy, onToken)
-      AuthMethod.Basic -> PasswordForm(state.busy, onPassword)
-      AuthMethod.None, null -> LoadingIndicator(Modifier.size(48.dp))
-    }
-    TextButton(onClick = onSecondary, enabled = !state.busy, modifier = Modifier.testTag("signin-secondary")) {
-      Text(secondaryLabel)
+      AuthMethod.Token -> TokenForm(state.busy, secondary, onToken)
+      AuthMethod.Basic -> PasswordForm(state.busy, secondary, onPassword)
+      AuthMethod.None, null -> {
+        LoadingIndicator(Modifier.size(48.dp))
+        ColumnScopeEnd { secondary() }
+      }
     }
   }
 }
 
 @Composable
-private fun TokenForm(busy: Boolean, onToken: (String) -> Unit) {
+private fun TokenForm(busy: Boolean, secondary: @Composable () -> Unit, onToken: (String) -> Unit) {
   var token by rememberSaveable { mutableStateOf("") }
   Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
     OutlinedTextField(
@@ -194,12 +200,12 @@ private fun TokenForm(busy: Boolean, onToken: (String) -> Unit) {
       keyboardActions = KeyboardActions(onDone = { if (!busy) onToken(token) }),
       modifier = Modifier.fillMaxWidth().testTag("signin-token"),
     )
-    SubmitButton(busy) { onToken(token) }
+    SubmitButton(busy, secondary) { onToken(token) }
   }
 }
 
 @Composable
-private fun PasswordForm(busy: Boolean, onPassword: (String, String) -> Unit) {
+private fun PasswordForm(busy: Boolean, secondary: @Composable () -> Unit, onPassword: (String, String) -> Unit) {
   var user by rememberSaveable { mutableStateOf("") }
   var password by rememberSaveable { mutableStateOf("") }
   Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
@@ -223,17 +229,19 @@ private fun PasswordForm(busy: Boolean, onPassword: (String, String) -> Unit) {
       keyboardActions = KeyboardActions(onDone = { if (!busy) onPassword(user, password) }),
       modifier = Modifier.fillMaxWidth().testTag("signin-password"),
     )
-    SubmitButton(busy) { onPassword(user, password) }
+    SubmitButton(busy, secondary) { onPassword(user, password) }
   }
 }
 
 @Composable
-private fun ColumnScopeEnd(content: @Composable () -> Unit) =
+private fun ColumnScopeEnd(content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) =
   Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) { content() }
 
 @Composable
-private fun SubmitButton(busy: Boolean, onClick: () -> Unit) = ColumnScopeEnd {
+private fun SubmitButton(busy: Boolean, secondary: @Composable () -> Unit, onClick: () -> Unit) = ColumnScopeEnd {
   val focus = LocalFocusManager.current
+  secondary()
+  Spacer(Modifier.size(8.dp))
   if (busy) {
     LoadingIndicator(Modifier.size(40.dp).testTag("signin-busy"))
   } else {
