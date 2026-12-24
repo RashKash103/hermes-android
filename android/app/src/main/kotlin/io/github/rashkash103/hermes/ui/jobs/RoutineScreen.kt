@@ -1,5 +1,7 @@
 package io.github.rashkash103.hermes.ui.jobs
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -211,6 +213,17 @@ fun RoutineScreen(
     },
   ) { padding ->
     val runs = state.runs
+    // The run a notification was about, on a page of its own over the routine; closed, the routine shows.
+    var panel by androidx.compose.runtime.saveable.rememberSaveable(focus) { androidx.compose.runtime.mutableStateOf(focus != null) }
+    if (panel && focus != null) {
+      val run = runs?.firstOrNull { it.sessionId == focus }
+      // Read, and not among this routine's runs (gone, or older than a page): just the routine.
+      if (runs != null && run == null && state.error == null) {
+        LaunchedEffect(Unit) { panel = false }
+      } else {
+        RunPanel(name, run, now, zone, onClose = { panel = false }, onOpen = { onOpenRun(focus) })
+      }
+    }
     PullToRefreshBox(state.refreshing, onRefresh, Modifier.fillMaxSize().padding(padding)) {
       when {
         runs == null -> io.github.rashkash103.hermes.ui.components.SyncBar(true, tag = "routine-loading")
@@ -232,15 +245,6 @@ fun RoutineScreen(
             derivedStateOf { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index?.let { it >= list.layoutInfo.totalItemsCount - 2 } == true }
           }
           LaunchedEffect(nearOldest, state.more) { if (nearOldest && state.more) onLoadMore() }
-          // Once, when the notification's run is among those read.
-          var shown by androidx.compose.runtime.saveable.rememberSaveable(focus) { androidx.compose.runtime.mutableStateOf(false) }
-          LaunchedEffect(focus, runs) {
-            val at = runs.indexOfFirst { it.sessionId == focus }
-            if (!shown && at >= 0) {
-              list.scrollToItem(at)
-              shown = true
-            }
-          }
           LazyColumn(
             state = list,
             reverseLayout = true,
@@ -249,7 +253,7 @@ fun RoutineScreen(
             modifier = Modifier.fillMaxSize().testTag("routine-runs"),
           ) {
             items(runs, key = { it.sessionId }) { run ->
-              RunEntry(run, now, zone, onOpen = { onOpenRun(run.sessionId) }, modifier = Modifier.animateItem(), focused = run.sessionId == focus)
+              RunEntry(run, now, zone, onOpen = { onOpenRun(run.sessionId) }, modifier = Modifier.animateItem())
             }
             state.error?.let { e ->
               item(key = "error") { io.github.rashkash103.hermes.ui.components.ErrorNote(e) }
@@ -267,13 +271,9 @@ fun RoutineScreen(
 }
 
 @Composable
-private fun RunEntry(run: RoutineRun, now: Instant, zone: ZoneId, onOpen: () -> Unit, modifier: Modifier = Modifier, focused: Boolean = false) {
+private fun RunEntry(run: RoutineRun, now: Instant, zone: ZoneId, onOpen: () -> Unit, modifier: Modifier = Modifier) {
   val colors = MaterialTheme.colorScheme
   val at = run.startedAt?.let { moment(it, now, zone).replaceFirstChar(Char::uppercaseChar) }
-  if (focused) {
-    FocusedRun(run, at, onOpen, modifier)
-    return
-  }
   if (run.silent || run.reply == null) {
     // A run with nothing to say: one quiet line, still a way into its thread.
     Row(modifier.fillMaxWidth().testTag("run-quiet-${run.sessionId}"), verticalAlignment = Alignment.CenterVertically) {
@@ -301,34 +301,59 @@ private fun RunEntry(run: RoutineRun, now: Instant, zone: ZoneId, onOpen: () -> 
   }
 }
 
-/** The run a notification was about: its whole reply, set apart, with its thread a tap away. */
+/**
+ * The run a notification was about, as a page of its own over its routine: the routine's name, when
+ * it ran, and its whole reply. Swiped down, Back or Close shows the routine underneath.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun FocusedRun(run: RoutineRun, at: String?, onOpen: () -> Unit, modifier: Modifier = Modifier) {
-  val colors = MaterialTheme.colorScheme
-  Surface(
-    color = colors.secondaryContainer,
-    contentColor = colors.onSecondaryContainer,
-    shape = MaterialTheme.shapes.extraLarge,
-    modifier = modifier.fillMaxWidth().testTag("run-focused-${run.sessionId}"),
+private fun RunPanel(name: String, run: RoutineRun?, now: Instant, zone: ZoneId, onClose: () -> Unit, onOpen: () -> Unit) {
+  val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  val scope = androidx.compose.runtime.rememberCoroutineScope()
+  val close: () -> Unit = { scope.launch { sheet.hide() }.invokeOnCompletion { onClose() } }
+  androidx.compose.material3.ModalBottomSheet(
+    onDismissRequest = onClose,
+    sheetState = sheet,
+    modifier = Modifier.testTag("run-panel"),
   ) {
-    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(painterResource(R.drawable.ic_notifications), null, Modifier.size(16.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(
-          listOfNotNull(at, "this run").joinToString(" · "),
-          style = MaterialTheme.typography.labelLarge,
-          modifier = Modifier.weight(1f).semantics { heading() },
-        )
+    RunPanelContent(name, run, now, zone, close, onOpen)
+  }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun RunPanelContent(name: String, run: RoutineRun?, now: Instant, zone: ZoneId, onClose: () -> Unit, onOpen: () -> Unit) {
+  val colors = MaterialTheme.colorScheme
+  Column(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      Column(Modifier.weight(1f)) {
+        Text(name, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
+        run?.startedAt?.let {
+          Text(
+            "Ran " + moment(it, now, zone),
+            style = MaterialTheme.typography.labelLarge,
+            color = colors.onSurfaceVariant,
+          )
+        }
       }
+      IconButton(onClick = onClose, modifier = Modifier.testTag("run-panel-close")) {
+        Icon(painterResource(R.drawable.ic_close), contentDescription = "Close")
+      }
+    }
+    Spacer(Modifier.height(16.dp))
+    Column(Modifier.weight(1f).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
       when {
-        run.reply == null -> Text("It left no reply.", style = MaterialTheme.typography.bodyMedium)
-        run.silent -> Text("It had nothing new to say.", style = MaterialTheme.typography.bodyMedium)
+        run == null -> Box(Modifier.fillMaxWidth().padding(top = 48.dp), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(48.dp)) }
+        run.reply == null -> Text("It left no reply.", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
+        run.silent -> Text("It had nothing new to say.", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
         else -> AssistantMessage(TranscriptItem.Assistant(key = run.sessionId, text = run.reply, streaming = false))
       }
-      TextButton(onClick = onOpen, modifier = Modifier.align(Alignment.End).testTag("run-focused-open")) {
+    }
+    Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+      androidx.compose.material3.OutlinedButton(onClick = onOpen, enabled = run != null, modifier = Modifier.testTag("run-panel-open")) {
         Text("Open the run's thread")
       }
+      androidx.compose.material3.Button(onClick = onClose) { Text("See all runs") }
     }
   }
 }

@@ -1506,13 +1506,16 @@ return 0
 STEPS+=("A routine run's notification opens the routine at that run")
 step_52() {
 # As tapping a run's notification does: the morning brief's newest run (the fake names it as
-# Hermes' legacy run ids do). It opens in its routine, set apart, not in a thread of instructions.
+# Hermes' legacy run ids do). It opens on a page of its own over its routine, not in a thread of instructions.
 adb shell am start -a io.github.rashkash103.hermes.OPEN_THREAD --es session_id cron_a1b2c3_2 \
   -n "$package/io.github.rashkash103.hermes.MainActivity" >/dev/null
-wait_for "this run" 30
+wait_for "Open the run's thread" 30
 wait_for "Clear skies" 15
-wait_for "Open the run's thread" 15
 grep -qF "stay silent if there" <<<"$(dump)" && fail "the run opened in a thread of its instructions"
+# A page of its own, over the routine: See all runs closes it onto the routine's timeline.
+tap "See all runs"
+wait_for "nothing new" 15
+grep -qF "Open the run's thread" <<<"$(dump)" && fail "the run's page stayed open"
 # Back goes to the routines, then Threads.
 adb shell input keyevent KEYCODE_BACK
 wait_for 'text="Library"' 15

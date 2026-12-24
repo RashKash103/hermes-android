@@ -1052,11 +1052,23 @@ fun ContextBreakdownSheet() = HermesTheme(dynamicColor = false) {
 @Composable
 fun RoutineTimeline() = RoutineTimelineOf(focus = null)
 
-/** A routine opened from a run's notification: that run set apart, with its thread a tap away. */
+/** A routine run's notification, opened: the run on a page of its own, over its routine. */
 @PreviewTest
 @PhonePreviews
 @Composable
-fun RoutineFromNotification() = RoutineTimelineOf(focus = "r4")
+fun RoutineFromNotification() = HermesTheme(dynamicColor = false) {
+  androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+    io.github.rashkash103.hermes.ui.jobs.RunPanelContent(
+      name = "Nightly early-meetings heads-up",
+      run = io.github.rashkash103.hermes.data.RoutineRun(
+        "r4", java.time.Instant.parse("2026-12-19T02:00:00Z"),
+        "**Early meetings tomorrow (Fri Dec 19)**\n\n- **08:30** Design review\n- **09:00** Standup\n\nSet an alarm for 07:30.",
+      ),
+      now = java.time.Instant.parse("2026-12-19T17:00:00Z"), zone = java.time.ZoneId.of("America/New_York"),
+      onClose = {}, onOpen = {},
+    )
+  }
+}
 
 @Composable
 private fun RoutineTimelineOf(focus: String?) = HermesTheme(dynamicColor = false) {
