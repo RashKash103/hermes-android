@@ -1057,7 +1057,7 @@ fun RoutineTimeline() = RoutineTimelineOf(focus = null)
 @PhonePreviews
 @Composable
 fun RoutineFromNotification() = HermesTheme(dynamicColor = false) {
-  androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+  run {
     io.github.rashkash103.hermes.ui.jobs.RunPanelContent(
       name = "Nightly early-meetings heads-up",
       run = io.github.rashkash103.hermes.data.RoutineRun(

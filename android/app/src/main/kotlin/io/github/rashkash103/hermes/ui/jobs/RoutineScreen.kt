@@ -1,5 +1,6 @@
 package io.github.rashkash103.hermes.ui.jobs
 
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -302,58 +303,73 @@ private fun RunEntry(run: RoutineRun, now: Instant, zone: ZoneId, onOpen: () -> 
 }
 
 /**
- * The run a notification was about, as a page of its own over its routine: the routine's name, when
- * it ran, and its whole reply. Swiped down, Back or Close shows the routine underneath.
+ * The run a notification was about, as a page of its own over its routine: the routine's name and
+ * when it ran in its top bar, and its whole reply. Close, Back or See all runs shows the routine.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun RunPanel(name: String, run: RoutineRun?, now: Instant, zone: ZoneId, onClose: () -> Unit, onOpen: () -> Unit) {
-  val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
-  val scope = androidx.compose.runtime.rememberCoroutineScope()
-  val close: () -> Unit = { scope.launch { sheet.hide() }.invokeOnCompletion { onClose() } }
-  androidx.compose.material3.ModalBottomSheet(
+  androidx.compose.ui.window.Dialog(
     onDismissRequest = onClose,
-    sheetState = sheet,
-    modifier = Modifier.testTag("run-panel"),
+    properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
   ) {
-    RunPanelContent(name, run, now, zone, close, onOpen)
+    RunPanelContent(name, run, now, zone, onClose, onOpen, Modifier.testTag("run-panel"))
   }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun RunPanelContent(name: String, run: RoutineRun?, now: Instant, zone: ZoneId, onClose: () -> Unit, onOpen: () -> Unit) {
+internal fun RunPanelContent(
+  name: String,
+  run: RoutineRun?,
+  now: Instant,
+  zone: ZoneId,
+  onClose: () -> Unit,
+  onOpen: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
   val colors = MaterialTheme.colorScheme
-  Column(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-      Column(Modifier.weight(1f)) {
-        Text(name, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
-        run?.startedAt?.let {
-          Text(
-            "Ran " + moment(it, now, zone),
-            style = MaterialTheme.typography.labelLarge,
-            color = colors.onSurfaceVariant,
-          )
+  Scaffold(
+    modifier = modifier.fillMaxSize(),
+    topBar = {
+      TopAppBar(
+        navigationIcon = {
+          IconButton(onClick = onClose, modifier = Modifier.testTag("run-panel-close")) {
+            Icon(painterResource(R.drawable.ic_close), contentDescription = "Close")
+          }
+        },
+        title = {
+          Column {
+            Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge)
+            run?.startedAt?.let {
+              Text("Ran " + moment(it, now, zone), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+            }
+          }
+        },
+      )
+    },
+    bottomBar = {
+      Row(
+        Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+      ) {
+        androidx.compose.material3.OutlinedButton(onClick = onOpen, enabled = run != null, modifier = Modifier.testTag("run-panel-open")) {
+          Text("Open the run's thread")
         }
+        androidx.compose.material3.Button(onClick = onClose) { Text("See all runs") }
       }
-      IconButton(onClick = onClose, modifier = Modifier.testTag("run-panel-close")) {
-        Icon(painterResource(R.drawable.ic_close), contentDescription = "Close")
-      }
-    }
-    Spacer(Modifier.height(16.dp))
-    Column(Modifier.weight(1f).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+    },
+  ) { padding ->
+    Column(Modifier.fillMaxSize().padding(padding).verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(16.dp)) {
       when {
         run == null -> Box(Modifier.fillMaxWidth().padding(top = 48.dp), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(48.dp)) }
         run.reply == null -> Text("It left no reply.", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
         run.silent -> Text("It had nothing new to say.", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
-        else -> AssistantMessage(TranscriptItem.Assistant(key = run.sessionId, text = run.reply, streaming = false))
+        else -> Surface(color = colors.surfaceContainer, shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.fillMaxWidth()) {
+          Box(Modifier.padding(16.dp)) {
+            AssistantMessage(TranscriptItem.Assistant(key = run.sessionId, text = run.reply, streaming = false))
+          }
+        }
       }
-    }
-    Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-      androidx.compose.material3.OutlinedButton(onClick = onOpen, enabled = run != null, modifier = Modifier.testTag("run-panel-open")) {
-        Text("Open the run's thread")
-      }
-      androidx.compose.material3.Button(onClick = onClose) { Text("See all runs") }
     }
   }
 }
