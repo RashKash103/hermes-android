@@ -29,6 +29,12 @@ sealed interface TranscriptItem {
     val queuedError: String? = null,
     /** Its pictures: where Hermes keeps them, or this phone's name for one it is sending ([ChatImages]). */
     val images: List<String> = emptyList(),
+    /** Waiting in Hermes' queue behind the running turn (Hermes 1.1): it can be taken back or steered in. */
+    val waiting: Boolean = false,
+    /** Hermes' admission for it once sent, to take it back, steer it in or read where it stands. */
+    val admissionId: String? = null,
+    /** What became of a message steered into a turn that then stopped (Hermes' steer evidence). */
+    val steerNote: String? = null,
   ) : TranscriptItem
 
   /** A run of the reply, one segment between tool calls. */

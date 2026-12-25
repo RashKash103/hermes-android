@@ -731,6 +731,25 @@ class ThreadViewModel @Inject constructor(
   }
 
   /** A refused outbox message: send it again, or drop it. */
+  /** Sends [text] to wait behind the running turn instead of steering it in (Hermes 1.1's queue). */
+  fun sendAfter(text: String) {
+    val message = text.trim()
+    if (message.isEmpty() || SlashCommands.parse(message) != null) return
+    if (repository.transcript.value?.running != true) {
+      send(message)
+      return
+    }
+    repository.submit(message, waiting = true)
+  }
+
+  /** A waiting message: steered into the running turn now, or taken back. */
+  fun waiting(key: String, steer: Boolean) {
+    val item = repository.transcript.value?.items?.firstOrNull { it.key == key } as? TranscriptItem.User ?: return
+    viewModelScope.launch {
+      (if (steer) repository.steerWaiting(item) else repository.withdraw(item))?.let { notice.value = it }
+    }
+  }
+
   fun queued(key: String, retry: Boolean) {
     val box = outbox ?: return
     val id = key.removePrefix(QUEUED_KEY)

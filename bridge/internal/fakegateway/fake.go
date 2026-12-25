@@ -10,7 +10,7 @@
 // Prompts drive scripted turns. Include these words in the prompt text:
 //
 //	/tool     run a fake terminal tool call
-//	/approve  ask for approval before the tool call
+//	/approve  ask for approval before the tool call (a message sent while a turn runs waits in a queue, as in Hermes 1.1)
 //	/schedule ask Hermes 1.1's "Schedule these jobs?" card (two jobs; the reply names those kept)
 //	/clarify  ask a clarify question
 //	/sudo     send a sudo server request

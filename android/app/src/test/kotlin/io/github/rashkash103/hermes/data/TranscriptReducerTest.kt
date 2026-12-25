@@ -258,6 +258,31 @@ class TranscriptReducerTest {
   }
 
   @Test
+  fun aTurnStartsOnlyTheMessageThatStartedItAndShowsOneSentElsewhere() {
+    var t = TranscriptReducer.localSubmit(base, "a1", "write the report")
+    t = TranscriptReducer.localSubmit(t, "a2", "then email it", waiting = true)
+    t = t.apply(ev("message.start", """{"turn_id":"t1","user_submission_id":"a1","user_text":"write the report"}"""))
+    val users = { x: Transcript -> x.items.filterIsInstance<TranscriptItem.User>().associateBy { it.key } }
+    assertFalse(users(t).getValue("local-a1").pending)
+    // Still waiting behind the turn.
+    assertTrue(users(t).getValue("local-a2").waiting)
+    assertEquals(1, t.items.count { it is TranscriptItem.User && it.text == "write the report" })
+    t = t.apply(ev("message.complete", """{"text":"Done","status":"complete"}"""))
+    t = t.apply(ev("message.start", """{"turn_id":"t2","user_submission_id":"a2","user_text":"then email it"}"""))
+    assertFalse(users(t).getValue("local-a2").waiting)
+    assertFalse(users(t).getValue("local-a2").pending)
+    t = t.apply(ev("message.complete", """{"text":"Sent","status":"complete"}"""))
+    // From the desktop: shown live, once, even when its start is sent again.
+    t = t.apply(ev("message.start", """{"turn_id":"t3","user_submission_id":"desk-9","user_text":"and archive it"}"""))
+    t = t.apply(ev("message.start", """{"turn_id":"t3","user_submission_id":"desk-9","user_text":"and archive it"}"""))
+    assertEquals(1, t.items.count { it is TranscriptItem.User && it.text == "and archive it" })
+    // An automation turn's card isn't a person's message.
+    t = t.apply(ev("message.complete", """{"text":"ok","status":"complete"}"""))
+    t = t.apply(ev("message.start", """{"turn_id":"t4","display_kind":"async_result","display_text":"Build finished","user_text":"x"}"""))
+    assertEquals(0, t.items.count { it is TranscriptItem.User && it.text == "x" })
+  }
+
+  @Test
   fun clarifyRequest() {
     val t = base.apply(
       ev("clarify.request", """{"kind":"clarify","prompt_id":"q1","execution_generation":7,"question":"Which branch?","choices":["main","dev"],"multi_select":false}"""),

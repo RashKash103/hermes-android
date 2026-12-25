@@ -113,6 +113,7 @@ fun TranscriptRow(
       item,
       modifier,
       onQueued = actions.onQueued,
+      onWaiting = actions.onWaiting,
       onEdit = actions.onEdit?.takeIf { item.rowId != null && !item.steer && !item.pending }?.let { edit -> { edit(item) } },
       noReply = if (item.key == actions.unanswered) NoReply(actions.onCheck, actions.onResend?.takeIf { item.rowId != null }?.let { r -> { r(item) } }) else null,
     )
@@ -160,6 +161,7 @@ fun UserMessage(
   onQueued: (key: String, retry: Boolean) -> Unit = { _, _ -> },
   onEdit: (() -> Unit)? = null,
   noReply: NoReply? = null,
+  onWaiting: (key: String, steer: Boolean) -> Unit = { _, _ -> },
 ) {
   Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
     if (item.steer) {
@@ -173,7 +175,7 @@ fun UserMessage(
       modifier = Modifier
         .widthIn(max = 520.dp)
         .padding(start = 48.dp)
-        .semantics { if (item.pending) stateDescription = if (item.queued) "Waiting to send" else "Sending" },
+        .semantics { if (item.pending) stateDescription = if (item.queued) "Waiting to send" else if (item.waiting) "Waiting for the run to end" else "Sending" },
     ) {
       SelectionContainer {
         Text(
@@ -185,6 +187,10 @@ fun UserMessage(
       }
     }
     if (item.queued) QueuedNote(item, onQueued)
+    if (item.waiting) WaitingNote(item, onWaiting)
+    item.steerNote?.let {
+      Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp, end = 8.dp).testTag("steer-note"))
+    }
     noReply?.let { NoReplyNote(it) }
     Reactions(item.reactions, alignEnd = true)
     if (onEdit != null) {
@@ -330,6 +336,20 @@ private fun CopyButton(text: String) {
 }
 
 /** Under an outbox message: that it waits for the phone to be online, or why it was refused. */
+/** A message waiting in Hermes' queue behind the running turn: it runs next, unless steered in or taken back. */
+@Composable
+private fun WaitingNote(item: TranscriptItem.User, onWaiting: (key: String, steer: Boolean) -> Unit) {
+  val colors = MaterialTheme.colorScheme
+  Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp, end = 8.dp).testTag("waiting-note")) {
+    Icon(painterResource(R.drawable.ic_schedule), null, Modifier.size(14.dp), tint = colors.onSurfaceVariant)
+    Text("  Runs after this turn", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+  }
+  Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    androidx.compose.material3.TextButton(onClick = { onWaiting(item.key, false) }, modifier = Modifier.testTag("waiting-withdraw")) { Text("Take back") }
+    androidx.compose.material3.TextButton(onClick = { onWaiting(item.key, true) }, modifier = Modifier.testTag("waiting-steer")) { Text("Steer in now") }
+  }
+}
+
 @Composable
 private fun QueuedNote(item: TranscriptItem.User, onQueued: (key: String, retry: Boolean) -> Unit) {
   val colors = MaterialTheme.colorScheme

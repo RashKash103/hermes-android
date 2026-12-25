@@ -56,7 +56,10 @@ var allowed = map[string]check{
 	"session.archive":      sessionArchiveRule, // archive.go
 	"session.delete":       sessionDeleteRule,
 	"prompt.submit":        promptSubmit,
-	"prompt.btw":           btwRule, // a side question with no tools (side.go)
+	"prompt.cancel":        queuedRule, // take back a queued message (queued.go)
+	"prompt.steer_queued":  queuedRule, // hand a queued message to the running turn, as session.steer
+	"prompt.receipt":       queuedRule, // read where a message stands
+	"prompt.btw":           btwRule,    // a side question with no tools (side.go)
 	"clarify.respond":      nil,
 	// One delegated child of a session the socket owns. Steer text is queued as the child's next
 	// user row (agent/interrupt_control.py steer), never read as an approval answer; interrupt stops

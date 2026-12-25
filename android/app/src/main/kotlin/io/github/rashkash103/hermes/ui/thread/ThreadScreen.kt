@@ -238,6 +238,8 @@ fun ThreadRoute(
         onReviewMemory = onReviewMemory,
         onWatchDesktop = onWatchDesktop,
         onQueued = viewModel::queued,
+        onWaiting = viewModel::waiting,
+        onSendAfter = viewModel::sendAfter,
         onVoiceNote = viewModel::voiceNote,
         onAttach = viewModel::attach,
         onRemoveAttachment = viewModel::removeAttachment,
@@ -398,6 +400,8 @@ data class ThreadEventActions(
   val onReviewMemory: (() -> Unit)? = null,
   val onWatchDesktop: (() -> Unit)? = null,
   val onQueued: (key: String, retry: Boolean) -> Unit = { _, _ -> },
+  val onWaiting: (key: String, steer: Boolean) -> Unit = { _, _ -> },
+  val onSendAfter: (String) -> Unit = {},
   /** Send a recorded voice note; null offers dictation only. */
   val onVoiceNote: ((ByteArray, String) -> Unit)? = null,
   val onConnection: (opId: String, skip: List<String>, finish: Boolean) -> Unit = { _, _, _ -> },
@@ -686,6 +690,7 @@ fun ThreadScreen(
             else -> onSend(text)
           }
         },
+        onSendAfter = events.onSendAfter,
         onStop = onStop,
         commands = state.commands,
         prefill = state.prefill,
@@ -744,6 +749,7 @@ fun ThreadScreen(
           onReviewMemory = events.onReviewMemory,
           onWatchDesktop = events.onWatchDesktop,
           onQueued = events.onQueued,
+          onWaiting = events.onWaiting,
           onSend = onSend.takeIf { state.canSend },
           onEdit = events.onEdit.takeIf { !transcript.running && state.canSend },
           onRegenerate = events.onRegenerate.takeIf { !transcript.running && state.canSend },
@@ -1158,6 +1164,8 @@ fun Composer(
   running: Boolean,
   onSend: (String) -> Unit,
   onStop: () -> Unit,
+  /** While Hermes works: send to wait behind the turn instead of steering it in; null offers only Steer. */
+  onSendAfter: ((String) -> Unit)? = null,
   hint: String? = null,
   suggestion: String? = null,
   status: (@Composable () -> Unit)? = null,
@@ -1244,12 +1252,24 @@ fun Composer(
         VoiceStatus(recordingSince, transcribing)
       }
       AnimatedVisibility(action == ComposerAction.Steer, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-        Text(
-          "Hermes reads this as it works, without stopping",
-          style = MaterialTheme.typography.labelMedium,
-          color = MaterialTheme.colorScheme.primary,
-          modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp).testTag("steer-hint"),
-        )
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 24.dp, end = 12.dp, top = 4.dp)) {
+          Text(
+            "Hermes reads this as it works, without stopping",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.weight(1f).testTag("steer-hint"),
+          )
+          if (onSendAfter != null && attachments.isEmpty()) {
+            androidx.compose.material3.TextButton(
+              onClick = {
+                onSendAfter(text)
+                text = ""
+              },
+              enabled = enabled && text.isNotBlank(),
+              modifier = Modifier.testTag("composer-send-after"),
+            ) { Text("Send after") }
+          }
+        }
       }
       AnimatedVisibility(palette.isNotEmpty(), enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
         CommandPalette(palette, onPick = { text = "/${it.name} " })

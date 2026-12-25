@@ -185,6 +185,37 @@ class ThreadRepositoryTest {
   }
 
   @Test
+  fun aWaitingMessageIsTakenBackOrSteeredInAndSaysIfTheRunStoppedFirst() = runTest(UnconfinedTestDispatcher()) {
+    val gw = FakeGateway()
+    gw.handlers["session.resume"] = { p -> thread(p.string("session_id")!!, "kept", running = true) }
+    var n = 0
+    gw.handlers["prompt.submit"] = { json("""{"admission_id":"adm-${++n}","status":"queued"}""") }
+    gw.handlers["prompt.cancel"] = { p -> json("""{"admission_id":"${p.string("admission_id")}","status":"terminal","outcome":"cancelled"}""") }
+    gw.handlers["prompt.steer_queued"] = { p -> json("""{"admission_id":"${p.string("admission_id")}","status":"started"}""") }
+    gw.handlers["prompt.receipt"] = { p -> json("""{"admission_id":"${p.string("admission_id")}","status":"terminal","outcome":"interrupted","steer_evidence":"needs_confirmation"}""") }
+    val r = ThreadRepository(gw, backgroundScope)
+    r.open("a")
+    runCurrent()
+    r.submit("never mind", waiting = true)
+    r.submit("use the 2025 numbers", waiting = true)
+    runCurrent()
+    val waiting = { r.transcript.value!!.items.filterIsInstance<TranscriptItem.User>().filter { it.waiting } }
+    assertEquals(listOf("adm-1", "adm-2"), waiting().map { it.admissionId })
+    assertEquals(null, r.withdraw(waiting().first()))
+    assertEquals(listOf("use the 2025 numbers"), waiting().map { it.text })
+    val steered = waiting().single()
+    assertEquals(null, r.steerWaiting(steered))
+    val item = { r.transcript.value!!.items.first { it.key == steered.key } as TranscriptItem.User }
+    assertTrue(item().steer)
+    assertFalse(item().waiting)
+    // The run stops before a reply: Hermes' evidence says so on the message.
+    r.transcript.value!!.let { t -> gw.events.emit(io.github.rashkash103.hermes.core.rpc.GatewayEvent("message.complete", t.sessionId, json("""{"text":"","status":"interrupted"}""").jsonObject, 999, null, t.executionGeneration)) }
+    runCurrent()
+    assertEquals("adm-2", gw.calls.last { it.first == "prompt.receipt" }.second.string("admission_id"))
+    assertTrue(item().steerNote!!.startsWith("The run stopped before Hermes answered"))
+  }
+
+  @Test
   fun aTemporaryThreadIsMarkedBeforeItStartsAndEndedWhenLeft() = runTest(UnconfinedTestDispatcher()) {
     val gw = FakeGateway()
     gw.handlers["session.create"] = { snapshot(0) }

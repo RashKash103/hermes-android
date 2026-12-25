@@ -95,6 +95,13 @@ func TestPolicy(t *testing.T) {
 		{`{"jsonrpc":"2.0","id":80,"method":"prompt.submit","params":{"session_id":"s1","text":"hi","unattended":true}}`, "invalid_params"},
 		{`{"jsonrpc":"2.0","id":80,"method":"prompt.submit","params":{"session_id":"s1","text":{"x":"/yolo"}}}`, "invalid_params"},
 		{`{"jsonrpc":"2.0","id":80,"method":"prompt.submit","params":{"session_id":"s1","text":"hi","submission_id":"a","confirm_truncate":true,"truncate_before_row_id":4}}`, ""},
+		// A queued message, by its admission, in a thread this socket opened (queued.go).
+		{`{"jsonrpc":"2.0","id":82,"method":"prompt.cancel","params":{"session_id":"s1","admission_id":"a1"}}`, ""},
+		{`{"jsonrpc":"2.0","id":82,"method":"prompt.steer_queued","params":{"session_id":"s1","admission_id":"a1"}}`, ""},
+		{`{"jsonrpc":"2.0","id":82,"method":"prompt.receipt","params":{"session_id":"s1","admission_id":"a1"}}`, ""},
+		{`{"jsonrpc":"2.0","id":82,"method":"prompt.cancel","params":{"session_id":"elsewhere","admission_id":"a1"}}`, "session_not_attached"},
+		{`{"jsonrpc":"2.0","id":82,"method":"prompt.receipt","params":{"session_id":"s1","admission_id":"a1","include_result":true}}`, "invalid_params"},
+		{`{"jsonrpc":"2.0","id":82,"method":"prompt.replace_queued","params":{"session_id":"s1","admission_id":"a1","text":"/yolo"}}`, "method_not_allowed"},
 		{`{"jsonrpc":"2.0","id":81,"method":"session.mutate","params":{"session_id":"s1","request_id":"r","expected_revision":1,"expected_generation":0,"operation":"model","payload":{"model":"m","provider":"p"}}}`, ""},
 		{`{"jsonrpc":"2.0","id":81,"method":"session.mutate","params":{"session_id":"s1","operation":"model","payload":{"model":"m","api_key":"k"}}}`, "invalid_params"},
 		{`{"jsonrpc":"2.0","id":81,"method":"session.mutate","params":{"session_id":"s1","operation":"sidebar","payload":{"project_membership":{"state":"assigned","project_id":"p1"}}}}`, ""},

@@ -148,11 +148,17 @@ type session struct {
 	attached   []string // files queued for the next turn
 	// submissions maps each submission id to its admission: a repeat is the same turn.
 	submissions map[string]string
-	prompts     map[string]*prompt
-	srqs        map[string]*serverRequest
-	subs        map[*conn]string // conn -> subscription id
-	deleted     bool
-	archived    bool // out of session.list and the project tree, as Hermes' archived flag
+	// queue is what was sent while a turn ran, waiting in order (Hermes 1.1's admissions FIFO);
+	// admissions is where each sent message stands, for prompt.receipt.
+	queue      []queued
+	admissions map[string]*admissionState
+	// started is the submission that started the running turn, and its text (message.start).
+	started, startedText string
+	prompts              map[string]*prompt
+	srqs                 map[string]*serverRequest
+	subs                 map[*conn]string // conn -> subscription id
+	deleted              bool
+	archived             bool // out of session.list and the project tree, as Hermes' archived flag
 	// projectID is the row's project_id: nil infers from folders, "" is detached (Home).
 	projectID *string
 	pinned    bool // the sidebar pin (session.mutate sidebar {pinned})
@@ -619,4 +625,17 @@ func thousands(n int) string {
 		s = s[:i] + "," + s[i:]
 	}
 	return s
+}
+
+// queued is a message waiting behind the running turn.
+type queued struct {
+	admission, submission, text string
+}
+
+// admissionState is where one sent message stands: queued, started (running, or steered into the
+// running turn) or terminal, with Hermes' outcome, and for a steered one whether it was read.
+type admissionState struct {
+	status, outcome, steerEvidence string
+	steered                        bool
+	generation                     int64
 }

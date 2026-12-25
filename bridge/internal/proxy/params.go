@@ -132,6 +132,10 @@ var paramShapes = map[string]shape{
 		// A call's turn (policy.go promptSubmit, voice.go): model input and routing only.
 		"surface": str, "voice_context": str, "voice_turn": boolean, "interrupted": boolean,
 	},
+	// A message waiting behind the running turn, by its admission (Hermes 1.1; queued.go).
+	"prompt.cancel":             {"session_id": str, "admission_id": str},
+	"prompt.steer_queued":       {"session_id": str, "admission_id": str},
+	"prompt.receipt":            {"session_id": str, "admission_id": str},
 	"clarify.respond":           {"session_id": str, "prompt_id": str, "answer": str, "execution_generation": num},
 	"subagent.steer":            {"session_id": str, "subagent_id": str, "text": str},
 	"subagent.interrupt":        {"session_id": str, "subagent_id": str},

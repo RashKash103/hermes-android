@@ -361,3 +361,53 @@ func TestJobCardKeepsOnlyTheTickedJobs(t *testing.T) {
 		t.Fatalf("audit: %+v", log)
 	}
 }
+
+// Hermes 1.1's queue: a message sent while a turn runs waits; the phone can take it back, or
+// steer it into the running turn and later read whether a reply followed it.
+func TestQueuedMessagesThroughTheProxy(t *testing.T) {
+	e := newEnv(t)
+	d := e.pair("phone")
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	ws, _, err := d.dialWS(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	c := &rpc{t: t, ws: ws}
+	c.read(ctx)
+	sid := c.call(ctx, "session.create", map[string]any{"source": "gui"})["result"].(map[string]any)["session_id"].(string)
+	c.call(ctx, "prompt.submit", map[string]any{"session_id": sid, "text": "write the report /slow", "submission_id": "s1"})
+	start := c.waitEvent(ctx, "message.start")["payload"].(map[string]any)
+	if start["user_submission_id"] != "s1" || start["user_text"] != "write the report /slow" {
+		t.Fatalf("start: %v", start)
+	}
+	adm := func(text, sub string) string {
+		r := c.call(ctx, "prompt.submit", map[string]any{"session_id": sid, "text": text, "submission_id": sub})["result"].(map[string]any)
+		if r["status"] != "queued" {
+			t.Fatalf("queued: %v", r)
+		}
+		return r["admission_id"].(string)
+	}
+	gone, steered, later := adm("never mind", "s2"), adm("use the 2025 numbers", "s3"), adm("then email it", "s4")
+	if r := c.call(ctx, "prompt.cancel", map[string]any{"session_id": sid, "admission_id": gone})["result"].(map[string]any); r["outcome"] != "cancelled" {
+		t.Fatalf("cancel: %v", r)
+	}
+	if r := c.call(ctx, "prompt.steer_queued", map[string]any{"session_id": sid, "admission_id": steered})["result"].(map[string]any); r["status"] != "started" {
+		t.Fatalf("steer: %v", r)
+	}
+	done := c.waitEvent(ctx, "message.complete")["payload"].(map[string]any)
+	if text, _ := done["text"].(string); !strings.Contains(text, "steered: use the 2025 numbers") || strings.Contains(text, "never mind") {
+		t.Fatalf("first turn: %v", done)
+	}
+	// The message still queued runs next, as its own turn.
+	next := c.waitEvent(ctx, "message.start")["payload"].(map[string]any)
+	if next["user_submission_id"] != "s4" {
+		t.Fatalf("next: %v", next)
+	}
+	r := c.call(ctx, "prompt.receipt", map[string]any{"session_id": sid, "admission_id": steered})["result"].(map[string]any)
+	if r["status"] != "terminal" || r["outcome"] != "steered" {
+		t.Fatalf("receipt: %v", r)
+	}
+	_ = later
+}

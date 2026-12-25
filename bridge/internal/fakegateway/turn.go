@@ -38,27 +38,55 @@ func (s *Server) submit(c *conn, id, text, submissionID string) (any, *rpcError)
 		sess.submissions = map[string]string{}
 	}
 	if sess.running {
-		sess.submissions[submissionID] = fmtID("adm")
-		// Busy sessions steer by default.
-		sess.steers = append(sess.steers, text)
-		seq, gen := sess.seq, sess.generation
+		// Hermes 1.1 queues a message sent while a turn runs (intent "queue", gateway/session_authority.py):
+		// it runs as the next turn, unless taken back (prompt.cancel) or steered in (prompt.steer_queued).
+		adm := fmtID("adm")
+		sess.submissions[submissionID] = adm
+		sess.queue = append(sess.queue, queued{adm, submissionID, text})
+		sess.admissionsLocked()[adm] = &admissionState{status: "queued"}
+		seq := sess.seq
 		s.mu.Unlock()
-		return map[string]any{"admission_id": fmtID("adm"), "ref": map[string]any{"profile_id": s.ProfileID, "session_id": id},
-			"sequence": seq, "status": "queued", "outcome": nil, "authority_epoch": 3, "execution_generation": gen}, nil
+		return map[string]any{"admission_id": adm, "ref": map[string]any{"profile_id": s.ProfileID, "session_id": id},
+			"sequence": seq, "status": "queued", "outcome": nil, "authority_epoch": 3, "execution_generation": nil}, nil
 	}
+	adm := fmtID("adm")
+	sess.submissions[submissionID] = adm
+	receipt := s.startLocked(sess, adm, submissionID, text)
+	s.mu.Unlock()
+	return receipt, nil
+}
+
+// startLocked starts a turn for one admission; the caller holds s.mu.
+func (s *Server) startLocked(sess *session, adm, submissionID, text string) map[string]any {
 	sess.generation++
 	sess.running = true
-	sess.admission = fmtID("adm")
-	sess.submissions[submissionID] = sess.admission
+	sess.admission = adm
+	sess.started, sess.startedText = submissionID, text
+	sess.admissionsLocked()[adm] = &admissionState{status: "started", generation: sess.generation}
 	ctx, cancel := context.WithCancel(context.Background())
 	sess.cancelTurn = cancel
 	sess.appendMessage("user", withImageRefs(text, sess.attached))
-	receipt := map[string]any{"admission_id": sess.admission, "ref": map[string]any{"profile_id": s.ProfileID, "session_id": id},
+	receipt := map[string]any{"admission_id": adm, "ref": map[string]any{"profile_id": s.ProfileID, "session_id": sess.id},
 		"sequence": sess.seq, "status": "queued", "outcome": nil, "authority_epoch": 3, "execution_generation": nil}
-	gen := sess.generation
-	s.mu.Unlock()
-	go s.runTurn(ctx, sess, text, gen)
-	return receipt, nil
+	go s.runTurn(ctx, sess, text, sess.generation)
+	return receipt
+}
+
+// nextQueuedLocked starts the oldest queued message once a turn ended; the caller holds s.mu.
+func (s *Server) nextQueuedLocked(sess *session) {
+	if sess.running || len(sess.queue) == 0 || sess.deleted {
+		return
+	}
+	q := sess.queue[0]
+	sess.queue = sess.queue[1:]
+	s.startLocked(sess, q.admission, q.submission, q.text)
+}
+
+func (sess *session) admissionsLocked() map[string]*admissionState {
+	if sess.admissions == nil {
+		sess.admissions = map[string]*admissionState{}
+	}
+	return sess.admissions
 }
 
 // truncate drops the session's rows from the user row rowID on, before an edit's or a
@@ -300,7 +328,15 @@ func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen in
 	s.calls++
 	phrase := s.skin.phrase(s.calls)
 	s.mu.Unlock()
-	s.publish(sess, "message.start", map[string]any{"turn_id": turnID})
+	s.mu.Lock()
+	start := map[string]any{"turn_id": turnID}
+	// Hermes 1.1: the prompt's public fields, so a viewer that didn't send it shows it live.
+	if sess.started != "" {
+		start["user_submission_id"] = sess.started
+		start["user_text"] = sess.startedText
+	}
+	s.mu.Unlock()
+	s.publish(sess, "message.start", start)
 	s.mu.Lock()
 	vanish := strings.Contains(text, "/vanish") && !s.vanished[sess.id+"\x00"+text]
 	s.mu.Unlock()
@@ -351,6 +387,24 @@ func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen in
 		}
 		sess.running = false
 		sess.cancelTurn = nil
+		if a := sess.admissions[sess.admission]; a != nil {
+			a.status, a.outcome = "terminal", outcome
+		}
+		for _, a := range sess.admissions {
+			if a.steered && a.status == "started" && a.generation == gen {
+				// Steered into this turn: it ends with it (session_queued_controls.py).
+				a.status = "terminal"
+				if status == "interrupted" {
+					a.outcome = "interrupted"
+					if a.steerEvidence == "" {
+						a.steerEvidence = "needs_confirmation"
+					}
+				} else {
+					a.outcome = "steered"
+				}
+			}
+		}
+		s.nextQueuedLocked(sess)
 		s.mu.Unlock()
 	}
 	stream := func(words string) bool {
@@ -656,6 +710,11 @@ func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen in
 	s.mu.Lock()
 	steers := sess.steers
 	sess.steers = nil
+	for _, a := range sess.admissions {
+		if a.steered && a.status == "started" && a.generation == gen {
+			a.steerEvidence = "consumed" // a model response follows it
+		}
+	}
 	s.mu.Unlock()
 	if len(steers) > 0 && !stream(" (steered: "+strings.Join(steers, "; ")+")") {
 		cancelled()
@@ -665,4 +724,60 @@ func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen in
 	if strings.Contains(text, "/events") {
 		s.publish(sess, "prompt.suggestion", map[string]any{"text": "Publish the release?", "turn_id": turnID})
 	}
+}
+
+// queuedControl is prompt.cancel, prompt.steer_queued and prompt.receipt for one admission
+// (gateway/session_controls.py cancel, gateway/session_queued_controls.py steer_queued).
+func (s *Server) queuedControl(c *conn, method, id, adm string) (any, *rpcError) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess := s.sessions[id]
+	if sess == nil || sess.deleted {
+		return nil, refusal("not_found", nil)
+	}
+	if _, ok := sess.subs[c]; !ok {
+		return nil, refusal("permission_denied", map[string]any{"detail": "SUBSCRIPTION_REQUIRED"})
+	}
+	a := sess.admissions[adm]
+	if a == nil {
+		return nil, refusal("not_found", nil)
+	}
+	at := -1
+	for i, q := range sess.queue {
+		if q.admission == adm {
+			at = i
+		}
+	}
+	switch method {
+	case "prompt.cancel":
+		if at >= 0 {
+			sess.queue = append(sess.queue[:at], sess.queue[at+1:]...)
+			a.status, a.outcome = "terminal", "cancelled"
+		} else if a.status == "started" && sess.running && sess.cancelTurn != nil && !a.steered {
+			sess.cancelTurn() // its own turn: stopped, as session.interrupt does
+		}
+	case "prompt.steer_queued":
+		if at < 0 {
+			if a.status == "terminal" && a.steered && a.outcome == "interrupted" {
+				return nil, refusal("admission_started", map[string]any{"field": "admission_id", "detail": "steer_evidence=" + a.steerEvidence})
+			}
+			return nil, refusal("admission_started", map[string]any{"field": "admission_id"})
+		}
+		if !sess.running {
+			return nil, refusal("session_idle", nil)
+		}
+		text := sess.queue[at].text
+		if strings.HasPrefix(strings.TrimSpace(text), "/") {
+			return nil, refusal("unsupported_control", nil)
+		}
+		sess.queue = append(sess.queue[:at], sess.queue[at+1:]...)
+		sess.steers = append(sess.steers, text)
+		a.status, a.steered, a.generation = "started", true, sess.generation
+	}
+	receipt := map[string]any{"admission_id": adm, "ref": map[string]any{"profile_id": s.ProfileID, "session_id": id},
+		"sequence": sess.seq, "status": a.status, "outcome": nullable(a.outcome), "authority_epoch": 3, "execution_generation": nil}
+	if method == "prompt.receipt" && a.steerEvidence != "" && a.outcome == "interrupted" {
+		receipt["steer_evidence"] = a.steerEvidence
+	}
+	return receipt, nil
 }

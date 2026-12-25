@@ -512,6 +512,15 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 			}
 		}
 		return s.submit(c, p.SessionID, p.Text, p.SubmissionID+p.InputID)
+	case "prompt.cancel", "prompt.steer_queued", "prompt.receipt":
+		var p struct {
+			SessionID   string `json:"session_id"`
+			AdmissionID string `json:"admission_id"`
+		}
+		if e := decode(params, []string{"session_id", "admission_id", "profile", "include_result"}, &p); e != nil {
+			return nil, e
+		}
+		return s.queuedControl(c, method, p.SessionID, p.AdmissionID)
 	case "session.interrupt":
 		var p struct {
 			SessionID           string `json:"session_id"`

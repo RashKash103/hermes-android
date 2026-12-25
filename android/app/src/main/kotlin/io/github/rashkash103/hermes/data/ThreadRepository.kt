@@ -32,6 +32,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
@@ -504,13 +505,21 @@ class ThreadRepository(
    * Sends a prompt. The message shows immediately (as [display], when a command expanded into
    * [text]) and is marked sent when the turn starts.
    */
-  fun submit(text: String, display: String = text, images: List<String> = emptyList(), voice: VoiceTurn? = null, refused: (RpcException) -> Unit = {}) {
+  fun submit(
+    text: String,
+    display: String = text,
+    images: List<String> = emptyList(),
+    voice: VoiceTurn? = null,
+    /** Sent while a turn runs, to wait behind it in Hermes' queue (Hermes 1.1). */
+    waiting: Boolean = false,
+    refused: (RpcException) -> Unit = {},
+  ) {
     val t = _transcript.value ?: return
     val submissionId = "app-" + UUID.randomUUID()
-    _transcript.value = TranscriptReducer.localSubmit(t, submissionId, display, images)
+    _transcript.value = TranscriptReducer.localSubmit(t, submissionId, display, images, waiting)
     scope.launch {
       try {
-        gateway.call(
+        val receipt = gateway.call(
           "prompt.submit",
           buildJsonObject {
             put("session_id", t.sessionId)
@@ -526,7 +535,10 @@ class ThreadRepository(
               if (v.interrupted) put("interrupted", true)
             }
           },
-        )
+        ) as? JsonObject
+        receipt?.string("admission_id")?.let { adm ->
+          _transcript.update { cur -> cur?.let { TranscriptReducer.admitted(it, submissionId, adm) } }
+        }
       } catch (e: Exception) {
         (e as? RpcException)?.let(refused)
         _transcript.update { it?.let { cur -> TranscriptReducer.submitFailed(cur, submissionId, (e as? RpcException)?.describe() ?: "offline") } }
@@ -679,6 +691,60 @@ class ThreadRepository(
         }
       }
     }
+  }
+
+  /**
+   * Takes back a message waiting behind the running turn (prompt.cancel). Returns why it couldn't,
+   * or null: once its own turn started, Hermes stops that turn instead, as Stop would.
+   */
+  suspend fun withdraw(item: TranscriptItem.User): String? {
+    val adm = item.admissionId ?: return "It's still on its way to Hermes. Try again in a moment."
+    return threadCall("prompt.cancel", { put("admission_id", adm) }) { r -> r }.fold(
+      onSuccess = { r ->
+        if (r.string("outcome") == "cancelled" || r.string("status") == "terminal") {
+          _transcript.update { cur -> cur?.let { TranscriptReducer.withdrawn(it, item.key) } }
+          null
+        } else {
+          "It had already started."
+        }
+      },
+      onFailure = { it.message ?: "Couldn't reach Hermes." },
+    )
+  }
+
+  /**
+   * Hands a waiting message to the running turn now (prompt.steer_queued). If that turn then stops,
+   * Hermes says whether a reply followed it (prompt.receipt steer_evidence), and the message says so.
+   */
+  suspend fun steerWaiting(item: TranscriptItem.User): String? {
+    val adm = item.admissionId ?: return "It's still on its way to Hermes. Try again in a moment."
+    val id = _transcript.value?.sessionId ?: return null
+    return threadCall("prompt.steer_queued", { put("admission_id", adm) }) { r -> r }.fold(
+      onSuccess = {
+        _transcript.update { cur -> cur?.let { TranscriptReducer.steeredIn(it, item.key) } }
+        scope.launch { noteSteer(id, item.key, adm) }
+        null
+      },
+      onFailure = { it.message ?: "Couldn't reach Hermes." },
+    )
+  }
+
+  private suspend fun noteSteer(sessionId: String, key: String, adm: String) {
+    _transcript.first { it?.sessionId != sessionId || it.running == false }
+    if (_transcript.value?.sessionId != sessionId) return
+    val r = try {
+      gateway.call("prompt.receipt", buildJsonObject { put("session_id", sessionId); put("admission_id", adm) }) as? JsonObject
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Exception) {
+      null
+    } ?: return
+    val note = when (r.string("steer_evidence")) {
+      "needs_confirmation" -> "The run stopped before Hermes answered this. Check what changed."
+      "unknown" -> "The run stopped, and Hermes couldn't confirm it read this."
+      else -> return // read, or the run went on to its end
+    }
+    _transcript.update { cur -> cur?.takeIf { it.sessionId == sessionId }?.let { TranscriptReducer.steerNote(it, key, note) } ?: cur }
   }
 
   /** The palette for this thread: the app's commands, Hermes' allowed ones and its skills. */

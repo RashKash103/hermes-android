@@ -118,10 +118,27 @@ object TranscriptReducer {
   }
 
   /** Shows a message the user just sent until the gateway confirms the turn. */
-  fun localSubmit(t: Transcript, submissionId: String, text: String, images: List<String> = emptyList()): Transcript = t.copy(
-    items = t.items + TranscriptItem.User("local-$submissionId", text, pending = true, images = images),
+  fun localSubmit(t: Transcript, submissionId: String, text: String, images: List<String> = emptyList(), waiting: Boolean = false): Transcript = t.copy(
+    items = t.items + TranscriptItem.User("local-$submissionId", text, pending = true, images = images, waiting = waiting),
     running = true,
     suggestion = null,
+  )
+
+  /** Hermes admitted [submissionId]'s message as [admissionId]. */
+  fun admitted(t: Transcript, submissionId: String, admissionId: String): Transcript = t.copy(
+    items = t.items.map { if (it is TranscriptItem.User && it.key == "local-$submissionId") it.copy(admissionId = admissionId) else it },
+  )
+
+  /** A waiting message taken back: it never runs. */
+  fun withdrawn(t: Transcript, key: String): Transcript = t.copy(items = t.items.filterNot { it.key == key })
+
+  /** A waiting message handed to the running turn. */
+  fun steeredIn(t: Transcript, key: String): Transcript = t.copy(
+    items = t.items.map { if (it is TranscriptItem.User && it.key == key) it.copy(waiting = false, pending = false, steer = true) else it },
+  )
+
+  fun steerNote(t: Transcript, key: String, note: String): Transcript = t.copy(
+    items = t.items.map { if (it is TranscriptItem.User && it.key == key) it.copy(steerNote = note) else it },
   )
 
   /**
@@ -187,7 +204,7 @@ object TranscriptReducer {
     val unsaved = if (t.running) t.items.lastOrNull { it is TranscriptItem.User && it.key.startsWith("local-") }?.key else null
     val items = idle(t).items.mapNotNull { item ->
       when {
-        item is TranscriptItem.User && item.key.startsWith("local-") && item.key != unsaved -> item.copy(key = "cached-" + item.key, pending = false)
+        item is TranscriptItem.User && item.key.startsWith("local-") && item.key != unsaved -> item.copy(key = "cached-" + item.key, pending = false, waiting = false)
         item is TranscriptItem.Tool && (item.status == ToolStatus.Generating || item.status == ToolStatus.Running) -> null
         item is TranscriptItem.Approval && item.open -> null
         item is TranscriptItem.Question && item.open -> null
@@ -404,7 +421,22 @@ object TranscriptReducer {
     val turn = p.string("turn_id")
     // A replayed start for the open turn changes nothing (stream_segments.py).
     if (turn != null && turn == t.turnId && !t.turnComplete) return t.copy(running = true, executionGeneration = generation)
-    val items = t.items.map { if (it is TranscriptItem.User && it.pending) it.copy(pending = false) else it }.toMutableList()
+    // Hermes 1.1 names the send that started the turn: a message still waiting behind it stays
+    // waiting, and one sent from elsewhere (another phone, the desktop, Tasker) shows live. An
+    // older Hermes names none: every message sent so far counts as started, as before.
+    val submission = p.string("user_submission_id")
+    val batch = p.bool("user_prompt_batch") == true
+    val ours = submission?.let { "local-$it" }
+    val items = t.items.map {
+      if (it is TranscriptItem.User && (it.pending || it.waiting) && (!it.waiting || it.key == ours || batch || submission == null)) it.copy(pending = false, waiting = false) else it
+    }.toMutableList()
+    val peer = p.string("user_text")?.takeIf { it.isNotBlank() && p.string("display_kind") == null }
+    if (peer != null && (ours == null || t.items.none { it.key == ours }) && !(submission == null && t.items.any { it is TranscriptItem.User && it.pending })) {
+      val key = ours ?: "local-peer-${turn ?: items.size}"
+      // A start replayed after a reload may follow its own stored row.
+      val stored = (items.lastOrNull { it is TranscriptItem.User } as? TranscriptItem.User)?.text?.trim() == peer.trim()
+      if (!stored && items.none { it.key == key }) items += TranscriptItem.User(key, peer)
+    }
     // An automation turn (a finished process, a delegation's result) says what started it.
     p.string("display_text")?.takeIf { p.string("display_kind") != null && it.isNotBlank() }?.let {
       items += TranscriptItem.Notice("auto-${turn ?: items.size}", it, isError = false)
@@ -502,7 +534,7 @@ object TranscriptReducer {
     }
     for (i in items.indices) {
       val item = items[i]
-      if (item is TranscriptItem.User && item.pending) items[i] = item.copy(pending = false)
+      if (item is TranscriptItem.User && item.pending && !item.waiting) items[i] = item.copy(pending = false)
       if (item is TranscriptItem.Tool && (item.status == ToolStatus.Running || item.status == ToolStatus.Generating)) {
         items[i] = item.copy(status = ToolStatus.Failed, progress = null)
       }

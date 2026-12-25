@@ -107,6 +107,8 @@ data class TranscriptActions(
   val onWatchDesktop: (() -> Unit)? = null,
   /** A refused outbox message: send it again, or drop it. */
   val onQueued: (key: String, retry: Boolean) -> Unit = { _, _ -> },
+  /** A message waiting behind the running turn: steer it in now (true) or take it back (false). */
+  val onWaiting: (key: String, steer: Boolean) -> Unit = { _, _ -> },
   /** Send a message as the user, from a directive (a follow-up chip, a page's button); null where that can't be done. */
   val onSend: ((String) -> Unit)? = null,
 )
