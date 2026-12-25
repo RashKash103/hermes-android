@@ -73,7 +73,8 @@ data class TranscriptActions(
   /** Plugin session events, "plugin_id.event" -> newest payload, for live plugin cards. */
   val pluginState: Map<String, JsonObject> = emptyMap(),
   /** Answer an approval with one of its choices; the screen asks for biometrics first. */
-  val onApprove: (TranscriptItem.Approval, String) -> Unit = { _, _ -> },
+  /** An approval answered: the choice, and for a batched schedule card the jobs kept (1-based). */
+  val onApprove: (TranscriptItem.Approval, String, List<Int>?) -> Unit = { _, _, _ -> },
   /** Answers given here, by prompt id (or request id for sudo and secret). */
   val approvals: Map<String, ApprovalAnswer> = emptyMap(),
   /** Answer a sudo or secret request with a value, or skip it with null. */

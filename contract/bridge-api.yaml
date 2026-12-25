@@ -298,6 +298,13 @@ paths:
                 execution_generation: { type: integer, description: From the approval.request event }
                 choice: { enum: [once, session, always, deny], description: One of the request's `choices` }
                 command: { type: string, maxLength: 8192, description: The command as the phone showed it, for the audit log }
+                include:
+                  type: array
+                  maxItems: 64
+                  items: { type: integer, minimum: 1, maximum: 64 }
+                  description: >-
+                    A batched job card's kept jobs (Hermes 1.1 `jobs`, 1-based), on an allow only. Leaving it
+                    out keeps every job; Hermes refuses a number the card doesn't list.
       responses:
         "204": { description: Hermes took the answer }
         "400": { $ref: "#/components/responses/Error" }

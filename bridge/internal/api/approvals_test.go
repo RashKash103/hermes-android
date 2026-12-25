@@ -311,3 +311,53 @@ func TestAskAndWaitForTheReply(t *testing.T) {
 		t.Fatalf("no wait: %d %s", resp.StatusCode, b)
 	}
 }
+
+// Hermes 1.1's batched job card: the phone's signed allow keeps only the jobs ticked, the audit
+// names them, and a selection can't ride on a deny.
+func TestJobCardKeepsOnlyTheTickedJobs(t *testing.T) {
+	e := newEnv(t)
+	d := e.pair("phone")
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ws, _, err := d.dialWS(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	c := &rpc{t: t, ws: ws}
+	c.read(ctx)
+	sid := c.call(ctx, "session.create", map[string]any{"source": "gui"})["result"].(map[string]any)["session_id"].(string)
+	c.call(ctx, "prompt.submit", map[string]any{"session_id": sid, "text": "remind me /schedule", "submission_id": "a"})
+	p := c.waitEvent(ctx, "approval.request")["payload"].(map[string]any)
+	if p["approval_kind"] != "schedule" || len(p["jobs"].([]any)) != 2 {
+		t.Fatalf("card: %v", p)
+	}
+	path := "/v1/requests/" + p["prompt_id"].(string) + "/respond"
+	base := func(choice string, include any) map[string]any {
+		return map[string]any{"session_id": sid, "execution_generation": p["execution_generation"], "choice": choice, "command": "cron_create", "include": include}
+	}
+	for _, bad := range []map[string]any{base("deny", []int{1}), base("once", []int{0}), base("once", []int{65}), base("once", "1")} {
+		if resp, b := d.doApproval("POST", path, bad); resp.StatusCode != 400 {
+			t.Fatalf("%v: %d %s", bad, resp.StatusCode, b)
+		}
+	}
+	// A job the card doesn't list: Hermes refuses it.
+	if resp, b := d.doApproval("POST", path, base("once", []int{3})); resp.StatusCode != 409 || !strings.Contains(string(b), "invalid_params") {
+		t.Fatalf("unlisted job: %d %s", resp.StatusCode, b)
+	}
+	if resp, b := d.doApproval("POST", path, base("once", []int{2})); resp.StatusCode != 204 {
+		t.Fatalf("allow: %d %s", resp.StatusCode, b)
+	}
+	done := c.waitEvent(ctx, "message.complete")["payload"].(map[string]any)
+	if text, _ := done["text"].(string); !strings.Contains(text, "Scheduled Release check.") || strings.Contains(text, "Morning weather") {
+		t.Fatalf("reply: %v", done)
+	}
+	log, _ := e.store.AuditLog(ctx, 10)
+	var audited bool
+	for _, l := range log {
+		audited = audited || (l.Action == "approval.once" && strings.Contains(l.Detail, "kept jobs: 2 Release check"))
+	}
+	if !audited {
+		t.Fatalf("audit: %+v", log)
+	}
+}

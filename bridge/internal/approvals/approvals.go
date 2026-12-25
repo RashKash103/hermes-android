@@ -28,6 +28,8 @@ type Answer struct {
 	Generation int64
 	PromptID   string
 	Choice     string
+	// Include is a batched job card's kept jobs (1-based); nil for every other answer.
+	Include []int
 }
 
 // ErrAlreadyResolved means the prompt was answered elsewhere, timed out or the turn ended.
@@ -46,9 +48,13 @@ type Responder struct {
 // Respond answers the prompt. It returns ErrAlreadyResolved or a *RefusedError when Hermes
 // did not take it.
 func (r *Responder) Respond(ctx context.Context, a Answer) error {
-	return r.call(ctx, a.SessionID, "approval.respond", map[string]any{
+	params := map[string]any{
 		"session_id": a.SessionID, "execution_generation": a.Generation, "prompt_id": a.PromptID, "choice": a.Choice,
-	})
+	}
+	if a.Include != nil {
+		params["include"] = a.Include
+	}
+	return r.call(ctx, a.SessionID, "approval.respond", params)
 }
 
 // Clarification answers a question Hermes asked (a clarify prompt).

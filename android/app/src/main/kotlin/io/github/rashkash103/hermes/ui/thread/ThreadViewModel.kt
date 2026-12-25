@@ -359,14 +359,14 @@ class ThreadViewModel @Inject constructor(
     repository.open(sessionId, folderId)
   }
 
-  /** Answers [item] with [choice], once the user confirms with biometrics. */
-  fun approve(item: TranscriptItem.Approval, choice: String) {
+  /** Answers [item] with [choice], once the user confirms with biometrics; [include]: a job card's kept jobs. */
+  fun approve(item: TranscriptItem.Approval, choice: String, include: List<Int>? = null) {
     val sender = approvalSender ?: return
     val sessionId = repository.transcript.value?.sessionId ?: return
     if (approvals.value[item.promptId]?.sending == true) return
     approvals.update { it + (item.promptId to ApprovalAnswer(choice, sending = true)) }
     viewModelScope.launch {
-      val outcome = sender.answer(sessionId, item, choice)
+      val outcome = sender.answer(sessionId, item, choice, include)
       approvals.update { m ->
         when (outcome) {
           ApprovalOutcome.Sent -> m + (item.promptId to ApprovalAnswer(choice))

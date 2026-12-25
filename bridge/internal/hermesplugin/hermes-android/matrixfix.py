@@ -1,4 +1,4 @@
-"""Works around a Hermes v1.0.8 Matrix bug the app sets off. Remove once Hermes fixes it.
+"""Works around a Hermes Matrix bug (still in v1.1.1) the app sets off. Remove once Hermes fixes it.
 
 A message sent from the app into a thread that started in Matrix runs as a turn whose source is
 that Matrix room but whose message id is Hermes' own admission id (gateway/session_ingress.py

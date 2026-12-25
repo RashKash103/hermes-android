@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.long
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -59,6 +60,25 @@ class ApprovalsTest {
     val verify = Signature.getInstance("SHA256withECDSA").apply { initVerify(keys.public) }
     verify.update("signed bytes".toByteArray())
     assertTrue(verify.verify(s.signature))
+  }
+
+  @Test
+  fun aJobCardsAllowCarriesTheKeptJobsAndADenyNone() = runTest {
+    val card = approval.copy(
+      command = "cron_create", description = "Two jobs", approvalKind = "schedule",
+      jobs = listOf(TranscriptItem.ApprovalJob(1, "Morning weather", "daily"), TranscriptItem.ApprovalJob(2, "Release check", "Mondays")),
+    )
+    val sent = mutableListOf<Sent>()
+    val titles = mutableListOf<String>()
+    approvals(sent = sent, titles = titles).answer("s1", card, "once", listOf(2))
+    approvals(sent = sent, titles = titles).answer("s1", card, "deny", listOf(2))
+    approvals(sent = sent).answer("s1", approval, "once", listOf(1))
+    assertEquals("[2]", sent[0].body["include"].toString())
+    assertNull(sent[1].body["include"])
+    // A command card never sends a selection.
+    assertNull(sent[2].body["include"])
+    assertEquals(listOf("Schedule these jobs?", "Don't schedule these jobs?"), titles)
+    assertEquals("Release check", Approvals.subtitle(card, listOf(2)))
   }
 
   @Test

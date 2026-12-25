@@ -1,8 +1,9 @@
 # M0 spike results
 
 All answers come from reading the Hermes Agent source at **v1.0.7** (commit `364f658`). Production
-now runs **v1.0.8** (commit `a6a7059`); see [Re-checked against v1.0.8](#re-checked-against-v108)
-below for what changed that matters here. `path:line` citations in the notes are v1.0.7's. Nothing here was observed against a live gateway yet; items marked
+moved to **v1.0.8** (commit `a6a7059`) and then **v1.1.1** (commit `4f19896`); see
+[Re-checked against v1.1.1](#re-checked-against-v111) and
+[Re-checked against v1.0.8](#re-checked-against-v108) below for what changed that matters here. `path:line` citations in the notes are v1.0.7's. Nothing here was observed against a live gateway yet; items marked
 UNCONFIRMED in the detailed notes need a check against the running instance.
 
 Detailed notes, with `path:line` citations into the Hermes source and example frames:
@@ -35,6 +36,40 @@ cron:
   wrap_response: false
   mirror_delivery: true
 ```
+
+## Re-checked against v1.1.1
+
+Diffed v1.0.8 against v1.1.1 (2026-12-25) for everything the bridge, the plugin and the app rely
+on, and ran the bridge against a v1.1.1 gateway (`scripts/real-hermes.sh`) on v1.0.8's data: it
+passed the startup check and followed the inbox. Nothing they use was removed or renamed. What changed:
+
+- **Gateway contract** (`contract/upstream/hermes`, re-copied): 272 → 275 methods. New are
+  `approval.save_rule` (turns an expired approval's rule proposal into a saved allow rule, so it
+  relaxes approvals like "always" and stays off the proxy), `provider.auth.status` and
+  `provider.auth.refresh`, plus the `provider.auth.changed` event. Every method the app and bridge
+  call has the same definition; 33 schemas grew optional fields.
+- **Approvals**: `approval.request` and the pending prompts may carry `approval_kind`
+  (`schedule`, `schedule_edit`: the "Schedule this job?" card for a routine Hermes wants to save
+  or change), `jobs` (a batched card's rows), `why`, `effect` (a connector action's recipients and
+  account), `runs_on` and `boundary`. An answer may carry `include`, the 1-based jobs a batched card
+  keeps (`approval/gate.py`); the signed REST endpoint passes it on. Job cards go through the same
+  gate, so yolo and `approvals.mode: off` don't skip them. `run_busy.py` won't take a bare "yes" for a
+  suggestion card while a required approval waits; the routing of approval words, `slash_confirm.py`
+  and the locales' words are unchanged (`scripts/approval-words.py` output is the same set).
+- **Commands**: `hermes_cli/commands.py` has the same names and aliases.
+- **Served or not**: the serve ledger's decision for every method the proxy allows or the bridge
+  calls is unchanged. The new RPCs are "undecided" (legacy fallback, served).
+- **Plugins**: every Hermes import, hook and session-store read the hermes-android plugin uses
+  keeps its signature. `picker_session_facts` returns `PickerFacts` (fields, not a tuple, as in
+  v1.0.8). `on_session_end` gains `conversation_id`; `register(ctx)` plugins are now "legacy" with no
+  removal date. The Matrix relation bug `matrixfix.py` works around is still there. Cron scripts now
+  run under `nice`; dashboard scripts don't yet.
+- **Control socket**: protocol 1, `control-socket.vectors.json` identical.
+- **Reserved names**: `reserved_env.txt` regenerated (`scripts/reserved-env.py`): about 55 names
+  added, none removed.
+- **Official mobile plugin**: v1.1 installs `hermes-mobile-app-connector` from Hermes' catalog on
+  start unless `security.allow_lazy_installs` is off or the plugin is disabled. It is quiet until a
+  phone pairs with it, and separate from this app.
 
 ## Re-checked against v1.0.8
 

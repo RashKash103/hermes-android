@@ -54,6 +54,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material3.Checkbox
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -135,7 +137,7 @@ fun TranscriptRow(
       ?: io.github.rashkash103.hermes.ui.artifacts.PreviewCalls.of(item)?.let { PreviewCard(it, modifier) }
       ?: ToolCard(item, modifier, onReviewMemory = actions.onReviewMemory, onWatchDesktop = actions.onWatchDesktop)
     is TranscriptItem.Question -> QuestionCard(item, actions.onAnswer, modifier)
-    is TranscriptItem.Approval -> ApprovalCard(item, actions.approvals[item.promptId], { actions.onApprove(item, it) }, modifier)
+    is TranscriptItem.Approval -> ApprovalCard(item, actions.approvals[item.promptId], { c, kept -> actions.onApprove(item, c, kept) }, modifier)
     is TranscriptItem.CommandResult -> CommandResultCard(item, modifier)
     is TranscriptItem.ValueRequest -> ValueRequestCard(item, actions.approvals[item.requestId], { actions.onValue(item, it) }, modifier)
     is TranscriptItem.ScheduledDelivery -> DeliveryCard(item, modifier)
@@ -820,15 +822,19 @@ fun QuestionCard(
 
 /**
  * An approval request: the exact command, and Hermes' choices. Each answer needs biometrics,
- * which unlock the approval key that signs it for the bridge.
+ * which unlock the approval key that signs it for the bridge. A job card (Hermes 1.1: a routine
+ * Hermes wants to schedule or change) shows its jobs instead, and a batch can keep only some.
  */
 @Composable
 fun ApprovalCard(
   item: TranscriptItem.Approval,
   answer: ApprovalAnswer? = null,
-  onChoose: (String) -> Unit = {},
+  onChoose: (String, List<Int>?) -> Unit = { _, _ -> },
   modifier: Modifier = Modifier,
 ) {
+  // Every job starts kept, as on Hermes' own cards; unticking one leaves it out of the allow.
+  var kept by rememberSaveable(item.key) { mutableStateOf(item.jobs.map { it.index }) }
+  val batch = item.jobs.size > 1
   Card(
     colors = CardDefaults.cardColors(
       containerColor = if (item.open) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainer,
@@ -839,33 +845,107 @@ fun ApprovalCard(
   ) {
     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(painterResource(R.drawable.ic_gpp_maybe), null, Modifier.size(20.dp))
+        Icon(painterResource(if (item.schedule) R.drawable.ic_schedule else R.drawable.ic_gpp_maybe), null, Modifier.size(20.dp))
         Text(
           when {
-            item.open -> "Needs approval"
-            answer?.choice != null && answer.error == null -> answeredLabel(answer.choice)
+            item.open -> openTitle(item)
+            answer?.choice != null && answer.error == null -> answeredLabel(answer.choice, item.schedule)
             else -> "Approval settled"
           },
           style = MaterialTheme.typography.labelLarge,
         )
       }
       if (item.description.isNotBlank()) Text(item.description, style = MaterialTheme.typography.bodyMedium)
-      Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        shape = MaterialTheme.shapes.medium,
-        modifier = Modifier.fillMaxWidth(),
-      ) {
-        CommandBlock(item.command)
+      if (item.schedule) {
+        // The command of a job card is a placeholder; its description and jobs say what runs and when.
+        if (batch) {
+          item.jobs.forEach { job ->
+            val on = job.index in kept
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              modifier = Modifier.fillMaxWidth().toggleable(on, enabled = item.open && answer?.sending != true, role = Role.Checkbox) {
+                kept = if (it) (kept + job.index).sorted() else kept - job.index
+              }.testTag("approval-job-${job.index}"),
+            ) {
+              Checkbox(on, onCheckedChange = null, enabled = item.open)
+              Column(Modifier.padding(start = 8.dp)) {
+                Text(job.name, style = MaterialTheme.typography.bodyMedium)
+                if (job.summary.isNotBlank()) Text(job.summary, style = MaterialTheme.typography.bodySmall)
+              }
+            }
+          }
+          if (item.open) {
+            Text(
+              if (kept.isEmpty()) "Select at least one job to allow" else "${kept.size} of ${item.jobs.size} selected",
+              style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("approval-jobs-count"),
+            )
+          }
+        } else {
+          item.jobs.singleOrNull()?.let { job ->
+            Column {
+              Text(job.name, style = MaterialTheme.typography.titleSmall)
+              if (job.summary.isNotBlank()) Text(job.summary, style = MaterialTheme.typography.bodySmall)
+            }
+          }
+        }
+      } else {
+        Surface(
+          color = MaterialTheme.colorScheme.surfaceContainerLowest,
+          contentColor = MaterialTheme.colorScheme.onSurface,
+          shape = MaterialTheme.shapes.medium,
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          CommandBlock(item.command)
+        }
       }
-      if (item.open) ApprovalChoices(item.choices, answer, onChoose)
+      item.effect?.let { EffectLines(it) }
+      if (item.runsOn == "device") {
+        Text("Runs on your computer, outside Hermes' sandbox.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("approval-runs-on"))
+      }
+      item.why?.let { Text(it.replace("`", ""), style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("approval-why")) }
+      if (item.open) {
+        ApprovalChoices(item, answer, allowBlocked = batch && kept.isEmpty()) { choice ->
+          onChoose(choice, if (batch && choice != "deny") kept else null)
+        }
+      }
     }
+  }
+}
+
+private fun openTitle(item: TranscriptItem.Approval) = when {
+  item.approvalKind == "schedule_edit" -> "Change this job?"
+  item.schedule -> if (item.jobs.size > 1) "Schedule these jobs?" else "Schedule this job?"
+  else -> "Needs approval"
+}
+
+/** What a connector action does, as Hermes read it: to whom, from which account, and whether it can be undone. */
+@Composable
+private fun EffectLines(effect: TranscriptItem.ApprovalEffect) {
+  val who = effect.recipients.joinToString(", ").ifBlank { "recipients not read by Hermes" }
+  Column(Modifier.testTag("approval-effect"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Text(
+      when (effect.action) {
+        "draft" -> "Draft for $who"
+        "delete" -> "Deletes in $who"
+        else -> "Sends to $who"
+      },
+      style = MaterialTheme.typography.bodyMedium,
+    )
+    Text("Acts as ${effect.account ?: "the signed-in account"}", style = MaterialTheme.typography.bodySmall)
+    if (effect.unreadable.isNotEmpty()) Text("Not read by Hermes: ${effect.unreadable.joinToString(", ")}", style = MaterialTheme.typography.bodySmall)
+    val undo = when (effect.reversible) {
+      true -> "Can be undone."
+      false -> "Can't be undone."
+      null -> "Hermes can't tell whether this can be undone."
+    }
+    Text(if (effect.action == "draft") "Saved as a draft. Nothing is sent. $undo" else undo, style = MaterialTheme.typography.bodySmall)
   }
 }
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ApprovalChoices(choices: List<String>, answer: ApprovalAnswer?, onChoose: (String) -> Unit) {
+private fun ApprovalChoices(item: TranscriptItem.Approval, answer: ApprovalAnswer?, allowBlocked: Boolean, onChoose: (String) -> Unit) {
+  val choices = item.choices
   when {
     answer?.sending == true -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
       LoadingIndicator(Modifier.size(32.dp))
@@ -879,14 +959,24 @@ private fun ApprovalChoices(choices: List<String>, answer: ApprovalAnswer?, onCh
       }
       FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // Hermes lists what this request allows; the order here goes from narrowest to widest.
-        if ("once" in choices) Button(onClick = { onChoose("once") }, modifier = Modifier.testTag("approve-once")) { Text("Allow once") }
+        if ("once" in choices) {
+          Button(onClick = { onChoose("once") }, enabled = !allowBlocked, modifier = Modifier.testTag("approve-once")) {
+            Text(if (item.schedule) "Allow" else "Allow once")
+          }
+        }
         if ("session" in choices) {
-          FilledTonalButton(onClick = { onChoose("session") }, modifier = Modifier.testTag("approve-session")) { Text("Allow in this thread") }
+          FilledTonalButton(onClick = { onChoose("session") }, enabled = !allowBlocked, modifier = Modifier.testTag("approve-session")) {
+            Text(if (item.schedule) "Allow new jobs in this thread" else "Allow in this thread")
+          }
         }
         if ("always" in choices) {
-          OutlinedButton(onClick = { onChoose("always") }, modifier = Modifier.testTag("approve-always")) { Text("Always allow") }
+          OutlinedButton(onClick = { onChoose("always") }, enabled = !allowBlocked, modifier = Modifier.testTag("approve-always")) {
+            Text(if (item.schedule) "Always allow new jobs" else "Always allow")
+          }
         }
-        if ("deny" in choices) OutlinedButton(onClick = { onChoose("deny") }, modifier = Modifier.testTag("approve-deny")) { Text("Deny") }
+        if ("deny" in choices) {
+          OutlinedButton(onClick = { onChoose("deny") }, modifier = Modifier.testTag("approve-deny")) { Text(if (item.schedule) "Don't allow" else "Deny") }
+        }
       }
       Text("You'll confirm with your biometrics.", style = MaterialTheme.typography.bodySmall)
     }
@@ -1010,8 +1100,8 @@ fun CommandResultCard(item: TranscriptItem.CommandResult, modifier: Modifier = M
   }
 }
 
-private fun answeredLabel(choice: String) = when (choice) {
-  "once" -> "Allowed once"
+private fun answeredLabel(choice: String, schedule: Boolean = false) = when (choice) {
+  "once" -> if (schedule) "Allowed" else "Allowed once"
   "session" -> "Allowed in this thread"
   "always" -> "Always allowed"
   else -> "Denied"

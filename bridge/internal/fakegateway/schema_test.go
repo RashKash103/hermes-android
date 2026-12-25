@@ -68,6 +68,7 @@ var notInDemo = map[string]string{
 	"sessions.changed":             "sent by real session changes",
 	"projects.changed":             "sent by real project changes",
 	"model_catalog.changed":        "sent by real catalog changes",
+	"provider.auth.changed":        "sent by a real provider sign-in change (Hermes 1.1)",
 	"skin.changed":                 "", // in the demo, as a broadcast
 }
 

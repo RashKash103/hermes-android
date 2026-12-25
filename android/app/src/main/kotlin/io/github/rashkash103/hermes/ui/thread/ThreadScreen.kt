@@ -213,7 +213,7 @@ fun ThreadRoute(
         onSwitchModel = viewModel::switchTo,
         onDismissNotification = viewModel::dismissNotification,
         onRevealed = viewModel::revealed,
-        onApprove = viewModel::approve,
+        onApprove = { item, choice, include -> viewModel.approve(item, choice, include) },
         onValue = viewModel::answerValue,
         onPrefillUsed = viewModel::prefillUsed,
         onCheck = viewModel::checkReply,
@@ -402,7 +402,7 @@ data class ThreadEventActions(
   val onSwitchModel: (model: String, provider: String?) -> Unit = { _, _ -> },
   val onDismissNotification: (String) -> Unit = {},
   val onRevealed: () -> Unit = {},
-  val onApprove: (TranscriptItem.Approval, String) -> Unit = { _, _ -> },
+  val onApprove: (TranscriptItem.Approval, String, List<Int>?) -> Unit = { _, _, _ -> },
   val onValue: (TranscriptItem.ValueRequest, String?) -> Unit = { _, _ -> },
   /** The composer took the text a command asked for. */
   val onPrefillUsed: () -> Unit = {},

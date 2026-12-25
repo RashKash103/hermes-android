@@ -94,6 +94,7 @@ object EventCatalog {
     "sessions.changed" to app("reloads the thread list"),
     "projects.changed" to app("reloads the thread list and folders"),
     "model_catalog.changed" to app("reloads the model picker"),
+    "provider.auth.changed" to ignored("Hermes 1.1: a provider sign-in went stale or came back; no banner for it yet"),
     "skills.changed" to app("marks the command catalog stale"),
     "cron.changed" to app("marks scheduled jobs stale"),
     "platforms.changed" to app("marks messaging platform status stale"),

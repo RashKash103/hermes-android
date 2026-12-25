@@ -240,6 +240,19 @@ def check_script(name: str):
     return None
 
 
+def _lower_priority(program: str) -> list:
+    """Hermes 1.1's prefix (``nice``) that runs its own cron scripts below the gateway's CPU priority,
+    so a busy dashboard script can't keep Hermes from answering chats. Empty where Hermes has none."""
+    try:
+        from hermes_cli._subprocess_compat import agent_job_prefix
+    except ImportError:  # Hermes 1.0.8
+        return []
+    try:
+        return list(agent_job_prefix(program=program))
+    except Exception:  # noqa: BLE001 - a priority hint must never stop the script
+        return []
+
+
 def run_script(name: str, values: dict, keys=()) -> str:
     """What script ``name`` prints for ``values``; ScriptError with why it didn't work. It gets the
     ``keys`` it declares even where Hermes would hold them back as a plugin's secret."""
@@ -256,7 +269,7 @@ def run_script(name: str, values: dict, keys=()) -> str:
     if missing := [n for n, v in secrets.items() if not v]:
         raise ScriptError(f"It needs {', '.join(missing)}. Ask Hermes to set this dashboard up again to enter it")
     env.update(secrets)
-    proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    proc = subprocess.Popen([*_lower_priority(argv[0]), *argv], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             text=True, errors="replace", cwd=str(path.parent), env=env, start_new_session=True)
     try:
         out, err = proc.communicate(timeout=TIMEOUT_S)

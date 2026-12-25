@@ -667,6 +667,20 @@ object TranscriptReducer {
         key = "prompt-$id", promptId = id, generation = generation,
         command = p.string("command").orEmpty(), description = p.string("description").orEmpty(),
         choices = p.strings("choices").ifEmpty { listOf("once", "deny") }, open = true,
+        approvalKind = p.string("approval_kind")?.takeIf { it != "command" },
+        jobs = (p["jobs"] as? JsonArray).orEmpty().mapNotNull { j ->
+          val o = j as? JsonObject ?: return@mapNotNull null
+          TranscriptItem.ApprovalJob(o.long("index")?.toInt() ?: return@mapNotNull null, o.string("name").orEmpty(), o.string("summary").orEmpty())
+        },
+        why = p.string("why")?.takeIf { it.isNotBlank() },
+        effect = (p["effect"] as? JsonObject)?.let { e ->
+          TranscriptItem.ApprovalEffect(
+            action = e.string("action") ?: return@let null,
+            recipients = e.strings("recipients"), account = e.string("account"),
+            reversible = e.bool("reversible"), unreadable = e.strings("unreadable"),
+          )
+        },
+        runsOn = p.string("runs_on"),
       )
       "clarify" -> TranscriptItem.Question(
         key = "prompt-$id", promptId = id, generation = generation,

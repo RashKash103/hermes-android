@@ -237,6 +237,27 @@ class TranscriptReducerTest {
   }
 
   @Test
+  fun aJobCardCarriesItsJobsWhyAndEffect() {
+    val t = base.apply(
+      ev("approval.request", """{"kind":"approval","prompt_id":"p2","execution_generation":7,"command":"cron_create","description":"Two jobs",
+        "choices":["once","deny","session","always"],"approval_kind":"schedule","why":"Hermes asks before a job.",
+        "jobs":[{"index":1,"name":"Morning weather","summary":"Every day at 7:00"},{"index":2,"name":"Release check","summary":"Mondays"}],
+        "effect":{"action":"send","recipients":["bob@example.com"],"account":"work","reversible":false,"unreadable":[]},"runs_on":"device"}"""),
+    )
+    val a = t.openPrompt as TranscriptItem.Approval
+    assertTrue(a.schedule)
+    assertEquals(listOf(1, 2), a.jobs.map { it.index })
+    assertEquals("Release check", a.jobs[1].name)
+    assertEquals("Hermes asks before a job.", a.why)
+    assertEquals(TranscriptItem.ApprovalEffect("send", listOf("bob@example.com"), "work", false), a.effect)
+    assertEquals("device", a.runsOn)
+    // A command card stays a command card.
+    val c = base.apply(ev("approval.request", """{"kind":"approval","prompt_id":"p3","execution_generation":7,"command":"ls","approval_kind":"command"}""")).openPrompt as TranscriptItem.Approval
+    assertFalse(c.schedule)
+    assertNull(c.approvalKind)
+  }
+
+  @Test
   fun clarifyRequest() {
     val t = base.apply(
       ev("clarify.request", """{"kind":"clarify","prompt_id":"q1","execution_generation":7,"question":"Which branch?","choices":["main","dev"],"multi_select":false}"""),

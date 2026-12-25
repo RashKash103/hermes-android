@@ -111,6 +111,8 @@ type prompt struct {
 	generation int64
 	answer     chan string
 	opened     time.Time
+	// kept is a job card's answered selection (approval.respond include), set before answer is sent.
+	kept []int
 }
 
 type serverRequest struct {

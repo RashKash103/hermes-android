@@ -20,7 +20,7 @@
 # Local only. CI never runs this with a key.
 set -euo pipefail
 
-IMAGE=nousresearch/hermes-agent:v1.0.8@sha256:9e2becbb852d515be0261ae813bffbfc5bd0389446e90e7518f93b4d58be90a0
+IMAGE=${HERMES_SANDBOX_IMAGE:-nousresearch/hermes-agent:v1.1.1@sha256:ddd4943cdf27b97202d3d045490bc4413cddfffd7d91ba7b04f06964b977ec6f}
 BRIDGE_IMAGE=${HERMES_SANDBOX_BRIDGE_IMAGE:-hermes-android-bridge:dev}
 NAME=${HERMES_SANDBOX_NAME:-hermes-sandbox}
 KEY_FILE=${HERMES_SANDBOX_KEY_FILE:-$HOME/.config/hermes-sandbox/deepseek.env}

@@ -537,8 +537,9 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 			PromptID            string `json:"prompt_id"`
 			Choice              string `json:"choice"`
 			Answer              string `json:"answer"`
+			Include             []int  `json:"include"`
 		}
-		allowed := []string{"session_id", "execution_generation", "prompt_id", "choice"}
+		allowed := []string{"session_id", "execution_generation", "prompt_id", "choice", "include"}
 		if method == "clarify.respond" {
 			allowed = []string{"session_id", "execution_generation", "prompt_id", "answer"}
 		}
@@ -549,7 +550,7 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 		if method == "clarify.respond" {
 			answer = p.Answer
 		}
-		return s.respondPrompt(c, p.SessionID, p.PromptID, p.ExecutionGeneration, strings.TrimSuffix(method, ".respond"), answer)
+		return s.respondPrompt(c, p.SessionID, p.PromptID, p.ExecutionGeneration, strings.TrimSuffix(method, ".respond"), answer, p.Include)
 	case "config.set":
 		// Only the per-session reasoning switch (gateway/session_busy_controls.py:111-129).
 		var p struct {
@@ -649,7 +650,7 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 		if s.opts.NoPlugin {
 			return nil, unknownMethod(method)
 		}
-		return map[string]any{"hermes": "1.0.8", "commit": "a6a705983d77"}, nil
+		return map[string]any{"hermes": "1.1.1", "commit": "4f19896848cf"}, nil
 	case "plugin.hermes-android.progress":
 		if s.opts.NoPlugin {
 			return nil, unknownMethod(method)

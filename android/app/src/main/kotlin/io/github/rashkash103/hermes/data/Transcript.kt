@@ -86,7 +86,31 @@ sealed interface TranscriptItem {
     val description: String,
     val choices: List<String>,
     val open: Boolean,
-  ) : TranscriptItem
+    /** Hermes' card kind when not a command: "schedule" (a new job) or "schedule_edit" (a change to one). */
+    val approvalKind: String? = null,
+    /** A batched schedule card's jobs; the answer says which it keeps (`include`). */
+    val jobs: List<ApprovalJob> = emptyList(),
+    /** Which policy asked, in Hermes' words. */
+    val why: String? = null,
+    /** What a connector action does: send, draft or delete, to whom, from which account. */
+    val effect: ApprovalEffect? = null,
+    /** Where the command runs, when Hermes says ("device" = the user's own computer). */
+    val runsOn: String? = null,
+  ) : TranscriptItem {
+    val schedule: Boolean get() = approvalKind == "schedule" || approvalKind == "schedule_edit"
+  }
+
+  @Serializable
+  data class ApprovalJob(val index: Int, val name: String, val summary: String)
+
+  @Serializable
+  data class ApprovalEffect(
+    val action: String,
+    val recipients: List<String> = emptyList(),
+    val account: String? = null,
+    val reversible: Boolean? = null,
+    val unreadable: List<String> = emptyList(),
+  )
 
   @Serializable
   data class Question(

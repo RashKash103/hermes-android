@@ -1,4 +1,4 @@
-// Package fakegateway is an in-process stand-in for the Hermes v1.0.8 gateway:
+// Package fakegateway is an in-process stand-in for the Hermes v1.1.1 gateway:
 // the control socket (identify, session-ticket) and the ticketed JSON-RPC
 // WebSocket with sessions, scripted turns, approvals, clarify questions and
 // server requests.
@@ -11,6 +11,7 @@
 //
 //	/tool     run a fake terminal tool call
 //	/approve  ask for approval before the tool call
+//	/schedule ask Hermes 1.1's "Schedule these jobs?" card (two jobs; the reply names those kept)
 //	/clarify  ask a clarify question
 //	/sudo     send a sudo server request
 //	/think    stream reasoning first

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -125,7 +126,7 @@ func (s *Server) steer(id string, generation int64, text string) (any, *rpcError
 	return map[string]any{"status": "queued", "text": text, "execution_generation": generation, "authority_epoch": 3}, nil
 }
 
-func (s *Server) respondPrompt(c *conn, id, promptID string, generation int64, kind, answer string) (any, *rpcError) {
+func (s *Server) respondPrompt(c *conn, id, promptID string, generation int64, kind, answer string, include []int) (any, *rpcError) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sess := s.sessions[id]
@@ -155,6 +156,14 @@ func (s *Server) respondPrompt(c *conn, id, promptID string, generation int64, k
 		if !valid {
 			return nil, refusal("invalid_params", map[string]any{"fields": []string{"choice"}})
 		}
+		// A selection names jobs of this card, on an allow (approval/gate.py resolve_gateway_approval).
+		jobs, _ := p.payload["jobs"].([]map[string]any)
+		for _, i := range include {
+			if answer == "deny" || i < 1 || i > len(jobs) {
+				return nil, refusal("invalid_params", map[string]any{"fields": []string{"include"}})
+			}
+		}
+		p.kept = include
 	}
 	delete(sess.prompts, promptID)
 	p.answer <- answer
@@ -165,6 +174,12 @@ func (s *Server) respondPrompt(c *conn, id, promptID string, generation int64, k
 
 // ask publishes an approval or clarify event and waits for an answer.
 func (s *Server) ask(ctx context.Context, sess *session, gen int64, kind string, payload map[string]any) (string, bool) {
+	a, _, ok := s.askKept(ctx, sess, gen, kind, payload)
+	return a, ok
+}
+
+// askKept is ask, also returning a job card's kept jobs (nil: every job).
+func (s *Server) askKept(ctx context.Context, sess *session, gen int64, kind string, payload map[string]any) (string, []int, bool) {
 	id := fmtID(kind)
 	payload["kind"] = kind
 	payload["prompt_id"] = id
@@ -181,7 +196,7 @@ func (s *Server) ask(ctx context.Context, sess *session, gen int64, kind string,
 	defer timer.Stop()
 	select {
 	case a := <-p.answer:
-		return a, true
+		return a, p.kept, true
 	case <-timer.C:
 	case <-ctx.Done():
 	}
@@ -192,7 +207,7 @@ func (s *Server) ask(ctx context.Context, sess *session, gen int64, kind string,
 		s.promptSettledLocked(sess, id)
 	}
 	s.mu.Unlock()
-	return "", false
+	return "", nil, false
 }
 
 // serverRequest sends a true JSON-RPC request (sudo, secret) to subscribers.
@@ -400,6 +415,34 @@ func (s *Server) runTurn(ctx context.Context, sess *session, text string, gen in
 			answer = "(no answer)"
 		}
 		if !stream("Using branch " + answer + ".") {
+			cancelled()
+			return
+		}
+	}
+	if strings.Contains(text, "/schedule") {
+		// Hermes 1.1's batched "Schedule these jobs?" card (gateway/session_pending_controls.py register).
+		jobs := []map[string]any{
+			{"index": 1, "name": "Morning weather", "summary": "Every day at 7:00"},
+			{"index": 2, "name": "Release check", "summary": "Mondays at 9:00"},
+		}
+		choice, kept, ok := s.askKept(ctx, sess, gen, "approval", map[string]any{
+			"command": "cron_create", "description": "Two jobs that message you", "approval_kind": "schedule", "jobs": jobs,
+			"why": "Hermes asks before saving a job that runs later.", "choices": []string{"once", "deny", "session", "always"}})
+		if ctx.Err() != nil {
+			cancelled()
+			return
+		}
+		saved := []string{}
+		for _, j := range jobs {
+			if ok && choice != "deny" && (kept == nil || slices.Contains(kept, j["index"].(int))) {
+				saved = append(saved, j["name"].(string))
+			}
+		}
+		reply := "Scheduled nothing."
+		if len(saved) > 0 {
+			reply = "Scheduled " + strings.Join(saved, " and ") + "."
+		}
+		if !stream(reply) {
 			cancelled()
 			return
 		}

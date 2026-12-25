@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"unicode/utf8"
@@ -47,6 +48,9 @@ func (s *Server) respond(w http.ResponseWriter, r *http.Request) {
 		Generation *int64 `json:"execution_generation"`
 		Choice     string `json:"choice"`
 		Command    string `json:"command"`
+		// Include is a batched job card's kept jobs, 1-based (Hermes 1.1, approval/gate.py). It can
+		// only narrow an allow: Hermes refuses one that names jobs the card doesn't list.
+		Include []int `json:"include"`
 	}
 	if err := decodeStrict(r.Body, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
@@ -66,18 +70,23 @@ func (s *Server) respond(w http.ResponseWriter, r *http.Request) {
 	case len(req.Command) > maxApprovalCommand || !utf8.ValidString(req.Command):
 		writeError(w, http.StatusBadRequest, "invalid_request", "command is the text the phone showed, at most 8 KiB")
 		return
+	case req.Include != nil && (req.Choice == "deny" || len(req.Include) > maxIncludedJobs || !jobNumbers(req.Include)):
+		writeError(w, http.StatusBadRequest, "invalid_request", "include lists the kept jobs of an allow, by number")
+		return
 	}
 	// The audit log records what Hermes asked, not the phone's copy, and an answer is refused when
 	// the two differ: the person approved what their phone showed them.
 	command, known := req.Command, false
+	var jobs []approvalJob
 	if s.Describer != nil {
 		d, derr := s.Describer.Describe(r.Context(), inbox.Prompt{ID: promptID, SessionID: req.SessionID, Kind: "approval"})
 		if derr == nil {
 			var p struct {
-				Command string `json:"command"`
+				Command string        `json:"command"`
+				Jobs    []approvalJob `json:"jobs"`
 			}
 			_ = json.Unmarshal(d.Payload, &p)
-			command, known = p.Command, true
+			command, known, jobs = p.Command, true, p.Jobs
 		}
 	}
 	if known && command != req.Command {
@@ -89,8 +98,11 @@ func (s *Server) respond(w http.ResponseWriter, r *http.Request) {
 	if !known {
 		command = "(as the phone showed it) " + req.Command
 	}
+	if req.Include != nil {
+		command += "\n" + keptJobs(jobs, req.Include)
+	}
 	err := s.Approvals.Respond(r.Context(), approvals.Answer{
-		SessionID: req.SessionID, Generation: *req.Generation, PromptID: promptID, Choice: req.Choice,
+		SessionID: req.SessionID, Generation: *req.Generation, PromptID: promptID, Choice: req.Choice, Include: req.Include,
 	})
 	outcome := "answered"
 	var refused *approvals.RefusedError
@@ -242,4 +254,42 @@ func (s *Server) provide(w http.ResponseWriter, r *http.Request) {
 		s.log().Error("value", "err", err)
 		writeError(w, http.StatusServiceUnavailable, "gateway_unavailable", "couldn't reach Hermes")
 	}
+}
+
+// maxIncludedJobs bounds a job selection; Hermes' batched cards list a handful.
+const maxIncludedJobs = 64
+
+// approvalJob is one row of a batched job card, as Hermes lists it.
+type approvalJob struct {
+	Index int    `json:"index"`
+	Name  string `json:"name"`
+}
+
+func jobNumbers(include []int) bool {
+	for _, i := range include {
+		if i < 1 || i > maxIncludedJobs {
+			return false
+		}
+	}
+	return true
+}
+
+// keptJobs is the audit line for a job selection: the numbers, and the names Hermes gave them.
+func keptJobs(jobs []approvalJob, include []int) string {
+	names := map[int]string{}
+	for _, j := range jobs {
+		names[j.Index] = j.Name
+	}
+	kept := make([]string, 0, len(include))
+	for _, i := range include {
+		if n := names[i]; n != "" {
+			kept = append(kept, fmt.Sprintf("%d %s", i, n))
+		} else {
+			kept = append(kept, fmt.Sprint(i))
+		}
+	}
+	if len(kept) == 0 {
+		return "kept jobs: none"
+	}
+	return "kept jobs: " + strings.Join(kept, "; ")
 }

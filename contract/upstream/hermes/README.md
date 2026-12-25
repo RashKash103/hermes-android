@@ -1,7 +1,7 @@
 # Vendored Hermes Agent contract files
 
 Copied unmodified from [NousResearch/hermes-agent](https://github.com/NousResearch/hermes-agent)
-at tag `v1.0.8` (commit `a6a70598`), under the MIT license in [LICENSE](LICENSE).
+at tag `v1.1.1` (commit `4f198968`), under the MIT license in [LICENSE](LICENSE).
 
 | File | Upstream path | Used by |
 | --- | --- | --- |

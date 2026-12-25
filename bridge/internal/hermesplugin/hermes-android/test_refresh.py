@@ -186,6 +186,17 @@ class RefreshTest(unittest.TestCase):
             self.assertIn("took over", self.ask(force=True)["problem"])
             self.assertEqual(set(self.ask(inputs={"city": "Lisbon"})), {"problem"})
 
+    def test_a_script_runs_below_hermes_priority_where_hermes_has_a_prefix(self):
+        self.make()
+        self.script("air.py", "import os, json; print(json.dumps({'sections': [{'type': 'text', 'text': str(os.environ.get('LOWERED'))}]}))")
+        prefix = types.ModuleType("hermes_cli._subprocess_compat")
+        prefix.agent_job_prefix = lambda program="": ["env", "LOWERED=yes"]
+        with mock.patch.dict(sys.modules, {"hermes_cli._subprocess_compat": prefix}):
+            self.assertIn("yes", json.dumps(self.ask(force=True)))
+        # Hermes 1.0.8 has none: the script runs as it is.
+        with mock.patch.dict(sys.modules, {"hermes_cli._subprocess_compat": None}):
+            self.assertEqual(refresh._lower_priority("python3"), [])
+
     def test_one_run_at_a_time(self):
         self.make()
         started, go = threading.Event(), threading.Event()

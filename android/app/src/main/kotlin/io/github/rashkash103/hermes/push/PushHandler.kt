@@ -181,6 +181,12 @@ class PushHandler(
       else -> "Hermes is waiting for you"
     }
 
+    private fun jobHeadline(p: JsonObject) = when {
+      p.string("approval_kind") == "schedule_edit" -> "Hermes wants to change a job"
+      ((p["jobs"] as? JsonArray)?.size ?: 0) > 1 -> "Hermes wants to schedule jobs"
+      else -> "Hermes wants to schedule a job"
+    }
+
     internal fun notice(tag: String, d: RequestDetail): PromptNotice {
       val p = d.payload
       val thread = d.title?.takeIf { it.isNotBlank() }
@@ -189,9 +195,12 @@ class PushHandler(
       return when (d.kind) {
         "approval" -> {
           val command = p.string("command").orEmpty()
+          // A job card (Hermes 1.1) is answered in the app, where its jobs show: its command is a placeholder.
+          val job = p.string("approval_kind")?.startsWith("schedule") == true
+          val body = if (job) p.string("description").orEmpty() else command
           PromptNotice(
-            tag, d.sessionId, headline(d.kind), command.ifBlank { "Open Hermes to see it." },
-            kind = if (command.isBlank()) PromptNotice.Kind.Other else PromptNotice.Kind.Approval,
+            tag, d.sessionId, if (job) jobHeadline(p) else headline(d.kind), body.ifBlank { "Open Hermes to see it." },
+            kind = if (command.isBlank() || job) PromptNotice.Kind.Other else PromptNotice.Kind.Approval,
             promptId = d.id, generation = d.generation, thread = thread, choices = strings(p, "choices"), timeoutSeconds = timeout,
           )
         }
