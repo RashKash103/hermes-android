@@ -57,6 +57,7 @@ internal object Payloads {
         maxTurns = g.long("max_turns")?.toInt(),
         subgoals = g.strings("subgoals"),
         lastVerdict = g.string("last_verdict"),
+        createdAt = (g["created_at"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull(),
       )
     }
     val loop = c.obj("loop")?.let { l ->

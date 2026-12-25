@@ -196,7 +196,13 @@ private fun controlChips(c: SessionControl?, onControl: (String) -> Unit): List<
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ControlSheet(control: SessionControl, which: String, onAction: (String) -> Unit, onDismiss: () -> Unit) {
+fun ControlSheet(
+  control: SessionControl,
+  which: String,
+  onAction: (String) -> Unit,
+  onDismiss: () -> Unit,
+  onAddSubgoal: (String, io.github.rashkash103.hermes.data.Goal) -> Unit = { _, _ -> },
+) {
   ModalBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.testTag("control-sheet")) {
     Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
       @Composable
@@ -258,6 +264,27 @@ fun ControlSheet(control: SessionControl, which: String, onAction: (String) -> U
                 Text("${i + 1}. $text", style = MaterialTheme.typography.bodyMedium)
               }
             }
+          }
+          if (g.status == "active" || g.status == "paused") {
+            // Text the judge checks the goal against; it runs nothing (the proxy allows subgoal.add).
+            var subgoal by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf("") }
+            androidx.compose.material3.OutlinedTextField(
+              value = subgoal,
+              onValueChange = { subgoal = it.take(500) },
+              label = { Text("Add a subgoal") },
+              singleLine = true,
+              trailingIcon = {
+                androidx.compose.material3.IconButton(
+                  onClick = {
+                    onAddSubgoal(subgoal, g)
+                    subgoal = ""
+                  },
+                  enabled = subgoal.isNotBlank(),
+                  modifier = Modifier.testTag("subgoal-add"),
+                ) { Icon(painterResource(R.drawable.ic_add), contentDescription = "Add subgoal") }
+              },
+              modifier = Modifier.fillMaxWidth().testTag("subgoal-field"),
+            )
           }
           when (g.status) {
             "active" -> Actions("Pause" to "goal.pause", destructive = "Clear goal" to "goal.clear")

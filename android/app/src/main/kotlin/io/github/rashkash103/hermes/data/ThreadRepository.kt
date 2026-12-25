@@ -366,14 +366,27 @@ class ThreadRepository(
    * Runs one goal, loop or heartbeat action (session.control: goal.pause, loop.stop, ...) and
    * shows the state Hermes answers with. Returns why it couldn't, or null.
    */
-  suspend fun control(action: String): String? =
-    threadCall("session.control", { put("action", action) }) { r -> r.obj("control") }.fold(
+  suspend fun control(action: String, args: JsonObject? = null): String? =
+    threadCall("session.control", { put("action", action); args?.let { put("args", it) } }) { r -> r.obj("control") }.fold(
       onSuccess = { c ->
         c?.let { _transcript.update { t -> t?.copy(control = Payloads.control(it)) } }
         null
       },
       onFailure = { it.message ?: "Couldn't reach Hermes." },
     )
+
+  /**
+   * Adds a subgoal for the judge to check, fenced to the goal the phone showed: Hermes 1.1 refuses
+   * it if the goal changed or was set again since (expected_title, expected_created_at).
+   */
+  suspend fun addSubgoal(text: String, goal: Goal): String? = control(
+    "subgoal.add",
+    buildJsonObject {
+      put("text", text.trim())
+      put("expected_title", goal.title)
+      goal.createdAt?.let { put("expected_created_at", it) }
+    },
+  )
 
   /** Reads the goal, loop and heartbeat (session.control.read); best effort, for a thread just opened. */
   private suspend fun readControl() {

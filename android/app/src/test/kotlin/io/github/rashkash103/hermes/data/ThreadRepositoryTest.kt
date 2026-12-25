@@ -165,6 +165,26 @@ class ThreadRepositoryTest {
   }
 
   @Test
+  fun aSubgoalIsFencedToTheGoalShown() = runTest(UnconfinedTestDispatcher()) {
+    val gw = FakeGateway()
+    gw.handlers["session.resume"] = { p -> thread(p.string("session_id")!!, "kept") }
+    gw.handlers["session.control"] = { json("""{"control":{"goal":{"title":"Ship it","status":"active","subgoals":["Tests pass","Docs"],"created_at":1766620800.5}}}""") }
+    val r = ThreadRepository(gw, backgroundScope)
+    r.open("a")
+    runCurrent()
+    val goal = Payloads.control(json("""{"goal":{"title":"Ship it","status":"active","subgoals":[],"created_at":1766620800.5}}""").jsonObject)!!.goal!!
+    assertEquals(1766620800.5, goal.createdAt!!, 0.0)
+    assertEquals(null, r.addSubgoal("  Docs ", goal))
+    val sent = gw.calls.last { it.first == "session.control" }.second
+    assertEquals("subgoal.add", sent.string("action"))
+    val args = sent["args"]!!.jsonObject
+    assertEquals("Docs", args.string("text"))
+    assertEquals("Ship it", args.string("expected_title"))
+    assertEquals(1766620800.5, args["expected_created_at"].toString().toDouble(), 0.0)
+    assertEquals(listOf("Tests pass", "Docs"), r.transcript.value!!.control!!.goal!!.subgoals)
+  }
+
+  @Test
   fun aTemporaryThreadIsMarkedBeforeItStartsAndEndedWhenLeft() = runTest(UnconfinedTestDispatcher()) {
     val gw = FakeGateway()
     gw.handlers["session.create"] = { snapshot(0) }

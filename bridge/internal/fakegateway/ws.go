@@ -410,8 +410,9 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 		return s.listProcesses(p.SessionID)
 	case "session.control", "session.control.read":
 		var p struct {
-			SessionID string `json:"session_id"`
-			Action    string `json:"action"`
+			SessionID string         `json:"session_id"`
+			Action    string         `json:"action"`
+			Args      map[string]any `json:"args"`
 		}
 		if e := decode(params, []string{"session_id", "action", "args", "profile"}, &p); e != nil {
 			return nil, e
@@ -419,7 +420,7 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 		if method == "session.control.read" {
 			return s.controlRead(p.SessionID)
 		}
-		return s.controlAction(p.SessionID, p.Action)
+		return s.controlAction(p.SessionID, p.Action, p.Args)
 	case "prompt.btw":
 		var p struct {
 			SessionID string `json:"session_id"`

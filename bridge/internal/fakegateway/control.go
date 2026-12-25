@@ -14,6 +14,8 @@ type sessionControl struct {
 	turnsUsed, maxTurns   int
 	loopPrompt, loopStat  string
 	loopEvery, loopTicks  int
+	subgoals              []string
+	goalCreatedAt         float64
 }
 
 func (c *sessionControl) snapshot() map[string]any {
@@ -23,7 +25,8 @@ func (c *sessionControl) snapshot() map[string]any {
 	}
 	if c.goalStatus != "" && c.goalStatus != "cleared" {
 		out["goal"] = map[string]any{"title": c.goalTitle, "status": c.goalStatus, "turns_used": c.turnsUsed,
-			"max_turns": c.maxTurns, "contract": map[string]any{}, "subgoals": []string{"Tests pass"}, "gates": []any{}}
+			"max_turns": c.maxTurns, "contract": map[string]any{}, "subgoals": append([]string{}, c.subgoals...), "gates": []any{},
+			"created_at": c.goalCreatedAt}
 	}
 	if c.loopStat != "" && c.loopStat != "cleared" {
 		mode := "interval"
@@ -42,7 +45,8 @@ func (c *sessionControl) snapshot() map[string]any {
 func (s *Server) startControl(sess *session) {
 	s.mu.Lock()
 	sess.control = &sessionControl{goalTitle: "Ship the release", goalStatus: "active", turnsUsed: 2, maxTurns: 8,
-		loopPrompt: "Check the nightly build", loopStat: "active", loopEvery: 300, loopTicks: 3}
+		loopPrompt: "Check the nightly build", loopStat: "active", loopEvery: 300, loopTicks: 3,
+		subgoals: []string{"Tests pass"}, goalCreatedAt: 1766620800.5}
 	snap := sess.control.snapshot()
 	s.mu.Unlock()
 	s.publish(sess, "session.control.update", map[string]any{"control": snap})
@@ -63,7 +67,10 @@ func (s *Server) controlRead(id string) (any, *rpcError) {
 	return map[string]any{"control": sess.control.snapshot()}, nil
 }
 
-func (s *Server) controlAction(id, action string) (any, *rpcError) {
+func (s *Server) controlAction(id, action string, args map[string]any) (any, *rpcError) {
+	if action == "subgoal.add" {
+		return s.addSubgoal(id, args)
+	}
 	next, ok := controlNext[action]
 	if !ok {
 		return nil, &rpcError{Code: 4004, Message: "unknown action: " + action}
@@ -83,6 +90,37 @@ func (s *Server) controlAction(id, action string) (any, *rpcError) {
 		sess.control.loopStat = next[1]
 	}
 	snap := sess.control.snapshot()
+	s.mu.Unlock()
+	s.publish(sess, "session.control.update", map[string]any{"control": snap})
+	return map[string]any{"control": snap, "dispatch": map[string]any{}}, nil
+}
+
+// addSubgoal appends a subgoal, refusing it for a goal replaced since the phone showed it
+// (hermes_cli/goals/manager.py add_subgoal: expected_title, expected_created_at).
+func (s *Server) addSubgoal(id string, args map[string]any) (any, *rpcError) {
+	text, _ := args["text"].(string)
+	if strings.TrimSpace(text) == "" {
+		return nil, &rpcError{Code: 4004, Message: "subgoal text is required"}
+	}
+	s.mu.Lock()
+	sess := s.sessions[id]
+	if sess == nil {
+		s.mu.Unlock()
+		return nil, refusal("not_found", nil)
+	}
+	c := sess.control
+	if c == nil || c.goalStatus == "" || c.goalStatus == "cleared" {
+		s.mu.Unlock()
+		return nil, &rpcError{Code: 5031, Message: "no goal is set"}
+	}
+	title, hasTitle := args["expected_title"].(string)
+	created, hasCreated := args["expected_created_at"].(float64)
+	if (hasTitle && title != c.goalTitle) || (hasCreated && created != c.goalCreatedAt) {
+		s.mu.Unlock()
+		return nil, &rpcError{Code: 5031, Message: "the goal changed since it was shown"}
+	}
+	c.subgoals = append(c.subgoals, strings.TrimSpace(text))
+	snap := c.snapshot()
 	s.mu.Unlock()
 	s.publish(sess, "session.control.update", map[string]any{"control": snap})
 	return map[string]any{"control": snap, "dispatch": map[string]any{}}, nil

@@ -228,6 +228,7 @@ fun ThreadRoute(
         onOpenCheckpoints = viewModel::openCheckpoints,
         onMakeTemporary = viewModel::makeTemporary,
         onControl = viewModel::control,
+        onAddSubgoal = viewModel::addSubgoal,
         onCloseCheckpoints = viewModel::closeCheckpoints,
         onOpenContext = viewModel::openContext,
         onCloseContext = viewModel::closeContext,
@@ -379,6 +380,7 @@ data class ThreadEventActions(
   val onCancelEdit: () -> Unit = {},
   /** A goal, loop or heartbeat action (session.control). */
   val onControl: (String) -> Unit = {},
+  val onAddSubgoal: (String, io.github.rashkash103.hermes.data.Goal) -> Unit = { _, _ -> },
   /** The checkpoints sheet: open, close, read a diff, restore one. */
   val onOpenCheckpoints: () -> Unit = {},
   /** Makes a new thread temporary, before anything is said in it. */
@@ -529,7 +531,7 @@ fun ThreadScreen(
   var controlOpen by rememberSaveable { mutableStateOf<String?>(null) }
   val control = transcript?.control
   if (controlOpen != null && control != null) {
-    ControlSheet(control, controlOpen!!, onAction = events.onControl, onDismiss = { controlOpen = null })
+    ControlSheet(control, controlOpen!!, onAction = events.onControl, onDismiss = { controlOpen = null }, onAddSubgoal = events.onAddSubgoal)
   }
   state.checkpoints?.let { cp ->
     CheckpointsSheet(

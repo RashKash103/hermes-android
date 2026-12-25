@@ -336,7 +336,16 @@ data class SessionControl(val goal: Goal?, val loop: Loop?, val heartbeat: Heart
 }
 
 @Serializable
-data class Goal(val title: String, val status: String, val turnsUsed: Int?, val maxTurns: Int?, val subgoals: List<String>, val lastVerdict: String?)
+data class Goal(
+  val title: String,
+  val status: String,
+  val turnsUsed: Int?,
+  val maxTurns: Int?,
+  val subgoals: List<String>,
+  val lastVerdict: String?,
+  /** The goal round (Hermes 1.1): a goal set again with the same text is another round. */
+  val createdAt: Double? = null,
+)
 
 @Serializable
 data class Loop(val prompt: String, val status: String, val mode: String?, val intervalSeconds: Long?, val ticksFired: Int?, val nextDueAtMillis: Long?)

@@ -634,6 +634,12 @@ class ThreadViewModel @Inject constructor(
     viewModelScope.launch { repository.control(action)?.let { notice.value = it } }
   }
 
+  /** A subgoal typed in the goal's sheet. */
+  fun addSubgoal(text: String, goal: io.github.rashkash103.hermes.data.Goal) {
+    if (text.isBlank()) return
+    viewModelScope.launch { repository.addSubgoal(text, goal)?.let { notice.value = it } }
+  }
+
   fun openCheckpoints() {
     checkpoints.value = CheckpointsState()
     viewModelScope.launch {
