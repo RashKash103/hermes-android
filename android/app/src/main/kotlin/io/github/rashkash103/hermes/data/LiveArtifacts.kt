@@ -91,7 +91,7 @@ class LiveArtifacts(private val gateway: Gateway) {
       if (r.string("error") != null) return null
       val kind = ArtifactKind.ofTool(r.string("kind")) ?: return null
       val content = r.string("content")?.takeIf { it.isNotBlank() } ?: return null
-      return Artifact(kind, content, r.string("title"), r.long("version")?.toInt() ?: 1, r.string("id"), LiveSpec.parse(r))
+      return Artifact(kind, content, r.string("title"), r.long("version")?.toInt() ?: 1, r.string("id"), LiveSpec.parse(r), r.string("thread"))
     }
   }
 }

@@ -52,6 +52,34 @@ class DashboardFormsTest {
   }
 
   @Test
+  fun aDashboardWithNoThreadKeepsToOneItStarts() = runBlocking {
+    val kept = HashMap<String, String>()
+    val threads = object : FormThreads {
+      override fun get(artifactId: String) = kept[artifactId]
+
+      override fun put(artifactId: String, sessionId: String) {
+        kept[artifactId] = sessionId
+      }
+    }
+    var made = 0
+    gateway.handlers["session.create"] = { buildJsonObject { put("session_id", "new${++made}") } }
+    val sent = mutableListOf<String>()
+    val forms = DashboardForms(gateway, threads = threads) { session, _, _ ->
+      sent += session
+      gateway.events.emit(broadcast("turn.ended", session))
+    }
+    forms.submit(null, "track Dune", "releases").toList()
+    forms.submit(null, "track Arrival", "releases").toList()
+    assertEquals(listOf("new1", "new1"), sent)
+    assertEquals(1, made)
+    // Sent from its thread, the dashboard remembers that thread instead.
+    forms.submit("s9", "track Heat", "releases").toList()
+    forms.submit(null, "track Ran", "releases").toList()
+    assertEquals(listOf("new1", "new1", "s9", "s9"), sent)
+    assertEquals("s9", forms.threadFor(null, "releases"))
+  }
+
+  @Test
   fun aRefusalFailsWithTheBridgesWords() = runBlocking {
     val forms = DashboardForms(gateway) { _, _, _ -> throw IOException("Slash commands can't be sent from here.") }
     assertEquals(

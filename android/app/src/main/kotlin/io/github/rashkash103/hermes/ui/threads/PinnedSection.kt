@@ -83,10 +83,11 @@ fun PinnedSection(
     } else {
       val pins = remember(pins) { ArtifactPins(pins.map { it.pin.ref }.toSet()) { onUnpin(p.pin.key); open = null } }
       CompositionLocalProvider(LocalArtifactPins provides pins) {
-        // Pinned from the Library, it has no one thread to go to.
-        val toThread = if (p.pin.thread.isBlank()) null else ({ open = null; onOpenThread(p.pin.thread) })
+        // Pinned from the Library, it goes to the thread Hermes last showed it in, if there's one.
+        val threadId = p.pin.thread.ifBlank { artifact.thread.orEmpty() }
+        val toThread = if (threadId.isBlank()) null else ({ open = null; onOpenThread(threadId) })
         androidx.compose.runtime.CompositionLocalProvider(
-          io.github.rashkash103.hermes.ui.artifacts.LocalArtifactThread provides toThread?.let { io.github.rashkash103.hermes.ui.artifacts.ArtifactThread(p.pin.thread, it) },
+          io.github.rashkash103.hermes.ui.artifacts.LocalArtifactThread provides toThread?.let { io.github.rashkash103.hermes.ui.artifacts.ArtifactThread(threadId, it) },
         ) {
           ArtifactViewer(artifact, onDismiss = { open = null }, onOpenThread = toThread)
         }

@@ -225,7 +225,7 @@ fun ArtifactViewer(given: Artifact, onDismiss: () -> Unit, onOpenThread: (() -> 
         } else if (artifact.kind == ArtifactKind.Dashboard) {
           val dashboard = remember(artifact.source) { Dashboard.parse(artifact.source) }
           if (dashboard != null) {
-            DashboardView(dashboard, origin = FormOrigin(artifact.id, dashboard.title ?: artifact.title, refresh = { refresh++ }), header = feed?.takeIf { it.kept.live != null }?.let { f -> { LiveHeader(f) } })
+            DashboardView(dashboard, origin = FormOrigin(artifact.id, dashboard.title ?: artifact.title, refresh = { refresh++ }, thread = artifact.thread), header = feed?.takeIf { it.kept.live != null }?.let { f -> { LiveHeader(f) } })
           } else {
             Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) { CodeBlock(artifact.source) }
           }

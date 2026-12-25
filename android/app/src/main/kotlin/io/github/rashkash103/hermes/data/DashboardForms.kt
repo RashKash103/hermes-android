@@ -38,6 +38,16 @@ sealed interface FormStatus {
 }
 
 /**
+ * The thread each kept dashboard's forms last sent to, on this phone, for a dashboard Hermes never
+ * said a thread of (shown before the plugin noted them): its forms keep to one thread.
+ */
+interface FormThreads {
+  fun get(artifactId: String): String?
+
+  fun put(artifactId: String, sessionId: String)
+}
+
+/**
  * Sends a dashboard form's message to its thread, as the user's own message through the bridge
  * (which checks it like any other: no slash commands, no bare "yes" to an open approval), then
  * follows the turn by the hermes-android plugin's broadcasts, which carry IDs only.
@@ -46,27 +56,48 @@ class DashboardForms(
   private val gateway: Gateway,
   /** Where submissions run, so one outlives its form scrolling away or its dashboard closing. */
   private val scope: CoroutineScope? = null,
+  private val threads: FormThreads? = null,
   private val send: suspend (sessionId: String, text: String, submissionId: String) -> Unit,
 ) {
   private val statuses = MutableStateFlow<Map<String, FormStatus>>(emptyMap())
   private val jobs = HashMap<String, Job>()
-  private val texts = HashMap<String, Pair<String, String>>()
+  private val texts = HashMap<String, Pair<String?, String>>()
+  private val artifacts = HashMap<String, String?>()
 
   /** Where the form [key] (a thread's dashboard's form) stands: null when nothing was sent from it. */
   fun status(key: String): Flow<FormStatus?> = statuses.map { it[key] }.distinctUntilChanged()
 
-  /** Sends [text] to [sessionId] for the form [key], and follows it, whatever happens to the form. */
+  /**
+   * Sends [text] for the form [key], and follows it, whatever happens to the form: to [sessionId],
+   * else to the thread the kept dashboard [artifactId]'s forms sent to before, else to a new one.
+   */
   @Synchronized
-  fun start(key: String, sessionId: String, text: String) {
+  fun start(key: String, sessionId: String?, text: String, artifactId: String? = null) {
     texts[key] = sessionId to text
-    run(key, submit(sessionId, text))
+    artifacts[key] = artifactId
+    run(key, submit(sessionId, text, artifactId))
   }
 
   /** Sends the form [key]'s last message again. */
   @Synchronized
   fun retry(key: String) {
     val (sessionId, text) = texts[key] ?: return
-    run(key, submit(sessionId, text))
+    run(key, submit(sessionId, text, artifacts[key]))
+  }
+
+  /** The thread a form sends to: [sessionId], or the one [artifactId]'s forms sent to before. */
+  fun threadFor(sessionId: String?, artifactId: String?): String? = sessionId ?: artifactId?.let { threads?.get(it) }
+
+  /** [threadFor], or a new thread for the dashboard, which its forms then keep to. */
+  private suspend fun threadOrNew(sessionId: String?, artifactId: String?): String {
+    threadFor(sessionId, artifactId)?.let { id ->
+      artifactId?.let { threads?.put(it, id) }
+      return id
+    }
+    val created = gateway.call("session.create", createParams()) as? JsonObject
+    val id = created?.string("session_id")?.takeIf { it.isNotBlank() } ?: throw java.io.IOException("Hermes didn't start a thread.")
+    artifactId?.let { threads?.put(it, id) }
+    return id
   }
 
   /**
@@ -74,8 +105,9 @@ class DashboardForms(
    * thread), shows Hermes working in [sessionId] while it is, and its reply when it's done.
    */
   @Synchronized
-  fun followIfWorking(key: String, sessionId: String) {
+  fun followIfWorking(key: String, given: String?, artifactId: String? = null) {
     if (key in statuses.value || jobs[key]?.isActive == true) return
+    val sessionId = threadFor(given, artifactId) ?: return
     run(
       key,
       channelFlow {
@@ -120,8 +152,16 @@ class DashboardForms(
     false
   }
 
-  fun submit(sessionId: String, text: String): Flow<FormStatus> = channelFlow {
+  fun submit(given: String?, text: String, artifactId: String? = null): Flow<FormStatus> = channelFlow {
     send(FormStatus.Sending)
+    val sessionId = try {
+      threadOrNew(given, artifactId)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      send(FormStatus.Failed(e.message ?: "Couldn't start a thread for it."))
+      return@channelFlow
+    }
     val ended = CompletableDeferred<Unit>()
     var needsYou = false
     // The watcher and the sender both report Working; the lock keeps "needs you" from being undone.

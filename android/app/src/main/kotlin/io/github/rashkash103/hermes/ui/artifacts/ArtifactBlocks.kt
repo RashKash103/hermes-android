@@ -50,6 +50,8 @@ data class Artifact(
   val id: String? = null,
   /** Set when it's a dashboard with a script that redraws it, as the plugin last said. */
   val live: io.github.rashkash103.hermes.data.LiveSpec? = null,
+  /** The thread Hermes last showed it in, as the plugin noted: where its forms send. */
+  val thread: String? = null,
 ) {
   /** What a pin follows: the tool's id, so a pin shows the newest version; else the block itself. */
   val pinId: String

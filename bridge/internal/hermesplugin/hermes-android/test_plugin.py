@@ -394,6 +394,33 @@ class ShowArtifactTest(unittest.TestCase):
         self.assertIn("error", self.call(title="t", kind="html", content="x" * (self.mod.MAX_ARTIFACT_CHARS + 1)))
         self.assertIn("error", json.loads(self.mod.show_artifact(None)))
 
+    def test_remembers_the_thread_it_was_shown_in(self):
+        self.mod.show_artifact({"title": "Plan", "kind": "markdown", "content": "# P"}, session_id="20261224_abc")
+        self.assertEqual(self.mod.get_artifact({"id": "plan"})["thread"], "20261224_abc")
+        # A revision with no thread keeps the one it had; showing it in another thread moves it there.
+        self.call(title="Plan", kind="markdown", content="# P2")
+        self.assertEqual(self.mod.get_artifact({"id": "plan"})["thread"], "20261224_abc")
+        self.mod.show_artifact({"id": "plan"}, session_id="later")
+        self.assertEqual(self.mod.get_artifact({"id": "plan"})["thread"], "later")
+        self.mod.show_artifact({"title": "Odd", "kind": "markdown", "content": "# O"}, session_id="../bad id")
+        self.assertNotIn("thread", self.mod.get_artifact({"id": "odd"}))
+        # Deleted, its thread goes too, the next time one is noted.
+        self.mod.delete_artifact({"id": "plan"})
+        self.mod.show_artifact({"id": "odd"}, session_id="s2")
+        self.assertNotIn("plan", self.mod._artifact_threads())
+
+    def test_a_script_rewriting_its_record_keeps_the_thread(self):
+        folder = os.path.join(os.environ["HERMES_HOME"], "hermes-android", "artifacts")
+        os.makedirs(folder)
+        path = os.path.join(folder, "releases.json")
+        record = {"id": "releases", "title": "Releases", "kind": "dashboard", "content": "{}", "owner": "release-tracker"}
+        with open(path, "w") as f:
+            json.dump(record, f)
+        self.mod.show_artifact({"id": "releases"}, session_id="s1")
+        with open(path, "w") as f:
+            json.dump({**record, "version": 2}, f)
+        self.assertEqual(self.mod.get_artifact({"id": "releases"})["thread"], "s1")
+
     def test_says_nothing_but_the_id_back(self):
         out = self.call(title="t", kind="html", content="<p>secret plans</p>")
         self.assertNotIn("secret plans", json.dumps(out))

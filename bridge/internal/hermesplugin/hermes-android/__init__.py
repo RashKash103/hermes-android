@@ -468,6 +468,8 @@ def get_artifact(params=None, **_ignored) -> dict:
 def _artifact_view(record: dict) -> dict:
     """What the app is sent of a record."""
     out = {k: record.get(k) for k in ("id", "title", "kind", "content", "version", "updated_at")}
+    if thread := _artifact_threads().get(str(record.get("id") or "")):
+        out["thread"] = thread
     # A script that publishes an artifact needn't work out its ref.
     out["ref"] = artifact_ref(str(record.get("id") or ""))
     if live := _submodule("refresh").public(record):
@@ -545,6 +547,53 @@ def _set_archived(artifact_id: str, archived: bool) -> None:
             raise
 
 
+def _threads_file() -> str:
+    # Beside the records, as the archived list is: a skill's script rewrites its record on every run.
+    return os.path.join(os.path.dirname(_artifacts_dir()), "artifact-threads.json")
+
+
+def _thread_id(value) -> bool:
+    """Whether ``value`` has a session id's shape, safe to keep and to send the phone."""
+    return isinstance(value, str) and _SESSION_ID.match(value) is not None
+
+
+def _artifact_threads() -> dict:
+    """Each artifact's id → the thread Hermes last showed it in, where its forms send from wherever
+    the phone opens it."""
+    with contextlib.suppress(OSError, ValueError):
+        with open(_threads_file(), encoding="utf-8") as f:
+            threads = json.load(f)
+        if isinstance(threads, dict):
+            return {k: v for k, v in threads.items() if isinstance(k, str) and _thread_id(v)}
+    return {}
+
+
+def _remember_thread(artifact_id: str, session_id) -> None:
+    if not _thread_id(session_id):
+        return
+    try:
+        with _archive_lock:
+            threads = _artifact_threads()
+            if threads.get(artifact_id) == session_id:
+                return
+            threads[artifact_id] = session_id
+            # Only artifacts still kept: a deleted one's thread goes with it.
+            folder = _artifacts_dir()
+            threads = {k: v for k, v in threads.items() if os.path.isfile(os.path.join(folder, k + ".json"))}
+            path = _threads_file()
+            fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), suffix=".tmp")
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    json.dump(threads, f)
+                os.replace(tmp, path)
+            except BaseException:
+                with contextlib.suppress(OSError):
+                    os.remove(tmp)
+                raise
+    except OSError:
+        logger.warning("hermes-android: couldn't note artifact %s's thread", artifact_id, exc_info=True)
+
+
 def _kept_path(params):
     """The file of the artifact ``id`` names, or None."""
     wanted = params.get("id") if isinstance(params, dict) else None
@@ -616,7 +665,7 @@ def _refresh_spec(args: dict):
     return spec, None
 
 
-def show_artifact(args=None, **_ignored) -> str:
+def show_artifact(args=None, session_id=None, **_ignored) -> str:
     """The ``show_artifact`` tool: checks the artifact and answers with its id, or an error."""
     args = args if isinstance(args, dict) else {}
     title, kind, content = args.get("title"), args.get("kind"), args.get("content")
@@ -650,6 +699,7 @@ def show_artifact(args=None, **_ignored) -> str:
         record = _stored(artifact_id)
         if not record or record.get("kind") not in ARTIFACT_KINDS:
             return json.dumps({"error": f"no artifact is kept with id {artifact_id!r}; pass content to make one"})
+        _remember_thread(artifact_id, session_id)
         return json.dumps({
             "artifact": {"id": artifact_id, "title": record.get("title") or artifact_id, "kind": record["kind"],
                          **({"version": record["version"]} if isinstance(record.get("version"), int) else {})},
@@ -684,6 +734,8 @@ def show_artifact(args=None, **_ignored) -> str:
     if refresh is None and kind == "dashboard":
         refresh = before.get("refresh")
     version = _store_artifact(artifact_id, title, kind, content, refresh)
+    if version:
+        _remember_thread(artifact_id, session_id)
     return json.dumps({
         "artifact_id": artifact_id,
         "title": title,

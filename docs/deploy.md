@@ -192,6 +192,10 @@ bridge's message endpoint, so it is checked like anything they type (no slash co
 "yes" to an open approval) and Hermes' approvals apply to whatever it does next. The message holds
 only what the form showed: its title, each label and the answer. The app follows the turn by the
 plugin's ID-only broadcasts and shows Hermes' reply in a status panel; the dashboard then refreshes.
+Opened outside a thread (from the Library, or a pin made there), a kept dashboard's form sends to the
+thread Hermes last showed it in, which the plugin notes beside its records (`artifact-threads.json`,
+thread ids only), so a skill's script rewriting the record keeps it. A dashboard with no such thread
+sends to the thread its forms used before on that phone, or the first time to a new one.
 
 The tool checks the input, names the artifact and keeps its newest
 version in `$HERMES_HOME/hermes-android/artifacts` (at most 200, oldest dropped first); it sends

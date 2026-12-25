@@ -431,8 +431,8 @@ object AppModule {
 
   @Provides
   @Singleton
-  fun dashboardForms(gateway: Gateway, bridge: BridgeApi, settings: SettingsStore, @AppScope scope: CoroutineScope) =
-    io.github.rashkash103.hermes.data.DashboardForms(gateway, scope) { sessionId, text, submissionId ->
+  fun dashboardForms(gateway: Gateway, bridge: BridgeApi, settings: SettingsStore, @AppScope scope: CoroutineScope, @ApplicationContext context: Context) =
+    io.github.rashkash103.hermes.data.DashboardForms(gateway, scope, formThreads(context)) { sessionId, text, submissionId ->
       val creds = settings.currentCredentials() ?: throw java.io.IOException("Not paired.")
       bridge.sendMessage(creds, sessionId, text, submissionId)
     }
@@ -542,4 +542,15 @@ object AppModule {
         }
       }
     }
+
+  /** Thread ids only, per artifact id: no titles or text. */
+  private fun formThreads(context: Context) = object : io.github.rashkash103.hermes.data.FormThreads {
+    private val prefs = context.getSharedPreferences("form-threads", Context.MODE_PRIVATE)
+
+    override fun get(artifactId: String): String? = prefs.getString(artifactId, null)
+
+    override fun put(artifactId: String, sessionId: String) {
+      if (prefs.getString(artifactId, null) != sessionId) prefs.edit().putString(artifactId, sessionId).apply()
+    }
+  }
 }

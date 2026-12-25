@@ -65,8 +65,11 @@ data class ArtifactThread(val id: String, val open: (() -> Unit)? = null)
 
 val LocalArtifactThread = androidx.compose.runtime.compositionLocalOf<ArtifactThread?> { null }
 
-/** What a form needs to know about the dashboard it's on. */
-data class FormOrigin(val artifactId: String?, val title: String, val refresh: () -> Unit)
+/**
+ * What a form needs to know about the dashboard it's on. [thread] is where Hermes last showed it,
+ * for a dashboard opened outside a thread (from the Library, or a pin made there).
+ */
+data class FormOrigin(val artifactId: String?, val title: String, val refresh: () -> Unit, val thread: String? = null)
 
 /**
  * A form: a button that opens its fields, then a status panel for what was sent, which follows
@@ -79,12 +82,16 @@ internal fun FormView(form: Dashboard.Form, origin: FormOrigin?, startOpen: Bool
   val thread = LocalArtifactThread.current
   var open by rememberSaveable { mutableStateOf(startOpen) }
   val values = remember { mutableStateMapOf<String, String>() }
-  val canSend = thread != null && origin != null
+  // The thread it's open in; else the one Hermes showed it in; else, for a kept dashboard, the one
+  // its forms sent to before, or a new one (DashboardForms.threadFor).
+  val target = thread?.id ?: origin?.thread
+  val canSend = origin != null && (target != null || origin.artifactId != null)
   // What was sent lives in DashboardForms, not here: the dashboard is a lazy list, so this form
   // leaves composition when it scrolls away, and the dashboard may close while Hermes works.
-  val key = thread?.let { "${it.id}|${origin?.artifactId}|${form.title}|${form.submit}" }
+  // A kept dashboard's form is the same wherever it's opened.
+  val key = if (!canSend) null else "${origin.artifactId?.let { "artifact:$it" } ?: target}|${form.title}|${form.submit}"
   val status by remember(forms, key) { if (forms == null || key == null) flowOf(null) else forms.status(key) }.collectAsState(null)
-  LaunchedEffect(forms, key) { if (forms != null && key != null) forms.followIfWorking(key, thread.id) }
+  LaunchedEffect(forms, key, target) { if (forms != null && key != null) forms.followIfWorking(key, target, origin?.artifactId) }
   LaunchedEffect(status is FormStatus.Done) { if (status is FormStatus.Done) origin?.refresh?.invoke() }
 
   Column(Modifier.testTag("dashboard-form"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -95,7 +102,7 @@ internal fun FormView(form: Dashboard.Form, origin: FormOrigin?, startOpen: Bool
       }
     }
     if (!canSend) {
-      Text("Forms send from a dashboard opened in Hermes.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+      Text("Open this from its thread to send the form.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     AnimatedVisibility(open) {
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -105,7 +112,7 @@ internal fun FormView(form: Dashboard.Form, origin: FormOrigin?, startOpen: Bool
           Button(
             onClick = {
               val text = Dashboard.formMessage(form, origin!!.title, origin.artifactId, values.toMap())
-              forms?.start(key!!, thread!!.id, text)
+              forms?.start(key!!, target, text, origin.artifactId)
               open = false
               values.clear()
             },
@@ -115,7 +122,8 @@ internal fun FormView(form: Dashboard.Form, origin: FormOrigin?, startOpen: Bool
           TextButton(onClick = { open = false }) { Text("Cancel") }
         }
         Text(
-          "Goes to Hermes as your message in this dashboard's thread.",
+          if (target != null) "Goes to Hermes as your message in this dashboard's thread."
+          else "Goes to Hermes as your message, in a thread for this dashboard.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

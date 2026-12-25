@@ -163,8 +163,8 @@ class LibraryViewModel @Inject constructor(
     viewModelScope.launch {
       val ref = PinRepository.refOf(artifact.pinId)
       val existing = pins.pins.value.firstOrNull { it.pin.ref == ref }
-      // From the Library an artifact has no one thread: its pin opens it, not a thread.
-      val why = if (existing != null) pins.unpin(existing.pin.key) else pins.pin("", artifact)
+      // From the Library, its pin keeps the thread Hermes last showed it in, if the plugin noted one.
+      val why = if (existing != null) pins.unpin(existing.pin.key) else pins.pin(artifact.thread.orEmpty(), artifact)
       why?.let { w -> _state.update { it.copy(notice = w) } }
     }
   }
