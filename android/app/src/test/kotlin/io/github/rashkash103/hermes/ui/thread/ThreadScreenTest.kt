@@ -236,6 +236,13 @@ class ThreadScreenTest {
   fun emptyThreadPrompt() {
     show(ThreadUiState(Transcript("s1"), ConnectionState.Connected))
     compose.onNodeWithText("What should Hermes do?").assertIsDisplayed()
+    // A thread with nothing in it is already new: no button to start another.
+    compose.onNodeWithTag("new-thread").assertDoesNotExist()
+  }
+
+  @Test
+  fun startsANewThreadFromOneWithMessages() {
+    show(ThreadUiState(SampleThreads.finished, ConnectionState.Connected))
     compose.onNodeWithTag("new-thread").performClick()
     assertTrue(newThreads == 1)
   }
