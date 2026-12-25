@@ -149,7 +149,8 @@ class ThreadRepositoryTest {
     // The list reads just the reply, from the file too, and nothing where there is no copy.
     val said = t.copy(sessionId = "said", running = false, items = listOf(TranscriptItem.Assistant("r", " Done.\nMore ", streaming = false)))
     ThreadCache(dir).put(said)
-    assertEquals("Done.\nMore", ThreadCache(dir).reply("said")?.text)
+    // Shaped as Hermes shapes a listing's reply (Snippet.shaped): one line.
+    assertEquals("Done. More", ThreadCache(dir).reply("said")?.text)
     assertEquals(null, ThreadCache(dir).reply("none"))
 
     // One this version can't read is as good as none.
