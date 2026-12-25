@@ -769,6 +769,43 @@ internal fun ContextBreakdownView(b: io.github.rashkash103.hermes.data.ContextBr
     style = MaterialTheme.typography.bodySmall,
     color = colors.onSurfaceVariant,
   )
+  b.cache?.takeIf { it.expected + it.surprises + it.subagentSurprises > 0 }?.let { CacheMissLines(it) }
+}
+
+/** The prompt cache's misses: those Hermes caused, those it didn't and what they cost. */
+@Composable
+private fun CacheMissLines(m: io.github.rashkash103.hermes.data.ContextBreakdown.CacheMisses) {
+  val tokens = io.github.rashkash103.hermes.data.ContextBreakdown::tokens
+  val colors = MaterialTheme.colorScheme
+  Column(Modifier.padding(top = 12.dp).testTag("cache-misses"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Text("Prompt cache", style = MaterialTheme.typography.titleSmall)
+    fun times(n: Long) = if (n == 1L) "once" else "$n times"
+    Text(
+      buildString {
+        if (m.surprises > 0) {
+          append("Missed unexpectedly ").append(times(m.surprises))
+          if (m.recached > 0) append(", reading about ").append(tokens(m.recached)).append(" tokens afresh")
+          append(".")
+        }
+        if (m.expected > 0) {
+          if (isNotEmpty()) append(" ")
+          append("Rebuilt ").append(times(m.expected)).append(" after a change Hermes made.")
+        }
+        if (m.subagentSurprises > 0) {
+          if (isNotEmpty()) append(" ")
+          append("Subagents missed ").append(times(m.subagentSurprises)).append(".")
+        }
+      },
+      style = MaterialTheme.typography.bodyMedium,
+    )
+    m.because?.let {
+      Text(
+        (if (m.lastExpected) "Last rebuilt because " else "Last missed because ") + it + ".",
+        style = MaterialTheme.typography.bodySmall,
+        color = colors.onSurfaceVariant,
+      )
+    }
+  }
 }
 
 @Composable

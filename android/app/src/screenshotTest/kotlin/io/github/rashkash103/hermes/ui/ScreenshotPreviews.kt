@@ -1015,8 +1015,8 @@ fun DashboardWidgetPicker() = HermesTheme(dynamicColor = false) {
 
 /** What fills the context window, as its sheet shows it. */
 @PreviewTest
-@Preview(widthDp = 411, heightDp = 520)
-@Preview(widthDp = 411, heightDp = 520, uiMode = UI_MODE_NIGHT_YES)
+@Preview(widthDp = 411, heightDp = 640)
+@Preview(widthDp = 411, heightDp = 640, uiMode = UI_MODE_NIGHT_YES)
 @Composable
 fun ContextBreakdownSheet() = HermesTheme(dynamicColor = false) {
   androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow) {
@@ -1040,6 +1040,9 @@ fun ContextBreakdownSheet() = HermesTheme(dynamicColor = false) {
           percent = 37,
           estimated = false,
           model = "deepseek-chat",
+          cache = io.github.rashkash103.hermes.data.ContextBreakdown.CacheMisses(
+            requests = 31, expected = 1, surprises = 2, recached = 38200, lastCause = "tools_changed", lastExpected = false, subagentSurprises = 0,
+          ),
         ),
       )
     }

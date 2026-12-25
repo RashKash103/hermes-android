@@ -45,4 +45,18 @@ class ContextBreakdownTest {
   fun shortTokenCounts() {
     assertEquals(listOf("950", "1.2k", "3k", "45k", "128k", "1M", "1.5M"), listOf(950L, 1234L, 3000L, 45100L, 128000L, 1_000_000L, 1_500_000L).map(ContextBreakdown::tokens))
   }
+
+  @Test
+  fun hermesOwnCacheMissTallyIsRead() {
+    val b = ContextBreakdown.of(GatewayJson.parseToJsonElement("""{"categories":[],"context_used":1,"context_max":2,"model":"m",
+      "prompt_cache_miss":{"scope":"main","observed":"miss","requests":12,"expected":1,"surprises":2,"recached_tokens":30500,
+        "last":{"at":1.0,"kind":"surprise","cause":"tools_changed","confidence":"likely","read_tokens":0,"prompt_tokens":31000,"diverged_at":"tools"},
+        "children":{"expected":0,"surprises":3,"written_tokens":0}}}""").jsonObject)
+    val m = b.cache!!
+    assertEquals(listOf(12L, 1L, 2L, 30500L, 3L), listOf(m.requests, m.expected, m.surprises, m.recached, m.subagentSurprises))
+    assertEquals("the tool list changed", m.because)
+    assertEquals(false, m.lastExpected)
+    // An older Hermes sends none.
+    assertEquals(null, ContextBreakdown.of(GatewayJson.parseToJsonElement("""{"categories":[]}""").jsonObject).cache)
+  }
 }

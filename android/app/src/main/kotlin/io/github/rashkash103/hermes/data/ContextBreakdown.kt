@@ -19,8 +19,60 @@ data class ContextBreakdown(
   /** The figures are the gateway's estimate, not the provider's count. */
   val estimated: Boolean,
   val model: String,
+  /** Hermes' own tally of prompt-cache misses in this thread (1.1); null from an older Hermes. */
+  val cache: CacheMisses? = null,
 ) {
   data class Part(val id: String, val label: String, val tokens: Long)
+
+  /**
+   * agent/prompt_cache_lifecycle/miss.py: replies that read much less of the cached prompt than the
+   * one before. [expected] ones Hermes caused itself (compaction, a model switch); [surprises] it
+   * didn't, and cost [recached] prompt tokens read afresh. [lastCause] names the latest miss.
+   */
+  data class CacheMisses(
+    val requests: Long,
+    val expected: Long,
+    val surprises: Long,
+    val recached: Long,
+    val lastCause: String?,
+    val lastExpected: Boolean,
+    val subagentSurprises: Long,
+  ) {
+    /** Why the latest miss happened, in words; null when Hermes named no cause. */
+    val because: String? get() = lastCause?.let(::cause)
+
+    companion object {
+      fun of(o: JsonObject?): CacheMisses? {
+        o ?: return null
+        fun long(x: JsonObject?, k: String) = (x?.get(k) as? JsonPrimitive)?.longOrNull ?: 0L
+        val last = o["last"] as? JsonObject
+        return CacheMisses(
+          long(o, "requests"),
+          long(o, "expected"),
+          long(o, "surprises"),
+          long(o, "recached_tokens"),
+          (last?.get("cause") as? JsonPrimitive)?.contentOrNull,
+          (last?.get("kind") as? JsonPrimitive)?.contentOrNull == "expected",
+          long(o["children"] as? JsonObject, "surprises"),
+        )
+      }
+
+      fun cause(c: String): String = when (c) {
+        "compaction" -> "Hermes compacted the thread"
+        "route_change" -> "the model or its route changed"
+        "new_session" -> "a new session started"
+        "upstream_changed" -> "another provider server answered"
+        "scope_changed" -> "the cache key changed"
+        "tools_changed" -> "the tool list changed"
+        "system_changed" -> "the system prompt changed"
+        "history_changed" -> "an earlier message changed"
+        "thinking_changed" -> "thinking was switched"
+        "effort_changed" -> "the reasoning effort changed"
+        "expired" -> "the cache had probably expired"
+        else -> "nothing on Hermes' side changed"
+      }
+    }
+  }
 
   /** Tokens the parts add up to (an estimate, near [used]). */
   val total: Long get() = parts.sumOf { it.tokens }
@@ -41,6 +93,7 @@ data class ContextBreakdown(
         long("context_percent").toInt().coerceIn(0, 100),
         (o["context_estimated"] as? JsonPrimitive)?.booleanOrNull ?: true,
         (o["model"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
+        CacheMisses.of(o["prompt_cache_miss"] as? JsonObject),
       )
     }
 
