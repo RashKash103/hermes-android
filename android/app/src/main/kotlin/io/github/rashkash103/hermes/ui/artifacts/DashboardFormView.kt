@@ -69,7 +69,7 @@ val LocalArtifactThread = androidx.compose.runtime.compositionLocalOf<ArtifactTh
  * What a form needs to know about the dashboard it's on. [thread] is where Hermes last showed it,
  * for a dashboard opened outside a thread (from the Library, or a pin made there).
  */
-data class FormOrigin(val artifactId: String?, val title: String, val refresh: () -> Unit, val thread: String? = null)
+data class FormOrigin(val artifactId: String?, val title: String, val thread: String? = null, val refresh: () -> Unit)
 
 /**
  * A form: a button that opens its fields, then a status panel for what was sent, which follows
