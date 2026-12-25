@@ -221,6 +221,12 @@ func (s *Server) adminCall(method string, params json.RawMessage) (any, *rpcErro
 			"clusters": []map[string]any{{"category": "productivity", "count": 1}, {"category": "memory", "count": len(nodes) - 1}},
 			"stats":    map[string]any{"learned_skills": 1, "memory_nodes": len(nodes) - 1},
 		})
+	case "plugin.hermes-android.approval_rules":
+		return map[string]any{"mode": "manual", "rules": []map[string]any{
+			{"rule": "send_message(target=telegram:*)", "verb": "deny"},
+			{"rule": "mcp_gmail_*", "verb": "ask"},
+			{"rule": "read_file", "verb": "allow"},
+		}}, nil, true
 	case "plugin.hermes-android.soul":
 		return plugin(map[string]any{"soul": soul, "truncated": false, "sha256": sha(soul)})
 	case "learning.detail":

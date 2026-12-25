@@ -274,6 +274,8 @@ func TestPolicy(t *testing.T) {
 		{`{"jsonrpc":"2.0","id":86,"method":"plugin.hermes-android.phone_answer","params":{"id":"0123456789abcdef","ok":true,"value":{}}}`, "method_not_allowed"},
 		{`{"jsonrpc":"2.0","id":87,"method":"plugin.hermes-android.phone_ask","params":{"id":"0123456789abcdef"}}`, "method_not_allowed"},
 		{`{"jsonrpc":"2.0","id":86,"method":"plugin.hermes-android.voice_settings"}`, ""},
+		{`{"jsonrpc":"2.0","id":86,"method":"plugin.hermes-android.approval_rules"}`, ""},
+		{`{"jsonrpc":"2.0","id":86,"method":"plugin.hermes-android.approval_rules","params":{"rules":{"terminal":"allow"}}}`, "invalid_params"},
 		{`{"jsonrpc":"2.0","id":87,"method":"plugin.hermes-android.set_voice_settings","params":{"values":{"tts.provider":"edge"}}}`, "method_not_allowed"},
 		{`{"jsonrpc":"2.0","id":80,"method":"plugin.hermes-android.learning"}`, ""},
 		{`{"jsonrpc":"2.0","id":80,"method":"plugin.hermes-android.soul","params":{"soul":"x"}}`, "invalid_params"},

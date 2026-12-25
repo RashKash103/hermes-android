@@ -130,6 +130,32 @@ class AdminTest(unittest.TestCase):
         self.assertEqual(g["stats"], {"learned_skills": 1})
         self.assertNotIn("SECRET TEXT", str(g))
 
+    def test_approval_rules_are_hermes_own_reading(self):
+        policy = types.ModuleType("approval.tool_policy")
+
+        class Unavailable(Exception):
+            pass
+        policy.ToolPolicyUnavailable = Unavailable
+        Rule = types.SimpleNamespace
+        policy._policy_rules = lambda: [Rule(key="mcp_gmail_*", verb="ask"), Rule(key="send_message(target=telegram:*)", verb="deny"),
+                                        Rule(key="read_file", verb="allow")]
+        context = types.ModuleType("approval.context")
+        context._get_approval_mode = lambda: "smart"
+        approval = types.ModuleType("approval")
+        approval.tool_policy, approval.context = policy, context
+        for name, mod in {"approval": approval, "approval.tool_policy": policy, "approval.context": context}.items():
+            self.mods[name] = sys.modules.get(name)
+            sys.modules[name] = mod
+        self.assertEqual(self.mod.approval_rules({}), {"mode": "smart", "rules": [
+            {"rule": "send_message(target=telegram:*)", "verb": "deny"}, {"rule": "mcp_gmail_*", "verb": "ask"}, {"rule": "read_file", "verb": "allow"}]})
+
+        # A policy Hermes can't establish blocks every tool: the phone says why.
+        def broken():
+            raise Unavailable("approvals.tools['x'] = 'maybe' is not one of allow/ask/deny")
+        policy._policy_rules = broken
+        r = self.mod.approval_rules({})
+        self.assertEqual((r["rules"], r["error"]), ([], "approvals.tools['x'] = 'maybe' is not one of allow/ask/deny"))
+
     def test_soul_reads_soul_md(self):
         empty = hashlib.sha256(b"").hexdigest()
         self.assertEqual(self.mod.soul({}), {"soul": "", "truncated": False, "sha256": empty})

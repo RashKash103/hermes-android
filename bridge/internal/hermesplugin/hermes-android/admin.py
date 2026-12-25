@@ -417,3 +417,31 @@ def kanban(params=None, **_ignored) -> dict:
         logger.debug("hermes-android: kanban failed: %s", exc)
         return {"error": "Hermes' kanban board can't be read right now"}
     return {"boards": boards, "board": slug, "columns": columns, "tasks": tasks}
+
+
+def approval_rules(params=None, **_ignored) -> dict:
+    """``plugin.hermes-android.approval_rules``: no params → ``{mode, rules: [{rule, verb}], error?}``,
+    the approval mode and ``approvals.tools``' per-tool rules as Hermes enforces them
+    (approval/tool_policy.py), parsed by Hermes' own reader. ``error`` says why Hermes can't
+    establish the policy, in which case it refuses every tool call. Only reads: rules change in the
+    config repository, never from here."""
+    try:
+        from approval.context import _get_approval_mode
+        mode = _get_approval_mode()
+    except Exception as exc:
+        logger.debug("hermes-android: approval mode failed: %s", exc)
+        mode = None
+    try:
+        from approval import tool_policy
+    except Exception as exc:
+        logger.debug("hermes-android: approval rules unavailable: %s", exc)
+        return {"mode": mode, "rules": [], "error": "This Hermes has no per-tool rules"}
+    try:
+        rules = tool_policy._policy_rules()
+    except tool_policy.ToolPolicyUnavailable as exc:
+        return {"mode": mode, "rules": [], "error": str(exc)[:500]}
+    except Exception as exc:
+        logger.debug("hermes-android: approval rules failed: %s", exc)
+        return {"mode": mode, "rules": [], "error": "Hermes' rules can't be read right now"}
+    order = {"deny": 0, "ask": 1, "allow": 2}
+    return {"mode": mode, "rules": [{"rule": r.key, "verb": r.verb} for r in sorted(rules, key=lambda r: (order.get(r.verb, 3), r.key))]}

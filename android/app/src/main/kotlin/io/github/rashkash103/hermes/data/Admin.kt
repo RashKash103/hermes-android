@@ -394,6 +394,32 @@ data class McpServer(
 )
 
 /** Reads behind the HermesUsage, Memory & learning, Soul and Plugins screens; the bridge allows only these reads. */
+/**
+ * How Hermes decides to ask: its approval mode and approvals.tools' per-tool rules, strictest
+ * first (approval/tool_policy.py). [error] says why Hermes can't read the rules: it then refuses
+ * every tool call. Shown only; rules change in the config repository.
+ */
+data class ApprovalRules(val mode: String?, val rules: List<Rule>, val error: String?) {
+  data class Rule(val rule: String, val verb: String)
+
+  companion object {
+    fun parse(o: JsonObject) = ApprovalRules(
+      o.string("mode"),
+      o.objects("rules").mapNotNull { r -> r.string("rule")?.let { Rule(it, r.string("verb") ?: "ask") } },
+      o.string("error"),
+    )
+
+    /** Hermes' approval modes (approval/context.py) in words. */
+    fun mode(m: String?): String? = when (m) {
+      "manual" -> "Asks before anything risky"
+      "smart" -> "A reviewer model lets low-risk commands through and asks about the rest"
+      "off" -> "Doesn't ask"
+      null -> null
+      else -> m
+    }
+  }
+}
+
 class AdminRepository(private val gateway: Gateway) {
   private suspend fun plugin(name: String, params: JsonObject = JsonObject(emptyMap())): JsonObject {
     val o = gateway.call("plugin.hermes-android.$name", params).jsonObject
@@ -438,6 +464,13 @@ class AdminRepository(private val gateway: Gateway) {
 
   suspend fun pluginKeys(name: String): List<PluginKey> =
     plugin("plugin_keys", buildJsonObject { put("name", name) }).objects("keys").mapNotNull(PluginKey::parse)
+
+  /** An older plugin has no such read: null. */
+  suspend fun approvalRules(): ApprovalRules? = try {
+    ApprovalRules.parse(gateway.call("plugin.hermes-android.approval_rules").jsonObject)
+  } catch (e: RpcException) {
+    if (e.code == -32601 || e.reason == "method_not_allowed") null else throw e
+  }
 
   suspend fun soul(): Soul = plugin("soul").let { Soul(it.string("soul").orEmpty(), it.string("sha256").orEmpty(), it.bool("truncated") == true) }
 

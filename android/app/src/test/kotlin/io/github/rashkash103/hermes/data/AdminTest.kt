@@ -99,6 +99,21 @@ class AdminTest {
   }
 
   @Test
+  fun approvalRulesAreReadAndAnOlderPluginHasNone() = runTest {
+    val g = ThreadRepositoryTest.FakeGateway().apply {
+      handlers["plugin.hermes-android.approval_rules"] = {
+        GatewayJson.parseToJsonElement("""{"mode":"smart","rules":[{"rule":"mcp_gmail_*","verb":"ask"}],"error":null}""")
+      }
+    }
+    val r = AdminRepository(g).approvalRules()!!
+    assertEquals(listOf(ApprovalRules.Rule("mcp_gmail_*", "ask")), r.rules)
+    assertNull(r.error)
+    assertTrue(ApprovalRules.mode(r.mode)!!.startsWith("A reviewer model"))
+    g.handlers["plugin.hermes-android.approval_rules"] = { throw RpcException(-32601, "no such method", null) }
+    assertNull(AdminRepository(g).approvalRules())
+  }
+
+  @Test
   fun pluginsWithOneNameKeepTheirKeys() = runTest {
     val g = ThreadRepositoryTest.FakeGateway().apply {
       handlers["plugins.manage"] = {

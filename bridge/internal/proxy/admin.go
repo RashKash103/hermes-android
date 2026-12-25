@@ -34,6 +34,9 @@ const (
 	// Hermes' voice settings the phone may change, with their values now (voice_settings.py).
 	// Saving them (set_voice_settings) is the bridge's alone, as above.
 	voiceSettingsMethod = "plugin.hermes-android.voice_settings"
+	// The approval mode and approvals.tools' per-tool rules, as Hermes reads them (admin.py). Only
+	// shown: a rule changes in the config repository, never from the phone.
+	approvalRulesMethod = "plugin.hermes-android.approval_rules"
 )
 
 // noParams allows a method with no params, null or {}.

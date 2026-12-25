@@ -293,7 +293,13 @@ class AdminViewModel @Inject constructor(
   private val _activity = MutableStateFlow<Loadable<List<AuditEntry>>>(Loadable.Loading)
   val activity: StateFlow<Loadable<List<AuditEntry>>> = _activity.asStateFlow()
 
-  fun loadActivity() = load(_activity) { edits.activity() }
+  private val _rules = MutableStateFlow<io.github.rashkash103.hermes.data.ApprovalRules?>(null)
+  val rules: StateFlow<io.github.rashkash103.hermes.data.ApprovalRules?> = _rules.asStateFlow()
+
+  fun loadActivity() {
+    load(_activity) { edits.activity() }
+    viewModelScope.launch { _rules.value = runCatching { repo.approvalRules() }.getOrNull() }
+  }
 
   fun loadExtensions() = load(_extensions) { ExtensionsState(repo.plugins(), repo.mcpServers(), edits.installer()) }
 
@@ -1738,15 +1744,25 @@ internal fun StatusText(text: String, good: Boolean) {
 fun ActivityRoute(onBack: () -> Unit, viewModel: AdminViewModel = hiltViewModel()) {
   LaunchedEffect(Unit) { viewModel.loadActivity() }
   val state by viewModel.activity.collectAsStateWithLifecycle()
-  ActivityScreen(state, onBack, viewModel::loadActivity)
+  val rules by viewModel.rules.collectAsStateWithLifecycle()
+  ActivityScreen(state, onBack, viewModel::loadActivity, rules)
 }
 
 /** What was approved, changed and installed from these phones, newest first: the bridge's audit log. */
 @Composable
-fun ActivityScreen(state: Loadable<List<AuditEntry>>, onBack: () -> Unit, onRefresh: () -> Unit = {}) {
+fun ActivityScreen(
+  state: Loadable<List<AuditEntry>>,
+  onBack: () -> Unit,
+  onRefresh: () -> Unit = {},
+  rules: io.github.rashkash103.hermes.data.ApprovalRules? = null,
+) {
   AdminScaffold("Activity", "What your phones approved and changed", "activity", onBack, false, onRefresh) {
     Loaded(state, onRefresh) { entries ->
       LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        rules?.let { r ->
+          item { ApprovalRulesCard(r) }
+          item { Header("Recent") }
+        }
         if (entries.isEmpty()) {
           item { Text("Nothing yet. Approvals, edits and installs show up here.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(4.dp)) }
         }
@@ -1767,6 +1783,42 @@ fun ActivityScreen(state: Loadable<List<AuditEntry>>, onBack: () -> Unit, onRefr
           ) { Text(e.title) }
         }
       }
+    }
+  }
+}
+
+/** How Hermes asks: its mode and per-tool rules. Read-only: rules change in the config repository. */
+@Composable
+private fun ApprovalRulesCard(r: io.github.rashkash103.hermes.data.ApprovalRules) {
+  val colors = MaterialTheme.colorScheme
+  Column(Modifier.fillMaxWidth().padding(bottom = 16.dp).testTag("approval-rules"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Header("How Hermes asks")
+    io.github.rashkash103.hermes.data.ApprovalRules.mode(r.mode)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+    if (r.error != null) {
+      Text(
+        "Hermes can't read its tool rules, so it refuses every tool: ${r.error}",
+        style = MaterialTheme.typography.bodyMedium,
+        color = colors.error,
+        modifier = Modifier.testTag("approval-rules-error"),
+      )
+    }
+    r.rules.forEach { rule ->
+      Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+        val (word, tint) = when (rule.verb) {
+          "deny" -> "Never" to colors.error
+          "allow" -> "Always" to colors.primary
+          else -> "Asks" to colors.tertiary
+        }
+        Text(word, style = MaterialTheme.typography.labelLarge, color = tint, modifier = Modifier.width(64.dp))
+        Text(rule.rule, style = MaterialTheme.typography.bodyMedium, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+      }
+    }
+    if (r.rules.isNotEmpty() || r.error != null) {
+      Text(
+        "The strictest matching rule decides. Rules are in Hermes' config.yaml under approvals.tools.",
+        style = MaterialTheme.typography.bodySmall,
+        color = colors.onSurfaceVariant,
+      )
     }
   }
 }

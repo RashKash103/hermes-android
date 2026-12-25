@@ -936,6 +936,11 @@ def memory_status(params=None, **kw) -> dict:
     return _admin().memory_status(params, **kw)
 
 
+def approval_rules(params=None, **kw) -> dict:
+    """``plugin.hermes-android.approval_rules``: admin.approval_rules."""
+    return _admin().approval_rules(params, **kw)
+
+
 def soul_write(params=None, **kw) -> dict:
     return _admin().soul_write(params, **kw)
 
@@ -1397,6 +1402,7 @@ def register(ctx) -> None:
     ctx.register_rpc("hermes_keys", hermes_keys)
     ctx.register_rpc("set_hermes_keys", set_hermes_keys)
     ctx.register_rpc("voice_settings", voice_settings)
+    ctx.register_rpc("approval_rules", approval_rules)
     ctx.register_rpc("set_voice_settings", set_voice_settings)
     ctx.register_rpc("install", install)
     ctx.register_system_prompt_section("hermes-android", prompt_section, max_chars=2500)

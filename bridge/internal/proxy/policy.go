@@ -153,6 +153,7 @@ var allowed = map[string]check{
 	pluginKeysMethod:     pluginKeysRule,
 	hermesKeysMethod:     noParams(hermesKeysMethod),
 	voiceSettingsMethod:  noParams(voiceSettingsMethod),
+	approvalRulesMethod:  noParams(approvalRulesMethod),
 	"learning.detail":    learningDetailRule,
 	"mcp.servers.list":   noParams("mcp.servers.list"),
 	"mcp.servers.status": noParams("mcp.servers.status"),

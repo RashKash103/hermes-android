@@ -1561,6 +1561,15 @@ fun AdminActivity() = HermesTheme(dynamicColor = false) {
       ),
     ),
     {},
+    rules = io.github.rashkash103.hermes.data.ApprovalRules(
+      "manual",
+      listOf(
+        io.github.rashkash103.hermes.data.ApprovalRules.Rule("send_message(target=telegram:*)", "deny"),
+        io.github.rashkash103.hermes.data.ApprovalRules.Rule("mcp_gmail_*", "ask"),
+        io.github.rashkash103.hermes.data.ApprovalRules.Rule("read_file", "allow"),
+      ),
+      null,
+    ),
   )
 }
 
