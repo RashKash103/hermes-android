@@ -772,6 +772,12 @@ object TranscriptReducer {
   fun subagentRoster(t: Transcript, roster: JsonObject): Transcript {
     val live = roster.objects("subagents").associateBy { Payloads.subagentId(it) }
     val failed = roster.objects("delegations")
+    // Hermes 1.1: every finished task's final status, from its durable store, so a fan-out card
+    // settles after a reload emptied the live roster ({delegation_id, task_index, status}).
+    val outcomes = roster.objects("outcomes").mapNotNull { o ->
+      val key = "sub-" + (o.string("delegation_id") ?: return@mapNotNull null)
+      (key to (o.long("task_index") ?: 0).toInt()) to (o.string("status")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null)
+    }.toMap()
     val known = HashSet<String>()
     val items = t.items.map { item ->
       if (item !is TranscriptItem.Subagents) return@map item
@@ -783,8 +789,14 @@ object TranscriptReducer {
             (item.key == "sub-" + f.string("delegation_id") && (f.long("task_index") ?: 0).toInt() == a.index) ||
               (a.goal.isNotEmpty() && f.string("goal") == a.goal)
           }
+          val outcome = outcomes[item.key to a.index]
           when {
             now != null -> live(a, now, background = !t.running)
+            outcome != null && !a.finished -> a.copy(
+              status = outcome.takeIf { it in Subagent.FINISHED } ?: "ended",
+              summary = if (outcome in Subagent.FAILED) lost?.string("error") ?: a.summary else a.summary,
+              background = false,
+            )
             lost != null && !a.finished -> a.copy(
               status = lost.string("status")?.takeIf { it in Subagent.FAILED } ?: "failed",
               summary = lost.string("error") ?: a.summary,

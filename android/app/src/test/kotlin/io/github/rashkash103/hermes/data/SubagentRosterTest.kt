@@ -59,6 +59,21 @@ class SubagentRosterTest {
   }
 
   @Test
+  fun eachTasksOutcomeSettlesItsCardAfterTheRosterForgotIt() {
+    // Hermes 1.1 keeps every finished task's status: "completed" is no longer a guessed "ended".
+    val t = TranscriptReducer.subagentRoster(
+      delegated,
+      obj("""{"subagents":[],"delegations":[{"delegation_id":"d1","task_index":1,"goal":"Run tests","status":"failed","error":"3 tests failed"}],
+        "outcomes":[{"delegation_id":"d1","task_index":0,"status":"completed"},{"delegation_id":"d1","task_index":1,"status":"failed"}]}"""),
+    )
+    val a = agents(t)
+    assertEquals("completed", a.getValue("a").status)
+    assertFalse(a.getValue("a").failed)
+    assertEquals("failed", a.getValue("b").status)
+    assertEquals("3 tests failed", a.getValue("b").summary)
+  }
+
+  @Test
   fun whileATurnRunsAnUnlistedChildIsLeftBe() {
     val running = Transcript(sessionId = "s1").apply(
       ev("message.start", """{"turn_id":"t1"}"""),
