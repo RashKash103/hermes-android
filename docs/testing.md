@@ -184,6 +184,8 @@ Both containers are read-only with every capability dropped, and approvals stay 
   state directory is `/state` inside the container.
 - Keep model calls few and short, and run `scripts/real-hermes.sh down` when done. CI never runs
   this with a key.
+- `HERMES_SANDBOX_APPROVAL_TIMEOUT=20` makes approvals expire after 20 seconds instead of Hermes'
+  300, to watch a card time out.
 
 What it has shown so far (Hermes v1.0.7, `deepseek-v4-flash`):
 

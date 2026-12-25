@@ -30,6 +30,9 @@ STATE=$ROOT/bridge
 PORT=${HERMES_SANDBOX_PORT:-18080}
 MODEL=${HERMES_SANDBOX_MODEL:-deepseek-v4-flash}
 PROVIDER=${HERMES_SANDBOX_PROVIDER:-deepseek}
+# Seconds an approval waits before Hermes refuses it; Hermes' own default (300) when unset. A short
+# one lets a test see a card expire.
+APPROVAL_TIMEOUT=${HERMES_SANDBOX_APPROVAL_TIMEOUT:-}
 
 LOCKDOWN=(--init --user "$(id -u):$(id -g)" --read-only --cap-drop ALL --security-opt no-new-privileges)
 
@@ -49,7 +52,8 @@ model:
   provider: $PROVIDER
 approvals:
   mode: manual
-plugins:
+${APPROVAL_TIMEOUT:+  timeout: $APPROVAL_TIMEOUT
+}plugins:
   enabled:
     - hermes-android
 EOF

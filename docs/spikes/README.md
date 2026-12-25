@@ -59,6 +59,18 @@ passed the startup check and followed the inbox. Nothing they use was removed or
 - **Commands**: `hermes_cli/commands.py` has the same names and aliases.
 - **Served or not**: the serve ledger's decision for every method the proxy allows or the bridge
   calls is unchanged. The new RPCs are "undecided" (legacy fallback, served).
+- **Observed against the v1.1.1 gateway** (`deepseek-v4-flash`, `approvals.timeout: 20`, 2026-12-25):
+  - `message.start` carries `user_submission_id` and `user_text`; `prompt.submit` during no turn
+    returns an admission (`status: queued`) that starts at once.
+  - The serve-mode approval card carries no `rule_proposal` (`gateway/session_pending_controls.py`
+    `register` copies only the fields above), and an expired card ends with a plain
+    `approval.settled`, as an answered one does; its `deadline_at` is the only sign it expired.
+  - `approval.save_rule` is refused with 4001 "session not found" in serve mode, on the connection
+    that made the session and on a fresh one after `session.resume`: the legacy handler's session
+    table never holds serve-mode sessions (log: "not in memory (detached/reaped runtime)"). So
+    saving an expired card's rule can't be offered while Hermes runs in serve mode.
+  - `provider.auth.status` lists nothing for an API-key provider; `session.context_breakdown`
+    carries `prompt_cache` and, once a miss is seen, `prompt_cache_miss`.
 - **Plugins**: every Hermes import, hook and session-store read the hermes-android plugin uses
   keeps its signature. `picker_session_facts` returns `PickerFacts` (fields, not a tuple, as in
   v1.0.8). `on_session_end` gains `conversation_id`; `register(ctx)` plugins are now "legacy" with no
