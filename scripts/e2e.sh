@@ -1179,8 +1179,11 @@ step_39() {
 sleep 2
 scroll_to "What your phones approved, changed and installed."
 tap "What your phones approved, changed and installed."
-wait_for "Changed Hermes" 30
-wait_for "Added an MCP server" 15
+# How Hermes asks heads the log: the fake's per-tool rules, strictest first.
+wait_for 'text="How Hermes asks"' 30
+wait_for 'text="send_message(target=telegram:*)"' 15
+scroll_to "Added an MCP server"
+wait_for "Changed Hermes" 15
 wait_for "This phone" 15
 adb shell input keyevent KEYCODE_BACK
 return 0
