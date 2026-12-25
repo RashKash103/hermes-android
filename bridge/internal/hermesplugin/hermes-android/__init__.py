@@ -1174,7 +1174,7 @@ def thread_flags(params=None, **_ignored) -> dict:
                     if _temporary().is_temporary(sid, tip):
                         flags[sid]["temporary"] = True
             try:
-                replies = reader.sessions.picker_session_facts((), (), tuple(set(tips.values())))[2]
+                replies = reader.sessions.picker_session_facts((), (), tuple(set(tips.values()))).last_replies
             except Exception as exc:  # The flags stand without them.
                 logger.debug("hermes-android: thread_flags couldn't read replies: %s", exc)
                 replies = {}

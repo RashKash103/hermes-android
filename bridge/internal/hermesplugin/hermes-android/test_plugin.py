@@ -703,7 +703,8 @@ class ThreadFlagsTest(unittest.TestCase):
 
         def facts(roots, unlisted, segments):
             asked.append(set(segments))
-            return {}, {}, {"s1": "Done: added Dune...", "s2-tip": "Hidden one's answer", "other": "x"}
+            # Hermes' PickerFacts (persistence/conversation/sessions.py): fields, not a tuple.
+            return types.SimpleNamespace(roots={}, segments={}, last_replies={"s1": "Done: added Dune...", "s2-tip": "Hidden one's answer", "other": "x"})
 
         # The fake reader's sessions gain Hermes' picker facts.
         sys.modules["persistence_assembly"].open_persistence_reader(None).__enter__().sessions.picker_session_facts = staticmethod(facts)
