@@ -80,6 +80,29 @@ class DashboardFormsTest {
   }
 
   @Test
+  fun aDeletedThreadGivesWayToANewOne() = runBlocking {
+    val kept = HashMap<String, String>()
+    val threads = object : FormThreads {
+      override fun get(artifactId: String) = kept[artifactId]
+
+      override fun put(artifactId: String, sessionId: String) {
+        kept[artifactId] = sessionId
+      }
+    }
+    gateway.handlers["session.create"] = { buildJsonObject { put("session_id", "fresh") } }
+    val sent = mutableListOf<String>()
+    val forms = DashboardForms(gateway, threads = threads) { session, _, _ ->
+      sent += session
+      if (session == "deleted") throw io.github.rashkash103.hermes.core.bridge.BridgeException(404, "not_found", "no such thread")
+      gateway.events.emit(broadcast("turn.ended", session))
+    }
+    val statuses = forms.submit("deleted", "track Dune", "releases").toList()
+    assertEquals(listOf("deleted", "fresh"), sent)
+    assertEquals(FormStatus.Done("Added Mickey 17."), statuses.last())
+    assertEquals("fresh", forms.threadFor(null, "releases"))
+  }
+
+  @Test
   fun aRefusalFailsWithTheBridgesWords() = runBlocking {
     val forms = DashboardForms(gateway) { _, _, _ -> throw IOException("Slash commands can't be sent from here.") }
     assertEquals(

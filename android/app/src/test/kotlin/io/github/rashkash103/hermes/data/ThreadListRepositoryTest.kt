@@ -122,6 +122,30 @@ class ThreadListRepositoryTest {
   }
 
   @Test
+  fun everyRowSaysHermesOwnLastReply() = runTest {
+    // An open hidden thread (live list, no reply) and an open one from the tree (no reply) take
+    // Hermes' reply from the plugin; a listed row's own reply stays as Hermes gave it.
+    val g = gateway().apply {
+      handlers["projects.tree"] = {
+        GatewayJson.parseToJsonElement("""{"projects":[{"shelfSessions":[{"id":"tree","title":"Tree","preview":"x","message_count":2,"last_active":250.0}]}]}""")
+      }
+      handlers["session.active_list"] = {
+        GatewayJson.parseToJsonElement("""{"sessions":[{"id":"rel","title":"Releases","preview":"","status":"idle","message_count":12,"last_active":400.0,"source":"gui"}]}""")
+      }
+      handlers[ThreadListRepository.FLAGS_METHOD] = {
+        GatewayJson.parseToJsonElement(
+          """{"flags":{"rel":{"hidden":true,"unread":false,"reply":"Tracking Dune."},"tree":{"hidden":false,"unread":false,"reply":"From the tree."},
+          "s1":{"hidden":false,"unread":false,"reply":"Here is a plan."}}}""",
+        )
+      }
+    }
+    val result = ThreadListRepository(g) { "dm" }.load()
+    assertEquals("Tracking Dune.", result.threads.single { it.id == "rel" }.lastReply)
+    assertEquals("From the tree.", result.threads.single { it.id == "tree" }.lastReply)
+    assertEquals("Here is a plan.", result.threads.single { it.id == "s1" }.lastReply)
+  }
+
+  @Test
   fun withoutThePluginHermesLeavesHiddenThreadsOut() = runTest {
     val g = gateway() // no thread_flags: Hermes answers "unknown method"
     val repo = ThreadListRepository(g) { "dm" }

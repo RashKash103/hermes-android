@@ -17,6 +17,15 @@ class SnippetTest {
   }
 
   @Test
+  fun aReplyThePhoneReadIsShapedAsHermesShapesOne() {
+    assertEquals("Short.", Snippet.shaped("  Short.\n"))
+    val long = "I'm now tracking **Avengers: Secret Wars**.\n\nIt opens in US theaters on Friday."
+    assertEquals("I'm now tracking **Avengers: Secret Wars**.  It opens in US ...", Snippet.shaped(long))
+    // So the row's line is the same whichever of the two it came from.
+    assertEquals(Snippet.of("I'm now tracking **Avengers: Secret Wars**.  It opens in US ..."), Snippet.of(Snippet.shaped(long)))
+  }
+
+  @Test
   fun markdownIsDropped() {
     check("Early meetings - 11:00–12:00 Spr...", "Early meetings - **11:00–12:00** Spr...")
     check("Check results and mo...", "**Check results and mo...")

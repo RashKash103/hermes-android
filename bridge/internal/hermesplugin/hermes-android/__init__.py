@@ -468,7 +468,7 @@ def get_artifact(params=None, **_ignored) -> dict:
 def _artifact_view(record: dict) -> dict:
     """What the app is sent of a record."""
     out = {k: record.get(k) for k in ("id", "title", "kind", "content", "version", "updated_at")}
-    if thread := _artifact_threads().get(str(record.get("id") or "")):
+    if (thread := _artifact_threads().get(str(record.get("id") or ""))) and _thread_exists(thread):
         out["thread"] = thread
     # A script that publishes an artifact needn't work out its ref.
     out["ref"] = artifact_ref(str(record.get("id") or ""))
@@ -566,6 +566,23 @@ def _artifact_threads() -> dict:
         if isinstance(threads, dict):
             return {k: v for k, v in threads.items() if isinstance(k, str) and _thread_id(v)}
     return {}
+
+
+def _thread_exists(session_id: str) -> bool:
+    """Whether Hermes still has the thread: a deleted one isn't sent the phone, whose forms would fail
+    there. Any failure to read says it does: the phone copes with one that's gone."""
+    try:
+        from hermes_constants import get_hermes_home
+        from persistence_assembly import open_persistence_reader
+        with open_persistence_reader(get_hermes_home()) as reader:
+            try:
+                tip = reader.lineage.tip(session_id) or session_id
+            except Exception:
+                tip = session_id
+            return reader.sessions.summary(tip, compact_rows=True) is not None
+    except Exception as exc:
+        logger.debug("hermes-android: couldn't check thread %s: %s", session_id, exc)
+        return True
 
 
 def _remember_thread(artifact_id: str, session_id) -> None:
@@ -1123,18 +1140,20 @@ MAX_FLAGS = 200
 
 def thread_flags(params=None, **_ignored) -> dict:
     """``plugin.hermes-android.thread_flags``: ``{session_ids: [...]}`` → ``{"flags": {session_id:
-    {"hidden": bool, "unread": bool}}}``, for the threads the app lists. session.list's rows carry
+    {"hidden": bool, "unread": bool, "reply": str}}}``, for the threads the app lists. session.list's rows carry
     neither (gateway/session_picker_fields.py), and with include_hidden they mix hidden threads in
     without saying which. Each is read at the thread's current segment (a compression moves it on), as
     the listing does: hidden is the row's flag, unread its activity after the last_read_at watermark
-    (persistence/sqlite/conversation/_store/sessions.py session_unread). A thread not found is left
-    out. Only reads."""
+    (persistence/sqlite/conversation/_store/sessions.py session_unread). ``reply`` is its newest
+    reply as session.list shapes it (picker_session_facts): the listing gives none for a thread open
+    somewhere, nor for a hidden one, which only the live list has. A thread not found is left out.
+    Only reads."""
     p = params if isinstance(params, dict) else {}
     ids = p.get("session_ids")
     if (not isinstance(ids, list) or not 1 <= len(ids) <= MAX_FLAGS
             or any(_session_id({"session_id": sid}) is None for sid in ids)):
         return {"error": f"thread_flags takes session_ids, a list of 1-{MAX_FLAGS} thread ids"}
-    flags = {}
+    flags, tips = {}, {}
     try:
         from hermes_constants import get_hermes_home
         from persistence_assembly import open_persistence_reader
@@ -1146,10 +1165,20 @@ def thread_flags(params=None, **_ignored) -> dict:
                     tip = sid
                 entry = reader.sessions.summary(tip, compact_rows=True)
                 if entry is not None:
+                    tips[sid] = tip
                     flags[sid] = {"hidden": bool(entry.session.hidden), "unread": bool(entry.unread)}
                     # Only on a temporary thread, which the app keeps out of its lists.
                     if _temporary().is_temporary(sid, tip):
                         flags[sid]["temporary"] = True
+            try:
+                replies = reader.sessions.picker_session_facts((), (), tuple(set(tips.values())))[2]
+            except Exception as exc:  # The flags stand without them.
+                logger.debug("hermes-android: thread_flags couldn't read replies: %s", exc)
+                replies = {}
+            for sid, tip in tips.items():
+                reply = replies.get(tip)
+                if isinstance(reply, str) and reply and not flags[sid].get("temporary"):
+                    flags[sid]["reply"] = reply
     except Exception as exc:  # A missing or locked state.db: say so rather than fail the call.
         logger.debug("hermes-android: thread_flags failed: %s", exc)
         return {"error": "Hermes' session store can't be read right now"}

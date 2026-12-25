@@ -78,7 +78,7 @@ class ThreadCache(
   }
 
   private fun replyOf(t: Transcript): String? =
-    t.items.lastOrNull { it is TranscriptItem.Assistant && it.text.isNotBlank() }?.let { (it as TranscriptItem.Assistant).text.trim().take(MAX_REPLY) }
+    t.items.lastOrNull { it is TranscriptItem.Assistant && it.text.isNotBlank() }?.let { Snippet.shaped((it as TranscriptItem.Assistant).text) }
 
   suspend fun put(t: Transcript) {
     if (t.cached || t.items.isEmpty()) return

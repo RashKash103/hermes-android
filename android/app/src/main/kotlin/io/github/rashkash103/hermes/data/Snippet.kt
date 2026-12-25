@@ -21,6 +21,17 @@ object Snippet {
   )
   private val UNCLOSED = Regex("(?<!\\S)(\\*{1,3}|_{2,3}|~~|`)(?=[^\\s*_~`][^*~`]*\\.\\.\\.$)")
 
+  /**
+   * [text] as Hermes shapes a row's `last_reply` (`_shape_preview`): newlines made spaces, cut to 60
+   * characters with "...". A reply the phone read itself then shows as Hermes' list shows it.
+   */
+  fun shaped(text: String): String {
+    val flat = text.trim().replace('\n', ' ').replace('\r', ' ')
+    return if (flat.length > HERMES_PREVIEW) flat.take(HERMES_PREVIEW) + "..." else flat
+  }
+
+  private const val HERMES_PREVIEW = 60
+
   fun of(text: String): String =
     text.trim().split(BREAK).firstNotNullOfOrNull { line -> plain(line).takeIf { it.isNotEmpty() } }.orEmpty()
 

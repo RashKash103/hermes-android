@@ -409,6 +409,30 @@ class ShowArtifactTest(unittest.TestCase):
         self.mod.show_artifact({"id": "odd"}, session_id="s2")
         self.assertNotIn("plan", self.mod._artifact_threads())
 
+    def test_a_deleted_thread_isnt_sent(self):
+        self.mod.show_artifact({"title": "Plan", "kind": "markdown", "content": "# P"}, session_id="gone")
+
+        class Reader:
+            class lineage:
+                tip = staticmethod(lambda sid: sid)
+
+            class sessions:
+                summary = staticmethod(lambda sid, compact_rows=False: None if sid == "gone" else object())
+
+        class Open:
+            def __init__(self, home):
+                pass
+
+            def __enter__(self):
+                return Reader
+
+            def __exit__(self, *exc):
+                return False
+
+        with mock.patch.dict(sys.modules, {"hermes_constants": types.SimpleNamespace(get_hermes_home=lambda: "/h"),
+                                           "persistence_assembly": types.SimpleNamespace(open_persistence_reader=Open)}):
+            self.assertNotIn("thread", self.mod.get_artifact({"id": "plan"}))
+
     def test_a_script_rewriting_its_record_keeps_the_thread(self):
         folder = os.path.join(os.environ["HERMES_HOME"], "hermes-android", "artifacts")
         os.makedirs(folder)
@@ -673,6 +697,20 @@ class ThreadFlagsTest(unittest.TestCase):
         out = self.mod.thread_flags({"session_ids": ["s1", "s2", "gone", "s1"]})
         self.assertEqual(out, {"flags": {"s1": {"hidden": False, "unread": True}, "s2": {"hidden": True, "unread": False}}})
         self.assertEqual(self.read, [("s1", True), ("s2-tip", True), ("gone", True)])
+
+    def test_carries_each_threads_newest_reply_as_the_listing_shapes_it(self):
+        asked = []
+
+        def facts(roots, unlisted, segments):
+            asked.append(set(segments))
+            return {}, {}, {"s1": "Done: added Dune...", "s2-tip": "Hidden one's answer", "other": "x"}
+
+        # The fake reader's sessions gain Hermes' picker facts.
+        sys.modules["persistence_assembly"].open_persistence_reader(None).__enter__().sessions.picker_session_facts = staticmethod(facts)
+        out = self.mod.thread_flags({"session_ids": ["s1", "s2", "gone"]})
+        self.assertEqual(out["flags"]["s1"]["reply"], "Done: added Dune...")
+        self.assertEqual(out["flags"]["s2"]["reply"], "Hidden one's answer")
+        self.assertEqual(asked, [{"s1", "s2-tip"}])
 
     def test_refuses_bad_input_without_reading(self):
         for params in ({}, {"session_ids": []}, {"session_ids": "s1"}, {"session_ids": ["a/b"]},

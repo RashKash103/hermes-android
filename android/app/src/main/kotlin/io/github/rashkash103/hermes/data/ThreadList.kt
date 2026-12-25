@@ -222,7 +222,9 @@ class ThreadListRepository(
         if (flagsMissing) flagsWork = false
         return loadPage(q, null, withHidden = false, tree = treeRows)
       }
-      withFlags(merged + live.filter { flags.orEmpty()[it.id]?.first == true }, flags.orEmpty())
+      // Open hidden threads have no reply in the live list: this phone's copy stands in, until the
+      // plugin says Hermes' own (below).
+      withFlags(merged + withReplies(live.filter { flags.orEmpty()[it.id]?.first == true }), flags.orEmpty(), lastReplies)
     }.filterNot { it.id in temporaryIds || it.id in temporaries?.ids?.value.orEmpty() }
     if (q != null) return ThreadPage(null, all.filterNot { it.silentRun }, next)
     val rows = all.filterNot { it.source == ROUTINE_SOURCE || it.silentRun }
@@ -254,6 +256,10 @@ class ThreadListRepository(
       val flags = out.obj("flags")
       // A temporary thread (docs/temporary.md) is listed nowhere, searches included.
       flags?.forEach { (id, f) -> if ((f as? JsonObject)?.bool("temporary") == true) temporaryIds = temporaryIds + id }
+      // Hermes' newest reply in each, shaped as its list shapes one: the list has none for a thread
+      // open somewhere, so without it a row's line would change with where the row came from.
+      flags?.forEach { (id, f) -> (f as? JsonObject)?.string("reply")?.takeIf { it.isNotBlank() }?.let { lastReplies = lastReplies + (id to it) } }
+      if (lastReplies.size > MAX_REPLIES) lastReplies = emptyMap()
       flags?.mapNotNull { (id, f) ->
         val o = f as? JsonObject ?: return@mapNotNull null
         id to ((o.bool("hidden") == true) to (o.bool("unread") == true))
@@ -267,6 +273,9 @@ class ThreadListRepository(
 
   /** The threads [flags] said are temporary: never listed. */
   @Volatile private var temporaryIds: Set<String> = emptySet()
+
+  /** Hermes' newest reply in each thread, as [flags] last said it. */
+  @Volatile private var lastReplies: Map<String, String> = emptyMap()
 
   /** What [flags] last said of each thread, for when a lookup fails. */
   @Volatile private var lastFlags: Map<String, Pair<Boolean, Boolean>> = emptyMap()
@@ -296,8 +305,10 @@ class ThreadListRepository(
     private const val METHOD_NOT_FOUND = -32601
 
     /** [rows] with what [flags] says of each: (hidden, unread) by id. */
-    internal fun withFlags(rows: List<ThreadSummary>, flags: Map<String, Pair<Boolean, Boolean>>) = rows.map { t ->
-      flags[t.id]?.let { (hidden, unread) -> t.copy(hidden = hidden, unread = unread) } ?: t
+    internal fun withFlags(rows: List<ThreadSummary>, flags: Map<String, Pair<Boolean, Boolean>>, replies: Map<String, String> = emptyMap()) = rows.map { t ->
+      val flagged = flags[t.id]?.let { (hidden, unread) -> t.copy(hidden = hidden, unread = unread) } ?: t
+      // Hermes' own words over this phone's copy, which may be older.
+      replies[t.id]?.let { flagged.copy(lastReply = it) } ?: flagged
     }
     private const val MAX_QUERY = 200
     private const val MAX_SKIPPED_PAGES = 4

@@ -104,6 +104,11 @@ class DashboardForms(
       artifactId?.let { threads?.put(it, id) }
       return id
     }
+    return startThread(artifactId)
+  }
+
+  /** A new thread, which [artifactId]'s forms then keep to. */
+  private suspend fun startThread(artifactId: String?): String {
     val created = gateway.call("session.create", createParams()) as? JsonObject
     val id = created?.string("session_id")?.takeIf { it.isNotBlank() } ?: throw java.io.IOException("Hermes didn't start a thread.")
     artifactId?.let { threads?.put(it, id) }
@@ -198,6 +203,19 @@ class DashboardForms(
       throw e
     } catch (e: Exception) {
       watcher.cancel()
+      // Its thread was deleted: a kept dashboard's forms go on in a new one.
+      if (artifactId != null && e is io.github.rashkash103.hermes.core.bridge.BridgeException && e.status == 404) {
+        val fresh = try {
+          startThread(artifactId)
+        } catch (e2: CancellationException) {
+          throw e2
+        } catch (e2: Exception) {
+          send(FormStatus.Failed(e2.message ?: "Couldn't start a thread for it."))
+          return@channelFlow
+        }
+        submit(fresh, text, null).collect { send(it) }
+        return@channelFlow
+      }
       send(FormStatus.Failed(e.message ?: "Couldn't send it."))
       return@channelFlow
     }
