@@ -146,6 +146,33 @@ class ThreadListRepositoryTest {
   }
 
   @Test
+  fun aHiddenThreadHermesListsOnlySometimesStaysListed() = runTest {
+    // Hermes' Bot Chat: hidden by Hermes, open in it, so the stored listing and the tree leave it
+    // out, and the live list only sometimes has it.
+    var live = """{"sessions":[{"id":"bot","title":"Bot Chat","preview":"","status":"idle","message_count":5,"last_active":400.0,"source":"api_server"}]}"""
+    var botFlags = """"bot":{"hidden":true,"unread":false,"reply":"Queued the digest."}"""
+    val g = gateway().apply {
+      handlers["projects.tree"] = { GatewayJson.parseToJsonElement("""{"projects":[]}""") }
+      handlers["session.active_list"] = { GatewayJson.parseToJsonElement(live) }
+      handlers[ThreadListRepository.FLAGS_METHOD] = { GatewayJson.parseToJsonElement("""{"flags":{$botFlags}}""") }
+    }
+    val repo = ThreadListRepository(g) { "dm" }
+    assertTrue(repo.load().threads.single { it.id == "bot" }.hidden)
+
+    live = """{"sessions":[]}"""
+    val again = repo.load().threads.single { it.id == "bot" }
+    assertTrue(again.hidden)
+    assertEquals("Bot Chat", again.title)
+    assertEquals("Queued the digest.", again.lastReply)
+
+    // Archived, or gone from Hermes, it goes.
+    botFlags = """"bot":{"hidden":true,"unread":false,"archived":true}"""
+    assertFalse(repo.load().threads.any { it.id == "bot" })
+    botFlags = """"x":{"hidden":false,"unread":false}"""
+    assertFalse(repo.load().threads.any { it.id == "bot" })
+  }
+
+  @Test
   fun withoutThePluginHermesLeavesHiddenThreadsOut() = runTest {
     val g = gateway() // no thread_flags: Hermes answers "unknown method"
     val repo = ThreadListRepository(g) { "dm" }

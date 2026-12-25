@@ -125,6 +125,8 @@ class ThreadListRepository(
 
   suspend fun load(query: String? = null, cursor: String? = null): ThreadPage {
     val q = query?.trim()?.take(MAX_QUERY)?.ifEmpty { null }
+    // After a restart, the hidden threads the list last had.
+    if (seenHidden.isEmpty()) cache?.list()?.threads?.filter { it.hidden }?.let { seen -> seenHidden = seen.associateBy { it.id } }
     var page = loadPage(q, cursor)
     // A page of nothing but silent runs would end the list early: read on to one with something.
     var more = 0
@@ -210,12 +212,20 @@ class ThreadListRepository(
     // and the tree leaves out hidden ones. The live list has it; it joins if Hermes says it's hidden.
     val known = merged.mapTo(HashSet()) { it.id }
     val live = if (withHidden && treeRows != null) liveRows().filterNot { it.id in known } else emptyList()
+    // A hidden thread seen before that none of those has now (open in Hermes and not in the live
+    // list: Hermes' own Bot Chat, say) stays, while the plugin says it's still there and hidden.
+    val carried = if (withHidden && treeRows != null) {
+      val have = known + live.map { it.id }
+      seenHidden.values.filterNot { it.id in have }
+    } else {
+      emptyList()
+    }
     val all = if (!withHidden) {
       merged
     } else {
       // A lookup that fails once (a slow plugin, a dropped call) keeps the last answer: without it
       // the Hidden section would empty for one refresh and its threads show in Recent.
-      val flags = flags(merged.map { it.id } + live.map { it.id })?.also { lastFlags = lastFlags + it }
+      val flags = flags(merged.map { it.id } + live.map { it.id } + carried.map { it.id })?.also { lastFlags = lastFlags + it }
         ?: lastFlags.takeIf { it.isNotEmpty() && !flagsMissing }
       if (flags == null && cursor == null) {
         // Nothing says which are hidden: list again without them (for good, with no plugin to ask).
@@ -224,8 +234,10 @@ class ThreadListRepository(
       }
       // Open hidden threads have no reply in the live list: this phone's copy stands in, until the
       // plugin says Hermes' own (below).
-      withFlags(merged + withReplies(live.filter { flags.orEmpty()[it.id]?.first == true }), flags.orEmpty(), lastReplies)
+      val stillHidden = { t: ThreadSummary -> flags.orEmpty()[t.id]?.first == true && t.id !in archivedIds }
+      withFlags(merged + withReplies((live + carried).filter(stillHidden)), flags.orEmpty(), lastReplies)
     }.filterNot { it.id in temporaryIds || it.id in temporaries?.ids?.value.orEmpty() }
+    if (q == null && cursor == null && withHidden) seenHidden = all.filter { it.hidden }.associateBy { it.id }
     if (q != null) return ThreadPage(null, all.filterNot { it.silentRun }, next)
     val rows = all.filterNot { it.source == ROUTINE_SOURCE || it.silentRun }
     if (cursor != null) return ThreadPage(null, rows, next)
@@ -256,6 +268,7 @@ class ThreadListRepository(
       val flags = out.obj("flags")
       // A temporary thread (docs/temporary.md) is listed nowhere, searches included.
       flags?.forEach { (id, f) -> if ((f as? JsonObject)?.bool("temporary") == true) temporaryIds = temporaryIds + id }
+      flags?.forEach { (id, f) -> archivedIds = if ((f as? JsonObject)?.bool("archived") == true) archivedIds + id else archivedIds - id }
       // Hermes' newest reply in each, shaped as its list shapes one: the list has none for a thread
       // open somewhere, so without it a row's line would change with where the row came from.
       flags?.forEach { (id, f) -> (f as? JsonObject)?.string("reply")?.takeIf { it.isNotBlank() }?.let { lastReplies = lastReplies + (id to it) } }
@@ -273,6 +286,12 @@ class ThreadListRepository(
 
   /** The threads [flags] said are temporary: never listed. */
   @Volatile private var temporaryIds: Set<String> = emptySet()
+
+  /** The hidden threads the last full list had, kept while Hermes' listings leave one out. */
+  @Volatile private var seenHidden: Map<String, ThreadSummary> = emptyMap()
+
+  /** The threads [flags] said are archived: out of the lists. */
+  @Volatile private var archivedIds: Set<String> = emptySet()
 
   /** Hermes' newest reply in each thread, as [flags] last said it. */
   @Volatile private var lastReplies: Map<String, String> = emptyMap()

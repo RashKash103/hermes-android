@@ -1167,6 +1167,9 @@ def thread_flags(params=None, **_ignored) -> dict:
                 if entry is not None:
                     tips[sid] = tip
                     flags[sid] = {"hidden": bool(entry.session.hidden), "unread": bool(entry.unread)}
+                    # Archived, it's out of the lists: the app stops carrying a hidden one it saw.
+                    if getattr(entry.session, "archived", False):
+                        flags[sid]["archived"] = True
                     # Only on a temporary thread, which the app keeps out of its lists.
                     if _temporary().is_temporary(sid, tip):
                         flags[sid]["temporary"] = True
