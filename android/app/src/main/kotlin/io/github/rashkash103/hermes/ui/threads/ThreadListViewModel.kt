@@ -284,6 +284,13 @@ class ThreadListViewModel @Inject constructor(
 
   fun dismissSetupError() = global?.dismissSetupError()
 
+  fun dismissAuth(provider: String) = global?.dismissAuth(provider)
+
+  fun recheckAuth(provider: String) {
+    val g = global ?: return
+    viewModelScope.launch { g.recheckAuth(provider) }
+  }
+
   fun dismissChallenge() = global?.dismissChallenge()
 
   fun dismissError() = _state.update { it.copy(error = null) }

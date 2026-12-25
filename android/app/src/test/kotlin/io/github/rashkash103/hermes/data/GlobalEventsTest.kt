@@ -5,6 +5,7 @@ import io.github.rashkash103.hermes.core.rpc.GatewayJson
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import kotlinx.coroutines.test.runCurrent
 import org.junit.Test
 
 class GlobalEventsTest {
@@ -50,5 +51,39 @@ class GlobalEventsTest {
     assertEquals(HermesDisplay(running = true, heldByHuman = true), s.display)
     assertEquals(2, s.cronVersion)
     assertEquals(setOf("kanban.moved"), s.pluginBroadcasts.keys)
+  }
+
+  @Test
+  fun aStaleSignInShowsUntilPutAwayAndComesBackIfItFailsAgain() {
+    val stale = """{"provider":"openai-codex","provider_label":"OpenAI Codex","status":"stale","reason":"refresh_rejected","cli_command":"hermes auth add openai-codex","checked_at":1.0}"""
+    var s = GlobalEvents.reduce(GlobalState(), ev("provider.auth.changed", stale))
+    val a = s.staleAuth.single()
+    assertEquals("OpenAI Codex", a.label)
+    assertEquals("its renewal was refused", a.why)
+    assertEquals("hermes auth add openai-codex", a.command)
+    s = s.copy(dismissedAuth = s.dismissedAuth + "openai-codex")
+    assertEquals(emptyList<ProviderAuth>(), s.staleAuth)
+    // Renewed, then stale once more: shown again.
+    s = GlobalEvents.reduce(s, ev("provider.auth.changed", stale.replace("\"stale\"", "\"healthy\"")))
+    assertEquals(emptyList<ProviderAuth>(), s.staleAuth)
+    s = GlobalEvents.reduce(s, ev("provider.auth.changed", stale))
+    assertEquals(listOf("openai-codex"), s.staleAuth.map { it.provider })
+  }
+
+  @Test
+  fun signInsAreReadOnConnectAndRecheckedOnAsk() = kotlinx.coroutines.test.runTest(kotlinx.coroutines.test.UnconfinedTestDispatcher()) {
+    val g = ThreadRepositoryTest.FakeGateway()
+    g.handlers["provider.auth.status"] = {
+      GatewayJson.parseToJsonElement("""{"providers":[{"provider":"nous","provider_label":"Nous Portal","status":"stale","reason":"expired_no_refresh","cli_command":"hermes auth add nous","checked_at":1.0}]}""")
+    }
+    g.handlers["provider.auth.refresh"] = {
+      GatewayJson.parseToJsonElement("""{"health":{"provider":"nous","provider_label":"Nous Portal","status":"healthy","cli_command":"","checked_at":2.0}}""")
+    }
+    val global = GlobalEvents(g, backgroundScope)
+    g.events.emit(ev("gateway.ready", "{}"))
+    runCurrent()
+    assertEquals(listOf("Nous Portal"), global.state.value.staleAuth.map { it.label })
+    assertEquals(true, global.recheckAuth("nous"))
+    assertEquals(emptyList<ProviderAuth>(), global.state.value.staleAuth)
   }
 }

@@ -149,6 +149,7 @@ class EventCatalogTest {
       "cron.changed" to "{}",
       "platforms.changed" to "{}",
       "pairing.changed" to "{}",
+      "provider.auth.changed" to """{"provider":"nous","provider_label":"Nous Portal","status":"stale","cli_command":"hermes auth add nous","checked_at":1.0}""",
     )
     // These reload screens through their own subscriptions (ThreadListViewModel, the model picker).
     val elsewhere = setOf("sessions.changed", "projects.changed", "model_catalog.changed")

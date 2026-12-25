@@ -41,6 +41,8 @@ fun HermesBanners(
   onDismissSetup: () -> Unit,
   onDismissChallenge: () -> Unit,
   modifier: Modifier = Modifier,
+  onDismissAuth: (String) -> Unit = {},
+  onRecheckAuth: (String) -> Unit = {},
 ) {
   val uri = LocalUriHandler.current
   val colors = MaterialTheme.colorScheme
@@ -68,6 +70,25 @@ fun HermesBanners(
       },
       tag = "banner-challenge",
     )
+    // One per sign-in that stopped working: Hermes can't use that provider until it's renewed
+    // where Hermes runs. The phone holds no provider credentials, so it can only check again.
+    global.staleAuth.forEach { a ->
+      Banner(
+        visible = true,
+        icon = R.drawable.ic_warning,
+        text = buildString {
+          append("Hermes' sign-in to ").append(a.label).append(" stopped working")
+          a.why?.let { append(": ").append(it) }
+          append(".")
+          if (a.command.isNotBlank()) append(" Run ").append(a.command).append(" where Hermes runs.")
+        },
+        container = colors.errorContainer,
+        content = colors.onErrorContainer,
+        onDismiss = { onDismissAuth(a.provider) },
+        action = "Check again" to { onRecheckAuth(a.provider) },
+        tag = "banner-auth-${a.provider}",
+      )
+    }
     val display = global.display
     Banner(
       visible = display?.running == true,

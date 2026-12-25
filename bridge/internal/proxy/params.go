@@ -150,6 +150,7 @@ var paramShapes = map[string]shape{
 	"config.get":                {"session_id": str, "key": str},
 	"config.set":                {"session_id": str, "key": str, "value": scalar},
 	"model.options":             {"session_id": str, "explicit_only": boolean},
+	"provider.auth.refresh":     {"provider": str},
 	"projects.list":             {},
 	"projects.tree":             {"preview_limit": num},
 	"projects.get":              {"id": str},

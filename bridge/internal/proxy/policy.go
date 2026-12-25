@@ -176,6 +176,12 @@ var allowed = map[string]check{
 	// run code and carries credentials in env, so that stays on the desktop
 	// (tools/connectors/mcp.py:574-604 apply_answer).
 	"connection.respond": connectionRespond,
+	// Whether Hermes' own OAuth sign-ins to model providers still work, and re-checking one after
+	// it was renewed where Hermes runs (tui_gateway/methods_provider_auth.py). Health only: the
+	// refresh re-reads Hermes' stored credentials and takes none, and neither runs a turn or touches
+	// an approval. No profile: each reads the gateway's own.
+	"provider.auth.status":  noParams("provider.auth.status"),
+	"provider.auth.refresh": nil,
 	// Models and projects (folders).
 	"model.options":             nil,
 	"projects.list":             nil,

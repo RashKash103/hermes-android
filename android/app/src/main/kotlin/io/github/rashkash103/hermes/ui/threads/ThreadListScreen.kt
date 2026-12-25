@@ -143,6 +143,8 @@ fun ThreadListRoute(
     selectedId = selectedId,
     onOpenMemory = onOpenMemory,
     onDismissSetup = viewModel::dismissSetupError,
+    onDismissAuth = { viewModel.dismissAuth(it) },
+    onRecheckAuth = viewModel::recheckAuth,
     onDismissChallenge = viewModel::dismissChallenge,
     updates = { io.github.rashkash103.hermes.ui.components.UpdateBannersRoute() },
     folderActions = FolderActions(
@@ -209,6 +211,8 @@ fun ThreadListScreen(
   onCall: (() -> Unit)? = null,
   onOpenMemory: () -> Unit = {},
   onDismissSetup: () -> Unit = {},
+  onDismissAuth: (String) -> Unit = {},
+  onRecheckAuth: (String) -> Unit = {},
   onDismissChallenge: () -> Unit = {},
   /** The update banners: a slot, so previews draw the screen without the app's update state. */
   updates: @Composable () -> Unit = {},
@@ -292,7 +296,7 @@ fun ThreadListScreen(
   ) { padding ->
     Column(Modifier.fillMaxSize().padding(padding)) {
       ConnectionBanner(state.connection)
-      HermesBanners(state.global, onDismissSetup, onDismissChallenge)
+      HermesBanners(state.global, onDismissSetup, onDismissChallenge, onDismissAuth = onDismissAuth, onRecheckAuth = onRecheckAuth)
       updates()
       val pullState = rememberPullToRefreshState()
       PullToRefreshBox(

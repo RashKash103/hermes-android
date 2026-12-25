@@ -786,6 +786,22 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 			return nil, e
 		}
 		return s.modelOptions(p.SessionID)
+	case "provider.auth.status":
+		// The fake signs in to no provider by OAuth: nothing to watch (provider_auth_monitor.py
+		// leaves out the absent ones).
+		return map[string]any{"providers": []any{}}, nil
+	case "provider.auth.refresh":
+		var p struct {
+			Provider string `json:"provider"`
+		}
+		if e := decode(params, []string{"provider", "profile"}, &p); e != nil {
+			return nil, e
+		}
+		if p.Provider == "" {
+			return nil, &rpcError{Code: 4002, Message: "provider is required"}
+		}
+		return map[string]any{"health": map[string]any{"provider": p.Provider, "provider_label": p.Provider, "status": "absent",
+			"cli_command": "hermes auth add " + p.Provider, "checked_at": float64(time.Now().Unix())}}, nil
 	default:
 		return nil, unknownMethod(method)
 	}

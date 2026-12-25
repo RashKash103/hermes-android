@@ -465,6 +465,9 @@ fun ThreadListBanners() = Threads(
       setupError = "no model provider is configured",
       challengeUrl = "https://portal.example/check",
       display = HermesDisplay(running = true, heldByHuman = false),
+      providerAuth = mapOf(
+        "openai-codex" to io.github.rashkash103.hermes.data.ProviderAuth("openai-codex", "OpenAI Codex", true, "refresh_rejected", "hermes auth add openai-codex"),
+      ),
     ),
   ),
 )

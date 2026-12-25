@@ -98,7 +98,7 @@ Column meanings:
 | moa.progress | X | ring | yes, only when reasoning is shown | reasoning line |
 | moa.reference | X | ring | yes, only when reasoning is shown | reasoning block |
 | model_catalog.changed | G | no | yes | invalidates model options |
-| provider.auth.changed | G | no | yes | a provider sign-in's health changed (v1.1); not handled yet |
+| provider.auth.changed | G | no | yes | a provider sign-in's health changed (v1.1): a banner on the thread list while one is stale |
 | notice | L | no | **no** | not handled |
 | notification.clear | X / S | ring | yes | dismisses the toast by key |
 | notification.show | X / S | ring | yes | keyed toast |
