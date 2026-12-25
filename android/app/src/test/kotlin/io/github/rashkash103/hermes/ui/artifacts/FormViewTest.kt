@@ -3,7 +3,9 @@ package io.github.rashkash103.hermes.ui.artifacts
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -67,5 +69,21 @@ class FormViewTest {
     show(FormOrigin(null, "Releases", refresh = {}))
     compose.onNodeWithTag("form-open").assertIsNotEnabled()
     compose.onNodeWithText("Open this from its thread to send the form.").assertExists()
+  }
+
+  @Test
+  fun theReplyShowsWholeAndFormatted() {
+    var opened = 0
+    val reply = "I'm now tracking **Avengers: Secret Wars**.\n\n" + (1..12).joinToString("\n") { "- Line $it" }
+    compose.setContent {
+      HermesTheme(dynamicColor = false) {
+        StatusPanel(io.github.rashkash103.hermes.data.FormStatus.Done(reply), onOpenThread = { opened++ }, onRetry = {}, onDismiss = {})
+      }
+    }
+    compose.onNodeWithText("Avengers: Secret Wars", substring = true).assertExists()
+    compose.onAllNodesWithText("**", substring = true).assertCountEquals(0)
+    compose.onNodeWithText("Line 12", substring = true).assertExists()
+    compose.onNodeWithText("Open thread").performClick()
+    assertEquals(1, opened)
   }
 }

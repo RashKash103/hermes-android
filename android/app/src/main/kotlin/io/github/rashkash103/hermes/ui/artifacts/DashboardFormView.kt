@@ -65,6 +65,9 @@ data class ArtifactThread(val id: String, val open: (() -> Unit)? = null)
 
 val LocalArtifactThread = androidx.compose.runtime.compositionLocalOf<ArtifactThread?> { null }
 
+/** Opens a thread by id from wherever an artifact is open (the Library, say); null in previews. */
+val LocalThreadOpener = staticCompositionLocalOf<((String) -> Unit)?> { null }
+
 /**
  * What a form needs to know about the dashboard it's on. [thread] is where Hermes last showed it,
  * for a dashboard opened outside a thread (from the Library, or a pin made there).
@@ -93,6 +96,14 @@ internal fun FormView(form: Dashboard.Form, origin: FormOrigin?, startOpen: Bool
   val status by remember(forms, key) { if (forms == null || key == null) flowOf(null) else forms.status(key) }.collectAsState(null)
   LaunchedEffect(forms, key, target) { if (forms != null && key != null) forms.followIfWorking(key, target, origin?.artifactId) }
   LaunchedEffect(status is FormStatus.Done) { if (status is FormStatus.Done) origin?.refresh?.invoke() }
+  // Its answer shows here, so while it does, the thread counts as on screen: no push for it.
+  val watched = target?.takeIf { status != null }
+  if (forms != null && watched != null) {
+    androidx.lifecycle.compose.LifecycleResumeEffect(watched) {
+      val done = forms.onScreen(watched)
+      onPauseOrDispose { done() }
+    }
+  }
 
   Column(Modifier.testTag("dashboard-form"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
     AnimatedVisibility(!open) {
@@ -232,7 +243,17 @@ internal fun StatusPanel(s: FormStatus, onOpenThread: (() -> Unit)?, onRetry: ()
           }
         }
         if (st is FormStatus.Done && st.reply != null) {
-          Text(st.reply, style = MaterialTheme.typography.bodyMedium, maxLines = 5, overflow = TextOverflow.Ellipsis)
+          // The whole reply, formatted as it would be in the thread.
+          val type = MaterialTheme.typography
+          com.mikepenz.markdown.m3.Markdown(
+            com.mikepenz.markdown.model.rememberMarkdownState(st.reply, immediate = true),
+            colors = com.mikepenz.markdown.m3.markdownColor(text = tone.onContainer),
+            typography = com.mikepenz.markdown.m3.markdownTypography(
+              h1 = type.titleMedium, h2 = type.titleSmall, h3 = type.titleSmall, h4 = type.labelLarge, h5 = type.labelLarge, h6 = type.labelLarge,
+              text = type.bodyMedium, paragraph = type.bodyMedium, bullet = type.bodyMedium, list = type.bodyMedium, ordered = type.bodyMedium,
+            ),
+            modifier = Modifier.fillMaxWidth().testTag("form-reply"),
+          )
         }
         // In the panel's own colour: primary would clash with amber, green and red.
         val onPanel = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = tone.onContainer)

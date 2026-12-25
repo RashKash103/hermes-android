@@ -57,6 +57,7 @@ class DashboardForms(
   /** Where submissions run, so one outlives its form scrolling away or its dashboard closing. */
   private val scope: CoroutineScope? = null,
   private val threads: FormThreads? = null,
+  private val foreground: ForegroundReporter? = null,
   private val send: suspend (sessionId: String, text: String, submissionId: String) -> Unit,
 ) {
   private val statuses = MutableStateFlow<Map<String, FormStatus>>(emptyMap())
@@ -85,6 +86,15 @@ class DashboardForms(
     run(key, submit(sessionId, text, artifacts[key]))
   }
 
+  /** Bumped when a dashboard's forms start a thread of their own, for [threadOf]'s readers. */
+  private val started = MutableStateFlow(0)
+
+  /** The thread [artifactId]'s forms sent to before, on this phone, as it changes. */
+  fun threadOf(artifactId: String): Flow<String?> = started.map { threads?.get(artifactId) }.distinctUntilChanged()
+
+  /** [sessionId] counts as on screen, so it sends this phone no push, until the returned call. */
+  fun onScreen(sessionId: String): () -> Unit = foreground?.cover(sessionId) ?: {}
+
   /** The thread a form sends to: [sessionId], or the one [artifactId]'s forms sent to before. */
   fun threadFor(sessionId: String?, artifactId: String?): String? = sessionId ?: artifactId?.let { threads?.get(it) }
 
@@ -97,6 +107,7 @@ class DashboardForms(
     val created = gateway.call("session.create", createParams()) as? JsonObject
     val id = created?.string("session_id")?.takeIf { it.isNotBlank() } ?: throw java.io.IOException("Hermes didn't start a thread.")
     artifactId?.let { threads?.put(it, id) }
+    started.update { it + 1 }
     return id
   }
 

@@ -35,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -161,76 +162,89 @@ fun ArtifactViewer(given: Artifact, onDismiss: () -> Unit, onOpenThread: (() -> 
   val artifact = feed?.shown ?: given
   var showCode by rememberSaveable { mutableStateOf(false) }
   val context = LocalContext.current
-  Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-    // Edge to edge, so the bars take the viewer's colours: dark icons on a light theme.
-    val view = androidx.compose.ui.platform.LocalView.current
-    val light = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-    androidx.compose.runtime.SideEffect {
-      (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { window ->
-        androidx.core.view.WindowCompat.getInsetsController(window, view).apply {
-          isAppearanceLightStatusBars = light
-          isAppearanceLightNavigationBars = light
+  // Its thread: the one it's open from; else the one Hermes last showed it in; else the one its
+  // forms started on this phone. Its forms send there, and the top bar opens it.
+  val openFrom = LocalArtifactThread.current
+  val forms = LocalDashboardForms.current
+  val opener = LocalThreadOpener.current
+  val started by remember(forms, artifact.id) {
+    artifact.id?.let { id -> forms?.threadOf(id) } ?: kotlinx.coroutines.flow.flowOf(null)
+  }.collectAsState(null)
+  val threadId = openFrom?.id ?: (feed?.kept ?: artifact).thread ?: started
+  val thread = openFrom ?: threadId?.let { id -> ArtifactThread(id, opener?.let { open -> { onDismiss(); open(id) } }) }
+  val toThread = onOpenThread ?: thread?.open
+  androidx.compose.runtime.CompositionLocalProvider(LocalArtifactThread provides thread) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+      // Edge to edge, so the bars take the viewer's colours: dark icons on a light theme.
+      val view = androidx.compose.ui.platform.LocalView.current
+      val light = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+      androidx.compose.runtime.SideEffect {
+        (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { window ->
+          androidx.core.view.WindowCompat.getInsetsController(window, view).apply {
+            isAppearanceLightStatusBars = light
+            isAppearanceLightNavigationBars = light
+          }
         }
       }
-    }
-    Scaffold(
-      topBar = {
-        TopAppBar(
-          title = { Text(artifact.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-          navigationIcon = {
-            IconButton(onClick = onDismiss) { Icon(painterResource(R.drawable.ic_close), "Close") }
-          },
-          actions = {
-            if (feed?.kept?.live != null) RefreshAction(feed)
-            onOpenThread?.let {
-              IconButton(onClick = it, modifier = Modifier.testTag("viewer-thread")) { Icon(painterResource(R.drawable.ic_forum), "Open its thread") }
-            }
-            pins?.let { p ->
-              val pinned = p.isPinned(artifact)
-              // The kept copy, never a filtered view of it.
-              IconButton(onClick = { p.toggle(feed?.kept ?: artifact) }, modifier = Modifier.testTag("viewer-pin")) {
-                Icon(painterResource(if (pinned) R.drawable.ic_keep_off else R.drawable.ic_keep), if (pinned) "Unpin" else "Pin to Threads")
+      Scaffold(
+        topBar = {
+          TopAppBar(
+            title = { Text(artifact.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            navigationIcon = {
+              IconButton(onClick = onDismiss) { Icon(painterResource(R.drawable.ic_close), "Close") }
+            },
+            actions = {
+              if (feed?.kept?.live != null) RefreshAction(feed)
+              toThread?.let {
+                IconButton(onClick = it, modifier = Modifier.testTag("viewer-thread")) { Icon(painterResource(R.drawable.ic_forum), "Open its thread") }
+              }
+              pins?.let { p ->
+                val pinned = p.isPinned(artifact)
+                // The kept copy, never a filtered view of it.
+                IconButton(onClick = { p.toggle(feed?.kept ?: artifact) }, modifier = Modifier.testTag("viewer-pin")) {
+                  Icon(painterResource(if (pinned) R.drawable.ic_keep_off else R.drawable.ic_keep), if (pinned) "Unpin" else "Pin to Threads")
+                }
+              }
+              IconButton(onClick = { showCode = !showCode }, modifier = Modifier.testTag("viewer-code")) {
+                Icon(painterResource(R.drawable.ic_code), if (showCode) "Show rendered" else "Show code")
+              }
+              IconButton(onClick = {
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                  .putExtra(Intent.EXTRA_SUBJECT, artifact.title)
+                  .putExtra(Intent.EXTRA_TEXT, artifact.source)
+                context.startActivity(Intent.createChooser(send, artifact.title))
+              }) { Icon(painterResource(R.drawable.ic_share), "Share") }
+            },
+          )
+        },
+        modifier = Modifier.fillMaxSize(),
+      ) { padding ->
+        Box(Modifier.padding(padding).fillMaxSize()) {
+          if (showCode) {
+            Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) { CodeBlock(artifact.source) }
+          } else if (artifact.source.isEmpty()) {
+            // A kept artifact, still being read from the plugin.
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { androidx.compose.material3.LoadingIndicator() }
+          } else if (artifact.kind == ArtifactKind.Markdown) {
+            // A document renders natively, like a reply: selectable, themed, no WebView.
+            androidx.compose.foundation.text.selection.SelectionContainer {
+              Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp)) {
+                com.mikepenz.markdown.m3.Markdown(
+                  com.mikepenz.markdown.model.rememberMarkdownState(artifact.source, immediate = true),
+                  modifier = Modifier.fillMaxWidth().testTag("artifact-document"),
+                )
               }
             }
-            IconButton(onClick = { showCode = !showCode }, modifier = Modifier.testTag("viewer-code")) {
-              Icon(painterResource(R.drawable.ic_code), if (showCode) "Show rendered" else "Show code")
+          } else if (artifact.kind == ArtifactKind.Dashboard) {
+            val dashboard = remember(artifact.source) { Dashboard.parse(artifact.source) }
+            if (dashboard != null) {
+              DashboardView(dashboard, origin = FormOrigin(artifact.id, dashboard.title ?: artifact.title, refresh = { refresh++ }, thread = artifact.thread), header = feed?.takeIf { it.kept.live != null }?.let { f -> { LiveHeader(f) } })
+            } else {
+              Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) { CodeBlock(artifact.source) }
             }
-            IconButton(onClick = {
-              val send = Intent(Intent.ACTION_SEND).setType("text/plain")
-                .putExtra(Intent.EXTRA_SUBJECT, artifact.title)
-                .putExtra(Intent.EXTRA_TEXT, artifact.source)
-              context.startActivity(Intent.createChooser(send, artifact.title))
-            }) { Icon(painterResource(R.drawable.ic_share), "Share") }
-          },
-        )
-      },
-      modifier = Modifier.fillMaxSize(),
-    ) { padding ->
-      Box(Modifier.padding(padding).fillMaxSize()) {
-        if (showCode) {
-          Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) { CodeBlock(artifact.source) }
-        } else if (artifact.source.isEmpty()) {
-          // A kept artifact, still being read from the plugin.
-          Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { androidx.compose.material3.LoadingIndicator() }
-        } else if (artifact.kind == ArtifactKind.Markdown) {
-          // A document renders natively, like a reply: selectable, themed, no WebView.
-          androidx.compose.foundation.text.selection.SelectionContainer {
-            Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp)) {
-              com.mikepenz.markdown.m3.Markdown(
-                com.mikepenz.markdown.model.rememberMarkdownState(artifact.source, immediate = true),
-                modifier = Modifier.fillMaxWidth().testTag("artifact-document"),
-              )
-            }
-          }
-        } else if (artifact.kind == ArtifactKind.Dashboard) {
-          val dashboard = remember(artifact.source) { Dashboard.parse(artifact.source) }
-          if (dashboard != null) {
-            DashboardView(dashboard, origin = FormOrigin(artifact.id, dashboard.title ?: artifact.title, refresh = { refresh++ }, thread = artifact.thread), header = feed?.takeIf { it.kept.live != null }?.let { f -> { LiveHeader(f) } })
           } else {
-            Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) { CodeBlock(artifact.source) }
+            ArtifactWebView(artifact, Modifier.fillMaxSize())
           }
-        } else {
-          ArtifactWebView(artifact, Modifier.fillMaxSize())
         }
       }
     }

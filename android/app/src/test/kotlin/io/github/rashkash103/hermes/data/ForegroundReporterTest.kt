@@ -12,6 +12,23 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class ForegroundReporterTest {
   @Test
+  fun aFormCoversTheThreadBeneathAndPutsItBack() = runTest {
+    val scope = kotlinx.coroutines.CoroutineScope(coroutineContext + kotlinx.coroutines.Job())
+    val r = ForegroundReporter({}, scope)
+    r.show("thread")
+    val done = r.cover("form")
+    assertEquals(true, r.isShown("form"))
+    done()
+    assertEquals(true, r.isShown("thread"))
+    // Something shown since stays.
+    val again = r.cover("form")
+    r.show("other")
+    again()
+    assertEquals(true, r.isShown("other"))
+    scope.cancel()
+  }
+
+  @Test
   fun repeatsWhileShownAndClearsOnLeaving() = runTest {
     val sent = mutableListOf<String?>()
     val scope = kotlinx.coroutines.CoroutineScope(coroutineContext + kotlinx.coroutines.Job())

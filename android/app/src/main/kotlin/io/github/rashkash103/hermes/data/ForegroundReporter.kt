@@ -41,6 +41,16 @@ class ForegroundReporter(
 
   fun isShown(sessionId: String) = shown.value == sessionId
 
+  /**
+   * [sessionId] is on screen over what was (a dashboard's form over the thread beneath it, say);
+   * the returned call puts back what was, unless something else was shown since.
+   */
+  fun cover(sessionId: String): () -> Unit {
+    val before = shown.value
+    shown.value = sessionId
+    return { shown.compareAndSet(sessionId, before) }
+  }
+
   /** [sessionId] left the screen; another thread shown since is left alone. */
   fun hide(sessionId: String?) {
     shown.compareAndSet(sessionId, null)

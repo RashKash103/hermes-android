@@ -322,7 +322,15 @@ private fun PairedNavigationContent(
       }
     },
   ) {
-    PairedDisplay(shownStack(tab, stacks), switching, pop, push, open, { select(it) }, panes, onUnpair)
+    // An artifact open anywhere (the Library, say) can go to its thread.
+    androidx.compose.runtime.CompositionLocalProvider(
+      io.github.rashkash103.hermes.ui.artifacts.LocalThreadOpener provides { id ->
+        tab = Tab.Threads
+        open(ThreadKey(id))
+      },
+    ) {
+      PairedDisplay(shownStack(tab, stacks), switching, pop, push, open, { select(it) }, panes, onUnpair)
+    }
   }
 }
 
