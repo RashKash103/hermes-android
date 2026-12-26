@@ -19,15 +19,17 @@ The installer is chosen in config only, never discovered: a plugin can't make it
 
 | field | for | |
 | --- | --- | --- |
-| `kind` | all | `mcp`, `plugin`, `hermes` (Hermes' own keys) or `voice` (Hermes' voice settings) |
-| `action` | all | `add`, `remove`, `enable` or `disable`; for a plugin also `keys` (set an installed plugin's keys); for `hermes` only `keys`; for `voice` only `set` |
-| `name` | `mcp`, `plugin` | the server's or plugin's name, as Hermes lists it (`hermes` and `voice` take none) |
+| `kind` | all | `mcp`, `plugin`, `hermes` (Hermes' own keys), `voice` (Hermes' voice settings) or `endpoint` (a custom model endpoint) |
+| `action` | all | `add`, `remove`, `enable` or `disable`; for a plugin also `keys` (set an installed plugin's keys); for `hermes` only `keys`; for `voice` only `set`; for `endpoint` `add` (which also changes one) or `remove` |
+| `name` | `mcp`, `plugin`, `endpoint` | the server's or plugin's name, as Hermes lists it; an endpoint's is 1-32 lower-case letters, digits or `-` (`hermes` and `voice` take none) |
 | `settings` | `voice` `set` | `{"voice.voice_chat_mode": "gpt-live"}`: up to 24 of the settings on `voice_settings.json`, each to one of its choices or a plain voice name (never a path, an address or a command) |
-| `url` | `mcp` `add` | an HTTP MCP server's URL |
+| `url` | `mcp` `add`, `endpoint` `add` | an HTTP MCP server's URL; an endpoint's address, https only, with no user, query or fragment |
+| `label`, `api_mode`, `models`, `context_length` | `endpoint` `add` | optional: its name in the picker (up to 48 characters); `chat_completions`, `anthropic_messages` or `codex_responses` (left out, Hermes works it out); up to 64 model names; 0 or 1024 to 10,000,000 tokens |
+| `clear_key` | `endpoint` `add` | optional: drop the key it has |
 | `command`, `args` | `mcp` `add` | a stdio MCP server's command and arguments (instead of `url`) |
 | `source` | `plugin` `add` | a git URL, or `owner/repo`, to install from |
 | `ref` | `plugin` `add` | optional: a tag, branch or commit |
-| `key` | `mcp` `add` | optional: the server's API key (one line, up to 4 KiB) |
+| `key` | `mcp` `add`, `endpoint` `add` | optional: the server's or endpoint's API key (one line, up to 4 KiB); an endpoint changed without one keeps the one it has |
 | `key_env` | `mcp` `add` with `command` and `key` | optional: the variable the server reads its key from |
 | `keys` | `plugin` `add` (optional), `plugin` `keys`, `hermes` `keys`, `voice` `set` (optional, Hermes' own) | `{"NAME": "value"}`: up to 16, each one line up to 4 KiB |
 
@@ -64,7 +66,7 @@ A key goes no further than the bridge in the clear, and never into the audit log
 - An installer plugin never sees it. The bridge encrypts it with [age](https://age-encryption.org)
   to the post-quantum public key in `HERMES_BRIDGE_KEY_RECIPIENT`, and sends instead:
   - `key_name`: the variable it's stored under, `MCP_<NAME>_API_KEY` (the name in capitals, with
-    `-` and `.` as `_`);
+    `-` and `.` as `_`), or for an endpoint `CUSTOM_ENDPOINT_<NAME>_API_KEY`;
   - `key_age`: the armored ciphertext;
   - `key_fingerprint`: its fingerprint.
 
@@ -82,8 +84,9 @@ allowed prefix are taken, so a stored key can't replace an unrelated variable. W
 `--plugin-keys`, a plugin's keys are taken too, from `secrets/plugins/<plugin>/NAME.age`
 (`secrets..plugins..<plugin>..NAME.age` in a ConfigMap), under any name not on the reserved list.
 With `--hermes-keys`, Hermes' own are taken too, from `secrets/hermes/NAME.age`
-(`secrets..hermes..NAME.age`), only names on `hermes_keys.txt`. A file that doesn't decrypt is
-reported and skipped.
+(`secrets..hermes..NAME.age`), only names on `hermes_keys.txt`. With `--endpoint-keys`, model
+endpoints' keys are taken too, from `secrets/endpoints/NAME.age` (`secrets..endpoints..NAME.age`),
+only `CUSTOM_ENDPOINT_<NAME>_API_KEY`. A file that doesn't decrypt is reported and skipped.
 
 ## Result
 
@@ -102,8 +105,10 @@ message for `failed`.
 whether a change applies now or goes for review:
 
 ```json
-{"installer": "hermes" | "plugin:<name>", "mcp_toggle": false, "keys": true, "voice_keys": true}
+{"installer": "hermes" | "plugin:<name>", "mcp_toggle": false, "keys": true, "voice_keys": true, "endpoints": true}
 ```
+
+`endpoints` is whether the bridge takes `kind: endpoint`; an older one leaves it out.
 
 `keys` is whether a new server may carry a key.
 
@@ -126,6 +131,8 @@ What the bridge calls, in Hermes v1.0.8 (all served in serve mode):
 | `plugin` `enable`/`disable` | `plugins.manage` `{action: toggle, key: name, enable}` |
 | `plugin` `keys` | `plugin.hermes-android.set_plugin_keys` `{name, values}` |
 | `hermes` `keys` | `plugin.hermes-android.set_hermes_keys` `{values}`; Hermes uses a new key from its next restart |
+| `endpoint` `add` | `plugin.hermes-android.set_endpoint` `{name, base_url, label?, api_mode?, models, context_length?, key?, clear_key?}` |
+| `endpoint` `remove` | `plugin.hermes-android.remove_endpoint` `{name}` |
 
 The reload is one-time consent, from the signed request, to reconnecting MCP. The bridge never
 sends `always`, which would turn that confirmation off for good. A plugin is installed without
@@ -163,3 +170,24 @@ installer plugin gets them as they are. The `hermes` installer saves them throug
 `set_voice_settings`, which only the bridge may call, merged into `config.yaml` as Hermes' dashboard
 saves. The app's socket can read `plugin.hermes-android.voice_settings` (no params):
 `{settings: [{key, group, label, value, default, choices?, suggest?, when?, language?}], managed}`.
+
+## Model endpoints
+
+`kind: endpoint` adds, changes or removes a custom model endpoint: a server that speaks OpenAI's
+Chat Completions, Anthropic's Messages or OpenAI's Responses API, beyond Hermes' own providers. The
+user chose this exception to the rule that the phone sets no address. Its limits:
+
+- It is always `providers.app-<name>` in Hermes' `config.yaml`, the shape Hermes' dashboard writes,
+  so it can never take over one of Hermes' own providers.
+- Its address is https, with no user, query or fragment.
+- Its key is kept only as `CUSTOM_ENDPOINT_<NAME>_API_KEY` (in Hermes' `.env`, or sealed for an
+  installer plugin), which only that entry's `key_env` reads; no plugin may take that prefix
+  (`reserved_env.txt`), and Hermes keeps every `key_env` variable out of its terminal. A key never
+  follows an endpoint to another host: a change of host needs the key again, or `clear_key`.
+- Models are optional: Hermes asks the endpoint for its list (`/v1/models`) when the picker
+  refreshes (`model.options` with `refresh: true`), and adds the typed ones to it.
+
+The `hermes` installer saves through the plugin's `set_endpoint` and `remove_endpoint`, which only
+the bridge may call. The app's socket can read `plugin.hermes-android.endpoints` (no params):
+`{endpoints: [{id, name, label, base_url, api_mode, models, context_length, key: {set, fingerprint?}, editable}], managed}`,
+every endpoint Hermes has; only the phone's own (`editable`) can be changed from it.

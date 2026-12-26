@@ -18,9 +18,10 @@ import sys
 
 NAME = re.compile(r"^[A-Z][A-Z0-9_]{2,}$")
 SKIP = {"tests", "plugin-catalog", "node_modules", ".venv", "venv", "website", "docs"}
-# The process, its interpreters and tools: never a plugin's key.
+# The process, its interpreters and tools: never a plugin's key. CUSTOM_ENDPOINT_* holds the keys of
+# the model endpoints the phone adds (endpoints.py).
 STATIC = """
-HERMES_* MCP_* LD_* DYLD_* PYTHON* PIP_* UV_* CONDA_* NODE_* NPM_* GIT_* XDG_* SSL_* OPENSSL_*
+HERMES_* MCP_* CUSTOM_ENDPOINT_* LD_* DYLD_* PYTHON* PIP_* UV_* CONDA_* NODE_* NPM_* GIT_* XDG_* SSL_* OPENSSL_*
 KUBERNETES_* AGE_* SSH_* SUDO_* LC_* GNUPG* PLAYWRIGHT_* LESS* CURL_* REQUESTS_* GRPC_* GODEBUG*
 PATH HOME USER LOGNAME SHELL PWD OLDPWD TERM TZ TMPDIR TEMP TMP LANG LANGUAGE HOSTNAME EDITOR
 VISUAL PAGER BROWSER DISPLAY VIRTUAL_ENV HTTP_PROXY HTTPS_PROXY NO_PROXY ALL_PROXY FTP_PROXY

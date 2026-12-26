@@ -900,6 +900,24 @@ def set_hermes_keys(params=None, **kw) -> dict:
     return mod.set_hermes_keys(params, **kw)
 
 
+def endpoints(params=None, **kw) -> dict:
+    """``plugin.hermes-android.endpoints``: endpoints.endpoints, Hermes' custom model endpoints."""
+    mod = _submodule("endpoints")
+    return mod.endpoints(params, **kw)
+
+
+def set_endpoint(params=None, **kw) -> dict:
+    """``plugin.hermes-android.set_endpoint``: endpoints.set_endpoint, for the bridge alone."""
+    mod = _submodule("endpoints")
+    return mod.set_endpoint(params, **kw)
+
+
+def remove_endpoint(params=None, **kw) -> dict:
+    """``plugin.hermes-android.remove_endpoint``: endpoints.remove_endpoint, for the bridge alone."""
+    mod = _submodule("endpoints")
+    return mod.remove_endpoint(params, **kw)
+
+
 def install(params=None, **kw) -> dict:
     """``plugin.hermes-android.install``: install.install, the bridge's installer."""
     mod = _submodule("install")
@@ -1404,6 +1422,9 @@ def register(ctx) -> None:
     ctx.register_rpc("voice_settings", voice_settings)
     ctx.register_rpc("approval_rules", approval_rules)
     ctx.register_rpc("set_voice_settings", set_voice_settings)
+    ctx.register_rpc("endpoints", endpoints)
+    ctx.register_rpc("set_endpoint", set_endpoint)
+    ctx.register_rpc("remove_endpoint", remove_endpoint)
     ctx.register_rpc("install", install)
     ctx.register_system_prompt_section("hermes-android", prompt_section, max_chars=2500)
     # Only where the app can show it: gateway sessions run with the CLI's toolsets.

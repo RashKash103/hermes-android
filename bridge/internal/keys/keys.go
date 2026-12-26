@@ -118,7 +118,11 @@ func Decrypt(ids []age.Identity, armored []byte) (string, error) {
 // With hermesKey, Hermes' own keys are taken too: secrets/hermes/<NAME>.age (secrets..hermes..<NAME>.age),
 // when hermesKey(NAME) allows it (hermesplugin.HermesKeyName: the fixed list of provider keys the
 // phone may set).
-func DecryptDir(identityFile, dir string, prefixes []string, pluginKey, hermesKey func(string) error, out io.Writer, errs io.Writer) (int, error) {
+//
+// With endpointKey, the keys of the model endpoints the phone adds are taken too:
+// secrets/endpoints/<NAME>.age (secrets..endpoints..<NAME>.age), when endpointKey(NAME) allows it
+// (hermesplugin.EndpointKeyName: CUSTOM_ENDPOINT_<NAME>_API_KEY only).
+func DecryptDir(identityFile, dir string, prefixes []string, pluginKey, hermesKey, endpointKey func(string) error, out io.Writer, errs io.Writer) (int, error) {
 	f, err := os.Open(identityFile) //nolint:gosec // the operator names this file on the command line
 	if err != nil {
 		return 0, err
@@ -154,6 +158,9 @@ func DecryptDir(identityFile, dir string, prefixes []string, pluginKey, hermesKe
 		}
 		if len(segs) == 3 && segs[0] == "secrets" && segs[1] == "hermes" {
 			allowed = hermesKey != nil && hermesKey(name) == nil
+		}
+		if len(segs) == 3 && segs[0] == "secrets" && segs[1] == "endpoints" {
+			allowed = endpointKey != nil && endpointKey(name) == nil
 		}
 		if !ValidName(name) || !allowed || seen[name] {
 			fmt.Fprintf(errs, "skipping %s: not an allowed key name\n", file)

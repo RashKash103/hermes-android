@@ -46,6 +46,10 @@ Before pushing, `scripts/ci-local.sh` runs all of CI here, the e2e on an emulato
   alone too. Never add an address (`*_URL`), a switch, `AUXILIARY_*` (the approval judge),
   `HERMES_*`, a GitHub or Google account credential, a messaging token or Hermes' own access to it,
   and add any other name only when the user asks.
+- The one address the phone may set is a custom model endpoint's, as the user chose
+  (contract/installer.md, `endpoints.py`): https only, always `providers.app-<name>` so it can't
+  replace one of Hermes' own providers, its key only as `CUSTOM_ENDPOINT_<NAME>_API_KEY`, and never
+  sent to a host it wasn't entered for. Saving one (`set_endpoint`) is the bridge's alone.
 - Tasker's plugin receiver (`TaskerFireReceiver`) is exported, as Tasker needs: it sends a message
   only for an action carrying this app's signature (`TaskerSigner`), and answers only a run waiting
   on its random id (docs/tasker.md). Hermes runs only the Tasker tasks the user listed by name.

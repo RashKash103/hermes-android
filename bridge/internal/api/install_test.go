@@ -393,3 +393,92 @@ func TestVoiceSettings(t *testing.T) {
 		t.Fatalf("the audit doesn't say what changed: %+v", log)
 	}
 }
+
+// A model endpoint: added, changed and removed through Hermes, at an https address only, its key
+// saved by Hermes and never logged; sealed as CUSTOM_ENDPOINT_<NAME>_API_KEY for an installer plugin.
+func TestModelEndpoints(t *testing.T) {
+	e := newEnv(t)
+	d := e.pair("phone")
+	add := map[string]any{"kind": "endpoint", "action": "add", "name": "box", "url": "https://ai.example.org/v1", "label": "My box",
+		"api_mode": "chat_completions", "models": []string{"qwen3"}, "context_length": 32768, "key": "sk-box-1"}
+	if res, body := d.doApproval("POST", "/v1/hermes/install", add); res.StatusCode != http.StatusOK {
+		t.Fatalf("%d %s", res.StatusCode, body)
+	}
+	if e.fake.EndpointKey("box") != "sk-box-1" {
+		t.Fatal("Hermes didn't keep the key")
+	}
+	// An edit without a key keeps it; moving it to another host without one is refused by Hermes.
+	edit := map[string]any{"kind": "endpoint", "action": "add", "name": "box", "url": "https://ai.example.org/v2"}
+	if res, body := d.doApproval("POST", "/v1/hermes/install", edit); res.StatusCode != http.StatusOK || e.fake.EndpointKey("box") != "sk-box-1" {
+		t.Fatalf("%d %s", res.StatusCode, body)
+	}
+	move := map[string]any{"kind": "endpoint", "action": "add", "name": "box", "url": "https://elsewhere.example/v1"}
+	if res, body := d.doApproval("POST", "/v1/hermes/install", move); res.StatusCode != http.StatusConflict || !strings.Contains(string(body), "another address") {
+		t.Fatalf("moved with its key: %d %s", res.StatusCode, body)
+	}
+	for _, bad := range []map[string]any{
+		{"kind": "endpoint", "action": "add", "name": "box", "url": "http://ai.example.org/v1"},
+		{"kind": "endpoint", "action": "add", "name": "box", "url": "https://u:p@ai.example.org/v1"},
+		{"kind": "endpoint", "action": "add", "name": "box", "url": "https://ai.example.org/v1?key=x"},
+		{"kind": "endpoint", "action": "add", "name": "anthropic/x", "url": "https://ai.example.org/v1"},
+		{"kind": "endpoint", "action": "add", "name": "Box", "url": "https://ai.example.org/v1"},
+		{"kind": "endpoint", "action": "add", "name": "box"},
+		{"kind": "endpoint", "action": "add", "name": "box", "url": "https://a.example", "api_mode": "bedrock_converse"},
+		{"kind": "endpoint", "action": "add", "name": "box", "url": "https://a.example", "models": []string{"a b"}},
+		{"kind": "endpoint", "action": "add", "name": "box", "url": "https://a.example", "context_length": 10},
+		{"kind": "endpoint", "action": "add", "name": "box", "url": "https://a.example", "key": "k", "clear_key": true},
+		{"kind": "endpoint", "action": "add", "name": "box", "url": "https://a.example", "key_env": "OPENAI_API_KEY", "key": "k"},
+		{"kind": "endpoint", "action": "add", "name": "box", "url": "https://a.example", "keys": map[string]string{"OPENAI_API_KEY": "k"}},
+		{"kind": "endpoint", "action": "add", "name": "box", "url": "https://a.example", "command": "sh"},
+		{"kind": "endpoint", "action": "remove", "name": "box", "url": "https://a.example"},
+		{"kind": "endpoint", "action": "keys", "name": "box"},
+		{"kind": "mcp", "action": "add", "name": "x", "url": "https://a.example", "models": []string{"m"}},
+	} {
+		if res, body := d.doApproval("POST", "/v1/hermes/install", bad); res.StatusCode != http.StatusBadRequest {
+			t.Fatalf("%v: %d %s", bad, res.StatusCode, body)
+		}
+	}
+	if res, body := d.doApproval("POST", "/v1/hermes/install", map[string]any{"kind": "endpoint", "action": "remove", "name": "box"}); res.StatusCode != http.StatusOK {
+		t.Fatalf("remove: %d %s", res.StatusCode, body)
+	}
+	if e.fake.EndpointKey("box") != "" {
+		t.Fatal("the endpoint is still there")
+	}
+	log, _ := e.store.AuditLog(context.Background(), 50)
+	found := false
+	for _, a := range log {
+		if strings.Contains(a.Detail, "sk-box-1") {
+			t.Fatalf("audit holds a key: %s", a.Detail)
+		}
+		found = found || a.RequestID == "Model endpoint box" && strings.Contains(a.Detail, "https://ai.example.org/v1") &&
+			strings.Contains(a.Detail, keys.Fingerprint("sk-box-1")) && strings.Contains(a.Detail, "models: qwen3")
+	}
+	if !found {
+		t.Fatalf("the audit doesn't say what changed: %+v", log)
+	}
+
+	// Through an installer plugin: the key goes only sealed, under the endpoint's own name.
+	id, _ := age.GenerateHybridIdentity()
+	e.api.Installer = &installer.Plugin{ID: "config-repo", Dialer: &gateway.Dialer{Control: &gateway.Control{SocketPath: e.fake.SocketPath()}}, Recipient: id.Recipient()}
+	if res, body := d.doApproval("POST", "/v1/hermes/install", add); res.StatusCode != http.StatusOK {
+		t.Fatalf("%d %s", res.StatusCode, body)
+	}
+	reqs := e.fake.InstallRequests()
+	sent := reqs[len(reqs)-1]
+	if strings.Contains(sent, "sk-box-1") || strings.Contains(sent, `"key":`) {
+		t.Fatalf("the plugin saw the key: %s", sent)
+	}
+	var got installer.Request
+	_ = json.Unmarshal([]byte(sent), &got)
+	if got.KeyName != "CUSTOM_ENDPOINT_BOX_API_KEY" || got.KeyFingerprint != keys.Fingerprint("sk-box-1") || got.URL != "https://ai.example.org/v1" ||
+		got.Label != "My box" || got.APIMode != "chat_completions" || len(got.Models) != 1 || got.ContextLength != 32768 {
+		t.Fatalf("plugin got %+v", got)
+	}
+	r, err := age.Decrypt(armor.NewReader(strings.NewReader(got.KeyAge)), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain, _ := io.ReadAll(r); string(plain) != "sk-box-1" {
+		t.Fatalf("decrypted %q", plain)
+	}
+}

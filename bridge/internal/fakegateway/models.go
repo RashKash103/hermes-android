@@ -48,7 +48,7 @@ func providerOf(model string) string {
 	return ""
 }
 
-func (s *Server) modelOptions(sessionID string) (any, *rpcError) {
+func (s *Server) modelOptions(sessionID string, refresh bool) (any, *rpcError) {
 	model, provider := defaultModel, defaultProvider
 	if sessionID != "" {
 		s.mu.Lock()
@@ -68,6 +68,10 @@ func (s *Server) modelOptions(sessionID string) (any, *rpcError) {
 			row[k] = v
 		}
 		row["is_current"] = p["slug"] == provider
+		rows = append(rows, row)
+	}
+	for _, row := range s.endpointRows(refresh) {
+		row["is_current"] = row["slug"] == provider
 		rows = append(rows, row)
 	}
 	return map[string]any{"model": model, "provider": provider, "providers": rows}, nil
@@ -109,6 +113,9 @@ func (s *Server) pickModelLocked(sess *session, payload json.RawMessage) (map[st
 	}
 	model := p["model"]
 	provider := providerOf(model)
+	if provider == "" {
+		provider = s.endpointOf(model)
+	}
 	if provider == "" || (p["provider"] != "" && p["provider"] != provider) || model == "fake-model-old" {
 		return nil, refusal("model_resolution_failed", nil)
 	}

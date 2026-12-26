@@ -1,0 +1,162 @@
+package fakegateway
+
+import (
+	"encoding/json"
+	"strings"
+
+	"github.com/RashKash103/hermes-android/bridge/internal/hermesplugin"
+	"github.com/RashKash103/hermes-android/bridge/internal/keys"
+)
+
+// The fake's custom model endpoints, as the hermes-android plugin's endpoints.py keeps them in
+// Hermes' providers: one written by hand on Hermes' side, and those the phone adds (app-<name>).
+// A refreshed model.options "discovers" a model for an endpoint with none typed, as Hermes asks
+// the endpoint's /v1/models.
+
+type fakeEndpoint struct {
+	ID, Label, URL, APIMode string
+	Models                  []string
+	Context                 int
+	Key                     string
+}
+
+func (a *adminState) initEndpoints() {
+	if a.endpoints == nil {
+		a.endpoints = []fakeEndpoint{{ID: "my-proxy", Label: "My proxy", URL: "https://llm.example.com/v1", Models: []string{"proxy-large"}, Key: "hand-set"}}
+	}
+}
+
+// EndpointKey is the key Hermes keeps for the phone's endpoint name, for tests.
+func (s *Server) EndpointKey(name string) string {
+	s.admin.mu.Lock()
+	defer s.admin.mu.Unlock()
+	s.admin.initEndpoints()
+	for _, e := range s.admin.endpoints {
+		if e.ID == hermesplugin.EndpointPrefix+name {
+			return e.Key
+		}
+	}
+	return ""
+}
+
+func (e fakeEndpoint) models(refresh bool) []string {
+	if len(e.Models) == 0 && refresh {
+		return []string{strings.TrimPrefix(e.ID, hermesplugin.EndpointPrefix) + "-chat"}
+	}
+	return e.Models
+}
+
+// endpointRows are model.options' rows for the endpoints, after the fake's own providers.
+func (s *Server) endpointRows(refresh bool) []map[string]any {
+	s.admin.mu.Lock()
+	defer s.admin.mu.Unlock()
+	s.admin.initEndpoints()
+	rows := []map[string]any{}
+	for _, e := range s.admin.endpoints {
+		m := e.models(refresh || s.admin.refreshed[e.ID])
+		if refresh {
+			if s.admin.refreshed == nil {
+				s.admin.refreshed = map[string]bool{}
+			}
+			s.admin.refreshed[e.ID] = true
+		}
+		rows = append(rows, map[string]any{"slug": e.ID, "name": e.Label, "models": m, "total_models": len(m), "authenticated": true, "auth_type": "api_key"})
+	}
+	return rows
+}
+
+// endpointOf is the endpoint serving model, if one does.
+func (s *Server) endpointOf(model string) string {
+	for _, row := range s.endpointRows(false) {
+		for _, m := range row["models"].([]string) {
+			if m == model {
+				return row["slug"].(string)
+			}
+		}
+	}
+	return ""
+}
+
+func (a *adminState) endpointCall(method string, params json.RawMessage) (any, bool) {
+	a.initEndpoints()
+	switch method {
+	case "plugin.hermes-android.endpoints":
+		rows := []map[string]any{}
+		for _, e := range a.endpoints {
+			mine := strings.HasPrefix(e.ID, hermesplugin.EndpointPrefix)
+			key := map[string]any{"set": e.Key != ""}
+			if mine && e.Key != "" {
+				key["fingerprint"] = keys.Fingerprint(e.Key)
+			}
+			name := e.ID
+			if mine {
+				name = strings.TrimPrefix(e.ID, hermesplugin.EndpointPrefix)
+			}
+			rows = append(rows, map[string]any{"id": e.ID, "name": name, "label": e.Label, "base_url": e.URL, "api_mode": e.APIMode,
+				"models": append([]string{}, e.Models...), "context_length": e.Context, "key": key, "editable": mine})
+		}
+		return map[string]any{"endpoints": rows, "managed": false}, true
+	case "plugin.hermes-android.set_endpoint":
+		var p struct {
+			Name     string   `json:"name"`
+			Label    string   `json:"label"`
+			BaseURL  string   `json:"base_url"`
+			APIMode  string   `json:"api_mode"`
+			Models   []string `json:"models"`
+			Context  int      `json:"context_length"`
+			Key      *string  `json:"key"`
+			ClearKey bool     `json:"clear_key"`
+		}
+		if json.Unmarshal(params, &p) != nil || hermesplugin.EndpointName(p.Name) != nil || !strings.HasPrefix(p.BaseURL, "https://") {
+			return map[string]any{"error": "Not an endpoint the phone may set."}, true
+		}
+		id := hermesplugin.EndpointPrefix + p.Name
+		e := fakeEndpoint{ID: id, Label: p.Label, URL: p.BaseURL, APIMode: p.APIMode, Models: p.Models, Context: p.Context}
+		if e.Label == "" {
+			e.Label = p.Name
+		}
+		i := -1
+		for j, old := range a.endpoints {
+			if old.ID == id {
+				i = j
+			}
+		}
+		if i >= 0 && a.endpoints[i].Key != "" && p.Key == nil && !p.ClearKey && host(a.endpoints[i].URL) != host(p.BaseURL) {
+			return map[string]any{"error": "Its key was entered for another address. Enter the key for the new one, or clear it."}, true
+		}
+		switch {
+		case p.Key != nil:
+			e.Key = *p.Key
+		case i >= 0 && !p.ClearKey:
+			e.Key = a.endpoints[i].Key
+		}
+		if i >= 0 {
+			a.endpoints[i] = e
+		} else {
+			a.endpoints = append(a.endpoints, e)
+		}
+		return map[string]any{"saved": id}, true
+	case "plugin.hermes-android.remove_endpoint":
+		var p struct {
+			Name string `json:"name"`
+		}
+		_ = json.Unmarshal(params, &p)
+		id := hermesplugin.EndpointPrefix + p.Name
+		for j, e := range a.endpoints {
+			if e.ID == id && hermesplugin.EndpointName(p.Name) == nil {
+				a.endpoints = append(a.endpoints[:j], a.endpoints[j+1:]...)
+				return map[string]any{"removed": id}, true
+			}
+		}
+		return map[string]any{"error": "Hermes has no endpoint " + p.Name + "."}, true
+	}
+	return nil, false
+}
+
+func host(u string) string {
+	rest := strings.TrimPrefix(u, "https://")
+	if i := strings.IndexByte(rest, '/'); i >= 0 {
+		rest = rest[:i]
+	}
+	return strings.ToLower(rest)
+}

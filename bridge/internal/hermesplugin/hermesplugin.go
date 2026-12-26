@@ -19,7 +19,7 @@ import (
 // Name is the plugin's directory and manifest name, and what plugins.enabled lists.
 const Name = "hermes-android"
 
-//go:embed hermes-android/plugin.yaml hermes-android/__init__.py hermes-android/admin.py hermes-android/catalog.py hermes-android/images.py hermes-android/inputs.py hermes-android/install.py hermes-android/keys.py hermes-android/matrixfix.py hermes-android/pet.py hermes-android/phone.py hermes-android/pictures.py hermes-android/previews.py hermes-android/progress.py hermes-android/pull_requests.py hermes-android/refresh.py hermes-android/temporary.py hermes-android/reserved_env.txt hermes-android/hermes_keys.txt hermes-android/voice.py hermes-android/voice_settings.py hermes-android/voice_settings.json hermes-android/turtle_pet.png
+//go:embed hermes-android/plugin.yaml hermes-android/__init__.py hermes-android/admin.py hermes-android/catalog.py hermes-android/endpoints.py hermes-android/images.py hermes-android/inputs.py hermes-android/install.py hermes-android/keys.py hermes-android/matrixfix.py hermes-android/pet.py hermes-android/phone.py hermes-android/pictures.py hermes-android/previews.py hermes-android/progress.py hermes-android/pull_requests.py hermes-android/refresh.py hermes-android/temporary.py hermes-android/reserved_env.txt hermes-android/hermes_keys.txt hermes-android/voice.py hermes-android/voice_settings.py hermes-android/voice_settings.json hermes-android/turtle_pet.png
 var files embed.FS
 
 // Install writes the plugin to dir/hermes-android, replacing what was there. Only this UID can
@@ -202,4 +202,36 @@ func VoiceSettingValue(key, value string) error {
 		return nil
 	}
 	return fmt.Errorf("%q isn't one of the voice settings the phone may change", key)
+}
+
+// EndpointPrefix is the providers: key prefix of a model endpoint the phone adds (endpoints.py),
+// so one can never take over one of Hermes' own providers.
+const EndpointPrefix = "app-"
+
+var (
+	endpointName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
+	endpointKey  = regexp.MustCompile(`^CUSTOM_ENDPOINT_[A-Z0-9][A-Z0-9_]{0,31}_API_KEY$`)
+)
+
+// EndpointName says whether name can name a model endpoint the phone adds: 1-32 lower-case
+// letters, digits or '-'.
+func EndpointName(name string) error {
+	if !endpointName.MatchString(name) {
+		return fmt.Errorf("an endpoint's name is 1-32 lower-case letters, digits or '-'")
+	}
+	return nil
+}
+
+// EndpointKeyEnv is the variable a model endpoint's key is kept under: CUSTOM_ENDPOINT_<NAME>_API_KEY,
+// read only through that endpoint's key_env (endpoints.py).
+func EndpointKeyEnv(name string) string {
+	return "CUSTOM_ENDPOINT_" + strings.ToUpper(strings.ReplaceAll(name, "-", "_")) + "_API_KEY"
+}
+
+// EndpointKeyName says whether a key may be stored under name as a model endpoint's key.
+func EndpointKeyName(name string) error {
+	if !endpointKey.MatchString(name) {
+		return fmt.Errorf("%s isn't a model endpoint's key", name)
+	}
+	return nil
 }

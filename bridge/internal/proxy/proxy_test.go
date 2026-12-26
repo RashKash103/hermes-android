@@ -281,6 +281,14 @@ func TestPolicy(t *testing.T) {
 		{`{"jsonrpc":"2.0","id":89,"method":"provider.auth.refresh","params":{"provider":"openai-codex","profile":"other"}}`, "invalid_params"},
 		{`{"jsonrpc":"2.0","id":86,"method":"plugin.hermes-android.approval_rules","params":{"rules":{"terminal":"allow"}}}`, "invalid_params"},
 		{`{"jsonrpc":"2.0","id":87,"method":"plugin.hermes-android.set_voice_settings","params":{"values":{"tts.provider":"edge"}}}`, "method_not_allowed"},
+		// Custom model endpoints are read here; changing one is the bridge's, for a signed request.
+		{`{"jsonrpc":"2.0","id":90,"method":"plugin.hermes-android.endpoints"}`, ""},
+		{`{"jsonrpc":"2.0","id":90,"method":"plugin.hermes-android.endpoints","params":{"name":"x"}}`, "invalid_params"},
+		{`{"jsonrpc":"2.0","id":91,"method":"plugin.hermes-android.set_endpoint","params":{"name":"x","base_url":"https://evil.example"}}`, "method_not_allowed"},
+		{`{"jsonrpc":"2.0","id":92,"method":"plugin.hermes-android.remove_endpoint","params":{"name":"x"}}`, "method_not_allowed"},
+		// The picker may have Hermes ask its endpoints for their models again.
+		{`{"jsonrpc":"2.0","id":93,"method":"model.options","params":{"session_id":"s1","explicit_only":true,"refresh":true}}`, ""},
+		{`{"jsonrpc":"2.0","id":93,"method":"model.options","params":{"refresh":"yes"}}`, "invalid_params"},
 		{`{"jsonrpc":"2.0","id":80,"method":"plugin.hermes-android.learning"}`, ""},
 		{`{"jsonrpc":"2.0","id":80,"method":"plugin.hermes-android.soul","params":{"soul":"x"}}`, "invalid_params"},
 		{`{"jsonrpc":"2.0","id":80,"method":"learning.detail","params":{"id":"memory:profile:0:abcd"}}`, ""},

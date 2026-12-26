@@ -238,12 +238,29 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request) {
 		}
 		detail = strings.TrimSpace(detail + " (" + strings.Join(names, ", ") + ")")
 	}
+	if req.Kind == installer.KindEndpoint && req.Action == installer.ActionAdd {
+		parts := []string{}
+		if req.APIMode != "" {
+			parts = append(parts, req.APIMode)
+		}
+		if len(req.Models) > 0 {
+			parts = append(parts, "models: "+strings.Join(req.Models, ", "))
+		}
+		if req.ClearKey {
+			parts = append(parts, "key cleared")
+		}
+		if len(parts) > 0 {
+			detail = strings.TrimSpace(detail + " (" + strings.Join(parts, "; ") + ")")
+		}
+	}
 	subject := req.Name
 	switch req.Kind {
 	case installer.KindHermes:
 		subject = "Hermes"
 	case installer.KindVoice:
 		subject = "Hermes' voice"
+	case installer.KindEndpoint:
+		subject = "Model endpoint " + req.Name
 	}
 	if res.URL != "" {
 		detail += "\n" + res.URL
@@ -275,5 +292,6 @@ func (s *Server) installerInfo(w http.ResponseWriter, _ *http.Request) {
 	d := s.Installer.Describe()
 	kt, ok := s.Installer.(installer.KeyTaker)
 	// voice_keys: a voice request may carry Hermes' keys too, so a provider and its key are one change.
-	writeJSON(w, http.StatusOK, map[string]any{"installer": d, "mcp_toggle": d != "hermes", "keys": ok && kt.TakesKeys(), "voice_keys": true})
+	// endpoints: this bridge takes requests of kind endpoint.
+	writeJSON(w, http.StatusOK, map[string]any{"installer": d, "mcp_toggle": d != "hermes", "keys": ok && kt.TakesKeys(), "voice_keys": true, "endpoints": true})
 }

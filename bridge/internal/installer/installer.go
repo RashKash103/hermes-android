@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"sort"
 	"strings"
@@ -31,6 +32,10 @@ const (
 	// KindVoice is Hermes' voice settings (ActionSet only, no name): those on voice_settings.json,
 	// each to one of its choices or a plain voice name (hermesplugin.VoiceSettingValue).
 	KindVoice = "voice"
+	// KindEndpoint is a model endpoint the phone adds (ActionAdd, which also edits one, or
+	// ActionRemove): providers.app-<name> in Hermes' config, at an https address, with its key
+	// kept as CUSTOM_ENDPOINT_<NAME>_API_KEY (hermesplugin.EndpointKeyEnv).
+	KindEndpoint = "endpoint"
 
 	ActionAdd     = "add"
 	ActionRemove  = "remove"
@@ -82,6 +87,13 @@ type Request struct {
 	// Settings are KindVoice's changes, {"voice.voice_chat_mode": "gpt-live"}: never secret, so an
 	// installer plugin receives them as they are.
 	Settings map[string]string `json:"settings,omitempty"`
+	// A model endpoint's (KindEndpoint) settings: never secret. URL is its address and Key its
+	// key; an edit without a key keeps the one it has, unless ClearKey.
+	Label         string   `json:"label,omitempty"`
+	APIMode       string   `json:"api_mode,omitempty"`
+	Models        []string `json:"models,omitempty"`
+	ContextLength int      `json:"context_length,omitempty"`
+	ClearKey      bool     `json:"clear_key,omitempty"`
 }
 
 // SealedKey is one key, encrypted with age to the configured public key, with its fingerprint
@@ -117,6 +129,12 @@ func (r Request) Validate() error {
 	if r.Kind == KindHermes {
 		return r.validateHermesKeys()
 	}
+	if r.Kind == KindEndpoint {
+		return r.validateEndpoint()
+	}
+	if r.Label != "" || r.APIMode != "" || len(r.Models) > 0 || r.ContextLength != 0 || r.ClearKey {
+		return errors.New("label, api_mode, models, context_length and clear_key are for endpoints")
+	}
 	if r.Kind == KindVoice {
 		return r.validateVoice()
 	}
@@ -124,7 +142,7 @@ func (r Request) Validate() error {
 		return errors.New("settings are for voice")
 	}
 	if r.Kind != KindMCP && r.Kind != KindPlugin {
-		return errors.New("kind must be mcp, plugin, hermes or voice")
+		return errors.New("kind must be mcp, plugin, hermes, voice or endpoint")
 	}
 	switch r.Action {
 	case ActionAdd, ActionRemove, ActionEnable, ActionDisable, ActionKeys:
@@ -263,6 +281,81 @@ func (r Request) validateVoice() error {
 	return nil
 }
 
+// Limits of a model endpoint (endpoints.py holds the same).
+const (
+	MaxEndpointModels = 64
+	minContext        = 1024
+	maxContext        = 10_000_000
+)
+
+var (
+	modelName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$`)
+	apiModes  = map[string]bool{"": true, "chat_completions": true, "anthropic_messages": true, "codex_responses": true}
+)
+
+// EndpointURL says whether u can be a model endpoint's address: https, with a host and no user,
+// query or fragment, so a key never rides in it and Hermes' conversations go only where intended.
+func EndpointURL(u string) error {
+	if u == "" || len(u) > 512 || strings.ContainsAny(u, " \t\r\n") {
+		return errors.New("the address must be one line, up to 512 characters")
+	}
+	p, err := url.Parse(u)
+	if err != nil || p.Scheme != "https" || p.Hostname() == "" || p.Opaque != "" {
+		return errors.New("the address must start with https://")
+	}
+	if p.User != nil || p.RawQuery != "" || p.Fragment != "" || strings.ContainsAny(u, "@?#") {
+		return errors.New("the address can't carry a user, a query or a fragment")
+	}
+	return nil
+}
+
+// validateEndpoint checks a request for a model endpoint: add (or edit) with its address, or remove.
+func (r Request) validateEndpoint() error {
+	if r.Command != "" || len(r.Args) > 0 || r.Source != "" || r.Ref != "" || r.KeyEnv != "" || len(r.Keys) > 0 || len(r.Settings) > 0 {
+		return errors.New("an endpoint takes only its name, address, label, API, models, context length and key")
+	}
+	if err := hermesplugin.EndpointName(r.Name); err != nil {
+		return err
+	}
+	switch r.Action {
+	case ActionRemove:
+		if r.URL != "" || r.Key != "" || r.Label != "" || r.APIMode != "" || len(r.Models) > 0 || r.ContextLength != 0 || r.ClearKey {
+			return errors.New("remove takes only a name")
+		}
+		return nil
+	case ActionAdd:
+	default:
+		return errors.New("an endpoint is added (or changed) or removed")
+	}
+	if err := EndpointURL(r.URL); err != nil {
+		return err
+	}
+	if len(r.Label) > 48 || strings.ContainsFunc(r.Label, func(c rune) bool { return c < ' ' || c == 0x7f }) {
+		return errors.New("the label must be one line, up to 48 characters")
+	}
+	if !apiModes[r.APIMode] {
+		return errors.New("api_mode must be chat_completions, anthropic_messages or codex_responses, or left out")
+	}
+	if len(r.Models) > MaxEndpointModels {
+		return fmt.Errorf("up to %d models", MaxEndpointModels)
+	}
+	for _, m := range r.Models {
+		if !modelName.MatchString(m) {
+			return fmt.Errorf("%q isn't a model's name", m)
+		}
+	}
+	if r.ContextLength != 0 && (r.ContextLength < minContext || r.ContextLength > maxContext) {
+		return errors.New("context_length is 0 (Hermes finds it) or 1024 to 10,000,000")
+	}
+	if r.Key != "" && (len(r.Key) > keys.MaxValue || strings.ContainsAny(r.Key, "\r\n")) {
+		return errors.New("the key is too long, or spans lines")
+	}
+	if r.Key != "" && r.ClearKey {
+		return errors.New("send a key or clear it, not both")
+	}
+	return nil
+}
+
 // KeyTaker is an Installer that says whether requests may carry a key.
 type KeyTaker interface{ TakesKeys() bool }
 
@@ -311,7 +404,11 @@ func (p *Plugin) Install(ctx context.Context, r Request) (Result, error) {
 		if err != nil {
 			return Result{}, err
 		}
-		r.KeyName, r.KeyAge, r.KeyFingerprint, r.Key = keys.EnvName(r.Name), sealed, keys.Fingerprint(r.Key), ""
+		name := keys.EnvName(r.Name)
+		if r.Kind == KindEndpoint {
+			name = hermesplugin.EndpointKeyEnv(r.Name)
+		}
+		r.KeyName, r.KeyAge, r.KeyFingerprint, r.Key = name, sealed, keys.Fingerprint(r.Key), ""
 	}
 	if len(r.Keys) > 0 {
 		if p.Recipient == nil {

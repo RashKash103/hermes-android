@@ -149,7 +149,7 @@ var paramShapes = map[string]shape{
 	"rollback.diff":             {"session_id": str, "hash": str},
 	"config.get":                {"session_id": str, "key": str},
 	"config.set":                {"session_id": str, "key": str, "value": scalar},
-	"model.options":             {"session_id": str, "explicit_only": boolean},
+	"model.options":             {"session_id": str, "explicit_only": boolean, "refresh": boolean},
 	"provider.auth.refresh":     {"provider": str},
 	"projects.list":             {},
 	"projects.tree":             {"preview_limit": num},

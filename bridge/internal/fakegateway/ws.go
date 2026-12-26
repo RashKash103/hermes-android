@@ -781,11 +781,12 @@ func (s *Server) dispatch(c *conn, method string, params json.RawMessage) (any, 
 	case "model.options":
 		var p struct {
 			SessionID string `json:"session_id"`
+			Refresh   bool   `json:"refresh"`
 		}
 		if e := decode(params, []string{"profile", "session_id", "explicit_only", "include_unconfigured", "refresh", "picker_usage"}, &p); e != nil {
 			return nil, e
 		}
-		return s.modelOptions(p.SessionID)
+		return s.modelOptions(p.SessionID, p.Refresh)
 	case "provider.auth.status":
 		// The fake signs in to no provider by OAuth: nothing to watch (provider_auth_monitor.py
 		// leaves out the absent ones).

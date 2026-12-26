@@ -37,6 +37,10 @@ const (
 	// The approval mode and approvals.tools' per-tool rules, as Hermes reads them (admin.py). Only
 	// shown: a rule changes in the config repository, never from the phone.
 	approvalRulesMethod = "plugin.hermes-android.approval_rules"
+	// Hermes' custom model endpoints: addresses and whether each has a key (its fingerprint),
+	// never a key (endpoints.py). Changing one (set_endpoint, remove_endpoint) is the bridge's
+	// alone, for a signed install request.
+	endpointsMethod = "plugin.hermes-android.endpoints"
 )
 
 // noParams allows a method with no params, null or {}.

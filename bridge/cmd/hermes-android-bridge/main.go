@@ -457,11 +457,12 @@ func newInstaller(cfg *config.Config, dialer *gateway.Dialer) (installer.Install
 	return &installer.Hermes{Dialer: dialer}, nil
 }
 
-// decryptKeys: decrypt-keys --identity FILE --prefix MCP_[,PLUGIN_] [--plugin-keys] [--hermes-keys] --out FILE DIR.
+// decryptKeys: decrypt-keys --identity FILE --prefix MCP_[,PLUGIN_] [--plugin-keys] [--hermes-keys] [--endpoint-keys] --out FILE DIR.
 // Writes the export lines for a shell to source before Hermes starts, readable by its owner only.
 // --plugin-keys also takes plugins' keys (secrets/plugins/<plugin>/<NAME>.age), under any name
 // Hermes itself never reads. --hermes-keys also takes Hermes' own keys (secrets/hermes/<NAME>.age),
-// only those on the fixed list the phone may set.
+// only those on the fixed list the phone may set. --endpoint-keys also takes the keys of the model
+// endpoints the phone adds (secrets/endpoints/CUSTOM_ENDPOINT_<NAME>_API_KEY.age).
 func decryptKeys(args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("decrypt-keys", flag.ContinueOnError)
 	identity := fs.String("identity", "", "age identity (private key) file")
@@ -469,11 +470,12 @@ func decryptKeys(args []string, out io.Writer) error {
 	dest := fs.String("out", "", "file to write the export lines to")
 	pluginKeys := fs.Bool("plugin-keys", false, "also take plugins' keys, under names Hermes itself never reads")
 	hermesKeys := fs.Bool("hermes-keys", false, "also take Hermes' own provider keys, those the phone may set")
+	endpointKeys := fs.Bool("endpoint-keys", false, "also take the keys of the model endpoints the phone adds")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if *identity == "" || *dest == "" || fs.NArg() != 1 {
-		return errors.New("usage: decrypt-keys --identity FILE [--prefix MCP_] [--plugin-keys] [--hermes-keys] --out FILE DIR")
+		return errors.New("usage: decrypt-keys --identity FILE [--prefix MCP_] [--plugin-keys] [--hermes-keys] [--endpoint-keys] --out FILE DIR")
 	}
 	f, err := os.OpenFile(*dest, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
@@ -487,7 +489,11 @@ func decryptKeys(args []string, out io.Writer) error {
 	if *hermesKeys {
 		hermes = hermesplugin.HermesKeyName
 	}
-	n, err := keys.DecryptDir(*identity, fs.Arg(0), strings.Split(*prefix, ","), allow, hermes, f, os.Stderr)
+	var endpoint func(string) error
+	if *endpointKeys {
+		endpoint = hermesplugin.EndpointKeyName
+	}
+	n, err := keys.DecryptDir(*identity, fs.Arg(0), strings.Split(*prefix, ","), allow, hermes, endpoint, f, os.Stderr)
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}

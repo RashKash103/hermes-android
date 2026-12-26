@@ -37,8 +37,11 @@ type adminState struct {
 	// pluginEnv is what set_plugin_keys saved, by variable.
 	pluginEnv map[string]string
 	// voice is what set_voice_settings saved, by dotted key.
-	voice    map[string]string
-	installs []string
+	voice map[string]string
+	// endpoints.go's: custom model endpoints, and those a refreshed model.options listed.
+	endpoints []fakeEndpoint
+	refreshed map[string]bool
+	installs  []string
 	// oauth.go's: sign-ins in flight, and the servers signed in.
 	oauth    map[string]*fakeOAuth
 	signedIn map[string]bool

@@ -756,8 +756,9 @@ func TestModelPickThroughBridge(t *testing.T) {
 		t.Fatalf("info %v", info)
 	}
 
+	// The fake's two providers, and the endpoint written on Hermes' side (fakegateway/endpoints.go).
 	opts := c.call(ctx, "model.options", map[string]any{"session_id": sid, "explicit_only": true})["result"].(map[string]any)
-	if opts["model"] != "fake-model" || len(opts["providers"].([]any)) != 2 {
+	if opts["model"] != "fake-model" || len(opts["providers"].([]any)) != 3 {
 		t.Fatalf("options %v", opts)
 	}
 

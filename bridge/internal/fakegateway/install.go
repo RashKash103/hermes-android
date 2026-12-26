@@ -99,6 +99,9 @@ func (s *Server) installCall(method string, params json.RawMessage) (any, *rpcEr
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.initInstalls()
+	if res, ok := a.endpointCall(method, params); ok {
+		return res, nil, true
+	}
 	switch method {
 	case "mcp.servers.list":
 		rows := []map[string]any{}

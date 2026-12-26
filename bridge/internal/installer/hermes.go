@@ -28,6 +28,8 @@ import (
 //     fixed list of provider keys the phone may set (hermes_keys.txt; checked here too).
 //   - Hermes' voice settings: plugin.hermes-android.set_voice_settings, which merges them into
 //     config.yaml as Hermes' dashboard saves, only those on voice_settings.json (checked here too).
+//   - A model endpoint: plugin.hermes-android.set_endpoint or remove_endpoint, which write
+//     providers.app-<name> as Hermes' dashboard does, its key to .env (endpoints.py).
 //
 // Hermes has no call to switch an MCP server off, so enable and disable for MCP are refused.
 type Hermes struct {
@@ -96,6 +98,8 @@ func (h *Hermes) Install(ctx context.Context, r Request) (Result, error) {
 			return Result{Status: StatusApplied, Message: "Saved. Hermes uses a new key from its next restart."}, nil
 		}
 		return Result{Status: StatusApplied, Message: "Saved. Hermes uses them from its next call."}, nil
+	case r.Kind == KindEndpoint:
+		return h.endpoint(ctx, c, r)
 	case r.Kind == KindMCP && r.Action == ActionRemove:
 		if res, _, err := h.do(ctx, c, "mcp.servers.remove", map[string]any{"name": r.Name}); err != nil || res.Status == StatusFailed {
 			return res, err
@@ -236,4 +240,53 @@ func (h *Hermes) reloaded(ctx context.Context, c caller, done string) Result {
 		return Result{Status: StatusApplied, Message: done + " New threads will use it; running ones after Hermes reloads MCP."}
 	}
 	return Result{Status: StatusApplied, Message: done}
+}
+
+// endpoint adds, changes or removes a model endpoint through the hermes-android plugin
+// (endpoints.py), which answers {saved}, {removed} or {error}.
+func (h *Hermes) endpoint(ctx context.Context, c caller, r Request) (Result, error) {
+	method, params := "plugin.hermes-android.remove_endpoint", map[string]any{"name": r.Name}
+	if r.Action == ActionAdd {
+		method = "plugin.hermes-android.set_endpoint"
+		params = map[string]any{"name": r.Name, "base_url": r.URL, "models": append([]string{}, r.Models...)}
+		if r.Label != "" {
+			params["label"] = r.Label
+		}
+		if r.APIMode != "" {
+			params["api_mode"] = r.APIMode
+		}
+		if r.ContextLength != 0 {
+			params["context_length"] = r.ContextLength
+		}
+		if r.Key != "" {
+			params["key"] = r.Key
+		}
+		if r.ClearKey {
+			params["clear_key"] = true
+		}
+	}
+	raw, err := c.call(ctx, method, params)
+	if err != nil {
+		var rpc *gateway.RPCError
+		if errors.As(err, &rpc) {
+			return Result{Status: StatusFailed, Message: rpc.Message}, nil
+		}
+		return Result{}, err
+	}
+	var got struct {
+		Saved   string `json:"saved"`
+		Removed string `json:"removed"`
+		Error   string `json:"error"`
+	}
+	if json.Unmarshal(raw, &got) != nil || got.Error != "" || (got.Saved == "" && got.Removed == "") {
+		msg := got.Error
+		if msg == "" {
+			msg = "Hermes didn't say it saved it."
+		}
+		return Result{Status: StatusFailed, Message: msg}, nil
+	}
+	if r.Action == ActionRemove {
+		return Result{Status: StatusApplied, Message: r.Name + " is removed."}, nil
+	}
+	return Result{Status: StatusApplied, Message: "Saved " + r.Name + ". Its models show in the picker."}, nil
 }
