@@ -355,7 +355,7 @@ class ThreadViewModel @Inject constructor(
     if (models.value.options?.providers.orEmpty().none { it.models.any { m -> m.price == null } }) return
     viewModelScope.launch {
       val prices = repository.endpointPrices()
-      if (prices.isEmpty()) return@launch
+      if (prices.byModel.isEmpty() && prices.typed.isEmpty()) return@launch
       models.value.options?.let { models.value = models.value.copy(options = it.withPrices(prices)) }
     }
   }

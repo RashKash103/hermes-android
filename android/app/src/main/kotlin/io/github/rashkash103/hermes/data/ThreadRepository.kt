@@ -916,12 +916,12 @@ class ThreadRepository(
    * when they say nothing, or the bridge predates it. It may wait on an endpoint: call it after the
    * picker has its models.
    */
-  suspend fun endpointPrices(): Map<String, Map<String, String>> = try {
+  suspend fun endpointPrices(): EndpointPrices = try {
     ModelOptions.parsePrices(gateway.call("plugin.hermes-android.endpoint_prices", buildJsonObject {}).jsonObject)
   } catch (e: kotlinx.coroutines.CancellationException) {
     throw e
   } catch (e: Exception) {
-    emptyMap()
+    EndpointPrices()
   }
 
   suspend fun modelOptions(refresh: Boolean = false): ModelOptions? {

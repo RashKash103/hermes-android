@@ -400,7 +400,8 @@ func TestModelEndpoints(t *testing.T) {
 	e := newEnv(t)
 	d := e.pair("phone")
 	add := map[string]any{"kind": "endpoint", "action": "add", "name": "box", "url": "https://ai.example.org/v1", "label": "My box",
-		"api_mode": "chat_completions", "models": []string{"qwen3"}, "context_length": 32768, "key": "sk-box-1"}
+		"api_mode": "chat_completions", "models": []string{"qwen3"}, "context_length": 32768, "key": "sk-box-1",
+		"price_input": "0.6", "price_output": "1.2"}
 	if res, body := d.doApproval("POST", "/v1/hermes/install", add); res.StatusCode != http.StatusOK || !strings.Contains(string(body), "It lists 1 model") {
 		t.Fatalf("%d %s", res.StatusCode, body)
 	}
@@ -431,6 +432,8 @@ func TestModelEndpoints(t *testing.T) {
 		{"kind": "endpoint", "action": "add", "name": "box", "url": "https://a.example", "api_mode": "bedrock_converse"},
 		{"kind": "endpoint", "action": "add", "name": "box", "url": "https://a.example", "models": []string{"a b"}},
 		{"kind": "endpoint", "action": "add", "name": "box", "url": "https://a.example", "context_length": 10},
+		{"kind": "endpoint", "action": "add", "name": "box", "url": "https://a.example", "price_input": "1"},
+		{"kind": "endpoint", "action": "add", "name": "box", "url": "https://a.example", "price_input": "x", "price_output": "1"},
 		{"kind": "endpoint", "action": "add", "name": "box", "url": "https://a.example", "key": "k", "clear_key": true},
 		{"kind": "endpoint", "action": "add", "name": "box", "url": "https://a.example", "key_env": "OPENAI_API_KEY", "key": "k"},
 		{"kind": "endpoint", "action": "add", "name": "box", "url": "https://a.example", "keys": map[string]string{"OPENAI_API_KEY": "k"}},
@@ -456,7 +459,8 @@ func TestModelEndpoints(t *testing.T) {
 			t.Fatalf("audit holds a key: %s", a.Detail)
 		}
 		found = found || a.RequestID == "Model endpoint box" && strings.Contains(a.Detail, "https://ai.example.org/v1") &&
-			strings.Contains(a.Detail, keys.Fingerprint("sk-box-1")) && strings.Contains(a.Detail, "models: qwen3")
+			strings.Contains(a.Detail, keys.Fingerprint("sk-box-1")) && strings.Contains(a.Detail, "models: qwen3") &&
+			strings.Contains(a.Detail, "$0.6 in, $1.2 out per million tokens")
 	}
 	if !found {
 		t.Fatalf("the audit doesn't say what changed: %+v", log)

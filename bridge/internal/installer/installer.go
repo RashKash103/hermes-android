@@ -94,6 +94,11 @@ type Request struct {
 	Models        []string `json:"models,omitempty"`
 	ContextLength int      `json:"context_length,omitempty"`
 	ClearKey      bool     `json:"clear_key,omitempty"`
+	// PriceInput and PriceOutput are what the user typed its models cost, dollars per million
+	// tokens ("0.6"), both or neither: Hermes has no setting for it, so only the app's picker
+	// shows it, for models the endpoint's own /models doesn't price.
+	PriceInput  string `json:"price_input,omitempty"`
+	PriceOutput string `json:"price_output,omitempty"`
 }
 
 // SealedKey is one key, encrypted with age to the configured public key, with its fingerprint
@@ -132,8 +137,8 @@ func (r Request) Validate() error {
 	if r.Kind == KindEndpoint {
 		return r.validateEndpoint()
 	}
-	if r.Label != "" || r.APIMode != "" || len(r.Models) > 0 || r.ContextLength != 0 || r.ClearKey {
-		return errors.New("label, api_mode, models, context_length and clear_key are for endpoints")
+	if r.Label != "" || r.APIMode != "" || len(r.Models) > 0 || r.ContextLength != 0 || r.ClearKey || r.PriceInput != "" || r.PriceOutput != "" {
+		return errors.New("label, api_mode, models, context_length, clear_key and prices are for endpoints")
 	}
 	if r.Kind == KindVoice {
 		return r.validateVoice()
@@ -319,7 +324,8 @@ func (r Request) validateEndpoint() error {
 	}
 	switch r.Action {
 	case ActionRemove:
-		if r.URL != "" || r.Key != "" || r.Label != "" || r.APIMode != "" || len(r.Models) > 0 || r.ContextLength != 0 || r.ClearKey {
+		if r.URL != "" || r.Key != "" || r.Label != "" || r.APIMode != "" || len(r.Models) > 0 || r.ContextLength != 0 || r.ClearKey ||
+			r.PriceInput != "" || r.PriceOutput != "" {
 			return errors.New("remove takes only a name")
 		}
 		return nil
@@ -353,8 +359,17 @@ func (r Request) validateEndpoint() error {
 	if r.Key != "" && r.ClearKey {
 		return errors.New("send a key or clear it, not both")
 	}
+	if (r.PriceInput == "") != (r.PriceOutput == "") {
+		return errors.New("give both prices, input and output, or neither")
+	}
+	if r.PriceInput != "" && (!endpointPrice.MatchString(r.PriceInput) || !endpointPrice.MatchString(r.PriceOutput)) {
+		return errors.New("a price is dollars per million tokens, 0 to 9999.9999")
+	}
 	return nil
 }
+
+// endpointPrice is a typed price, dollars per million tokens (endpoints.py's PRICE).
+var endpointPrice = regexp.MustCompile(`^(0|[1-9][0-9]{0,3})(\.[0-9]{1,4})?$`)
 
 // KeyTaker is an Installer that says whether requests may carry a key.
 type KeyTaker interface{ TakesKeys() bool }

@@ -24,6 +24,8 @@ data class ModelEndpoint(
   val keySet: Boolean,
   val fingerprint: String?,
   val editable: Boolean,
+  /** The price the user typed, dollars per million tokens (input to output), for models the endpoint doesn't price. */
+  val price: Pair<String, String>? = null,
 ) {
   companion object {
     fun parse(o: JsonObject): ModelEndpoint? {
@@ -41,6 +43,11 @@ data class ModelEndpoint(
         keySet = key?.bool("set") == true,
         fingerprint = key?.string("fingerprint")?.takeIf { KeyFingerprint.valid(it) },
         editable = o.bool("editable") == true,
+        price = (o["price"] as? JsonObject)?.let { p ->
+          val i = p.string("input")?.takeIf { EndpointDraft.PRICE.matches(it) }
+          val out = p.string("output")?.takeIf { EndpointDraft.PRICE.matches(it) }
+          if (i != null && out != null) i to out else null
+        },
       )
     }
   }
@@ -70,6 +77,9 @@ data class EndpointDraft(
   val context: String = "",
   val key: String = "",
   val clearKey: Boolean = false,
+  /** Dollars per million tokens, both blank when it has no price of its own. */
+  val priceIn: String = "",
+  val priceOut: String = "",
 ) {
   val modelList: List<String> get() = models.split(',', ' ', '\n', '\t').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
 
@@ -88,6 +98,9 @@ data class EndpointDraft(
       modelList.any { !MODEL.matches(it) } -> "A model's name has no spaces or odd characters."
       context.isNotBlank() && context.trim().toIntOrNull()?.let { it in 1024..10_000_000 } != true -> "Context is 1,024 to 10,000,000 tokens, or blank."
       key.trim().length > 4096 -> "The key is too long."
+      priceIn.isBlank() != priceOut.isBlank() -> "Give both prices, input and output, or neither."
+      priceIn.isNotBlank() && (!PRICE.matches(price(priceIn)) || !PRICE.matches(price(priceOut))) ->
+        "A price is dollars per million tokens, like 0.6, up to 9999."
       else -> null
     }
   }
@@ -103,6 +116,8 @@ data class EndpointDraft(
       models = modelList,
       contextLength = context.trim().toIntOrNull() ?: 0,
       clearKey = clearKey && key.isBlank(),
+      priceInput = priceIn.takeIf { it.isNotBlank() }?.let(::price),
+      priceOutput = priceOut.takeIf { it.isNotBlank() }?.let(::price),
     )
   }
 
@@ -110,9 +125,21 @@ data class EndpointDraft(
     private val NAME = Regex("^[a-z0-9][a-z0-9-]{0,31}$")
     private val MODEL = Regex("^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$")
 
+    /** A typed price as the bridge takes it: "0.6", no sign, up to 4 decimals. */
+    val PRICE = Regex("^(0|[1-9][0-9]{0,3})(\\.[0-9]{1,4})?$")
+
+    /** "$0.60" or " .6 " → "0.6"; "00.50" → "0.5"; what isn't a number is left for [PRICE] to refuse. */
+    fun price(typed: String): String {
+      val t = typed.trim().removePrefix("$").trim()
+      val d = t.toBigDecimalOrNull() ?: return t
+      if (d.signum() < 0) return t
+      return d.stripTrailingZeros().toPlainString()
+    }
+
     fun of(e: ModelEndpoint) = EndpointDraft(
       name = e.name, label = e.label.takeIf { it != e.name }.orEmpty(), url = e.baseUrl, apiMode = e.apiMode,
       models = e.models.joinToString(", "), context = if (e.contextLength > 0) e.contextLength.toString() else "",
+      priceIn = e.price?.first.orEmpty(), priceOut = e.price?.second.orEmpty(),
     )
 
     /** A suggested name from an address's host: "ai.example.org" → "ai-example". */

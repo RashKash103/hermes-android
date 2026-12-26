@@ -2,6 +2,8 @@ package fakegateway
 
 import (
 	"encoding/json"
+	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/RashKash103/hermes-android/bridge/internal/hermesplugin"
@@ -12,13 +14,16 @@ import (
 // Hermes' providers: one written by hand on Hermes' side, and those the phone adds (app-<name>).
 // A refreshed model.options "discovers" a model for an endpoint with none typed, as Hermes asks
 // the endpoint's /v1/models; so does saving one, as endpoints.py asks it at once. Each endpoint's
-// /v1/models prices its models (endpoint_prices).
+// /v1/models prices its models (endpoint_prices): the hand-set one's own does; the phone's are
+// priced only as the user typed.
 
 type fakeEndpoint struct {
 	ID, Label, URL, APIMode string
 	Models                  []string
 	Context                 int
 	Key                     string
+	// PriceIn and PriceOut are what the user typed, dollars per million tokens.
+	PriceIn, PriceOut string
 }
 
 func (a *adminState) initEndpoints() {
@@ -93,8 +98,12 @@ func (a *adminState) endpointCall(method string, params json.RawMessage) (any, b
 			if mine {
 				name = strings.TrimPrefix(e.ID, hermesplugin.EndpointPrefix)
 			}
-			rows = append(rows, map[string]any{"id": e.ID, "name": name, "label": e.Label, "base_url": e.URL, "api_mode": e.APIMode,
-				"models": append([]string{}, e.Models...), "context_length": e.Context, "key": key, "editable": mine})
+			row := map[string]any{"id": e.ID, "name": name, "label": e.Label, "base_url": e.URL, "api_mode": e.APIMode,
+				"models": append([]string{}, e.Models...), "context_length": e.Context, "key": key, "editable": mine}
+			if e.PriceIn != "" {
+				row["price"] = map[string]string{"input": e.PriceIn, "output": e.PriceOut}
+			}
+			rows = append(rows, row)
 		}
 		return map[string]any{"endpoints": rows, "managed": false}, true
 	case "plugin.hermes-android.set_endpoint":
@@ -107,12 +116,14 @@ func (a *adminState) endpointCall(method string, params json.RawMessage) (any, b
 			Context  int      `json:"context_length"`
 			Key      *string  `json:"key"`
 			ClearKey bool     `json:"clear_key"`
+			PriceIn  string   `json:"price_input"`
+			PriceOut string   `json:"price_output"`
 		}
 		if json.Unmarshal(params, &p) != nil || hermesplugin.EndpointName(p.Name) != nil || !strings.HasPrefix(p.BaseURL, "https://") {
 			return map[string]any{"error": "Not an endpoint the phone may set."}, true
 		}
 		id := hermesplugin.EndpointPrefix + p.Name
-		e := fakeEndpoint{ID: id, Label: p.Label, URL: p.BaseURL, APIMode: p.APIMode, Models: p.Models, Context: p.Context}
+		e := fakeEndpoint{ID: id, Label: p.Label, URL: p.BaseURL, APIMode: p.APIMode, Models: p.Models, Context: p.Context, PriceIn: p.PriceIn, PriceOut: p.PriceOut}
 		if e.Label == "" {
 			e.Label = p.Name
 		}
@@ -146,18 +157,22 @@ func (a *adminState) endpointCall(method string, params json.RawMessage) (any, b
 		a.refreshed[id] = true
 		return map[string]any{"saved": id, "found": len(e.models(true))}, true
 	case "plugin.hermes-android.endpoint_prices":
-		prices := map[string]any{}
+		prices, defaults := map[string]any{}, map[string]any{}
 		for _, e := range a.endpoints {
-			if strings.HasSuffix(host(e.URL), ".invalid") {
+			if e.PriceIn != "" {
+				defaults[e.ID] = map[string]any{"input": dollars(e.PriceIn), "output": dollars(e.PriceOut), "cache": nil,
+					"free": e.PriceIn == "0" && e.PriceOut == "0"}
+			}
+			if strings.HasPrefix(e.ID, hermesplugin.EndpointPrefix) {
 				continue
 			}
 			row := map[string]any{}
 			for _, m := range e.models(true) {
-				row[m] = map[string]any{"input": "$0.50", "output": "$1.50", "cache": "$0.05", "free": false}
+				row[m] = map[string]any{"input": "$2.00", "output": "$6.00", "cache": "$0.20", "free": false}
 			}
 			prices[e.ID] = row
 		}
-		return map[string]any{"prices": prices}, true
+		return map[string]any{"prices": prices, "defaults": defaults}, true
 	case "plugin.hermes-android.remove_endpoint":
 		var p struct {
 			Name string `json:"name"`
@@ -173,6 +188,18 @@ func (a *adminState) endpointCall(method string, params json.RawMessage) (any, b
 		return map[string]any{"error": "Hermes has no endpoint " + p.Name + "."}, true
 	}
 	return nil, false
+}
+
+// dollars is a typed price as the picker shows it, "0.5" → "$0.50", as Hermes formats one.
+func dollars(p string) string {
+	f, err := strconv.ParseFloat(p, 64)
+	switch {
+	case err != nil:
+		return "?"
+	case f == 0:
+		return "free"
+	}
+	return fmt.Sprintf("$%.2f", f)
 }
 
 func host(u string) string {

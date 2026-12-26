@@ -23,6 +23,32 @@ func TestEndpointSaved(t *testing.T) {
 	}
 }
 
+func TestEndpointPrices(t *testing.T) {
+	base := Request{Kind: KindEndpoint, Action: ActionAdd, Name: "box", URL: "https://ai.example.org/v1"}
+	for _, c := range []struct {
+		in, out string
+		ok      bool
+	}{
+		{"0.6", "1.2", true}, {"0", "0", true}, {"9999.9999", "12", true}, {"", "", true},
+		{"1", "", false}, {"", "1", false}, {"-1", "1", false}, {"1e3", "1", false}, {"10000", "1", false},
+		{"01", "1", false}, {"1.23456", "1", false}, {"$1", "1", false},
+	} {
+		r := base
+		r.PriceInput, r.PriceOutput = c.in, c.out
+		if err := r.Validate(); (err == nil) != c.ok {
+			t.Errorf("prices %q/%q: %v", c.in, c.out, err)
+		}
+	}
+	other := Request{Kind: KindMCP, Action: ActionAdd, Name: "x", URL: "https://a.example", PriceInput: "1", PriceOutput: "1"}
+	if other.Validate() == nil {
+		t.Error("an MCP server took prices")
+	}
+	gone := Request{Kind: KindEndpoint, Action: ActionRemove, Name: "box", PriceInput: "1", PriceOutput: "1"}
+	if gone.Validate() == nil {
+		t.Error("remove took prices")
+	}
+}
+
 func TestEndpointURL(t *testing.T) {
 	for u, ok := range map[string]bool{
 		"https://ai.example.org/v1": true, "https://ai.example.org:8443/v1": true,

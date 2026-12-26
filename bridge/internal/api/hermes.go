@@ -249,6 +249,9 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request) {
 		if req.ClearKey {
 			parts = append(parts, "key cleared")
 		}
+		if req.PriceInput != "" {
+			parts = append(parts, "$"+req.PriceInput+" in, $"+req.PriceOutput+" out per million tokens")
+		}
 		if len(parts) > 0 {
 			detail = strings.TrimSpace(detail + " (" + strings.Join(parts, "; ") + ")")
 		}

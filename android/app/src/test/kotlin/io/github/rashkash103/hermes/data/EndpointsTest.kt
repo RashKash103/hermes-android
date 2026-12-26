@@ -86,6 +86,26 @@ class EndpointsTest {
   }
 
   @Test
+  fun typedPricesGoAsPlainDollarsBothOrNeither() {
+    val base = EndpointDraft(name = "box", url = "https://ai.example.org/v1")
+    val json = base.copy(priceIn = "$0.60", priceOut = " 1.2 ").toRequest()!!.toJson()
+    assertEquals("0.6", json["price_input"]!!.jsonPrimitive.content)
+    assertEquals("1.2", json["price_output"]!!.jsonPrimitive.content)
+    assertEquals("0", base.copy(priceIn = "0.00", priceOut = "0").toRequest()!!.toJson()["price_input"]!!.jsonPrimitive.content)
+    assertNull(base.toRequest()!!.toJson()["price_input"])
+    for ((i, o) in listOf("1" to "", "" to "1", "1.2.3" to "1", "10000" to "1", "0.00001" to "1", "." to "1")) {
+      assertNull("$i/$o", base.copy(priceIn = i, priceOut = o).toRequest())
+    }
+    val e = ModelEndpoint.parse(
+      GatewayJson.parseToJsonElement(
+        """{"id":"app-box","name":"box","base_url":"https://a.example","price":{"input":"0.6","output":"1.2"},"editable":true}""",
+      ).jsonObject,
+    )!!
+    assertEquals("0.6" to "1.2", e.price)
+    assertEquals(("0.6" to "1.2"), EndpointDraft.of(e).let { it.priceIn to it.priceOut })
+  }
+
+  @Test
   fun aNameIsSuggestedFromTheHost() {
     assertEquals("ai-example", EndpointDraft.nameFor("https://ai.example.org/v1"))
     assertEquals("openrouter", EndpointDraft.nameFor("https://openrouter.ai/api/v1"))

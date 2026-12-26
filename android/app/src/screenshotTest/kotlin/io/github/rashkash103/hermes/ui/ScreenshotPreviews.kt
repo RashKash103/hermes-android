@@ -1870,7 +1870,8 @@ fun ModelEndpointForm() = HermesTheme(dynamicColor = false) {
     io.github.rashkash103.hermes.ui.admin.EndpointForm(
       editing = null, proposes = true, canKey = true, busy = false, onSave = {},
       initial = io.github.rashkash103.hermes.data.EndpointDraft(
-        name = "openrouter", url = "https://openrouter.ai/api/v1", apiMode = "chat_completions", models = "deepseek/deepseek-v4, qwen/qwen3-coder", key = "sk-test",
+        name = "proxy", url = "https://llm.example.com/v1", apiMode = "chat_completions", models = "llama-4-70b, qwen3-32b", key = "sk-test",
+        priceIn = "0.6", priceOut = "1.2",
       ),
     )
   }

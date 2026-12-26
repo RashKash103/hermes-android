@@ -28,6 +28,9 @@ from urllib.parse import urlsplit
 PREFIX = "app-"
 NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$")
+# A price the user typed, in dollars per million tokens: Hermes has no setting for one, so it's kept
+# in the entry as app_pricing (Hermes ignores it) and only the app's picker shows it.
+PRICE = re.compile(r"^(0|[1-9][0-9]{0,3})(\.[0-9]{1,4})?$")
 API_MODES = ("", "chat_completions", "anthropic_messages", "codex_responses")
 MAX_MODELS = 64
 MAX_LABEL = 48
@@ -67,7 +70,8 @@ def refusal(params) -> str | None:
     """Why ``params`` can't be saved as an endpoint, or None."""
     if not isinstance(params, dict):
         return "Not a request."
-    allowed = {"name", "label", "base_url", "api_mode", "models", "context_length", "key", "clear_key"}
+    allowed = {"name", "label", "base_url", "api_mode", "models", "context_length", "key", "clear_key",
+               "price_input", "price_output"}
     if set(params) - allowed:
         return "Unknown fields: " + ", ".join(sorted(set(params) - allowed)) + "."
     name = params.get("name")
@@ -95,6 +99,22 @@ def refusal(params) -> str | None:
         return "The key must be one line of text."
     if not isinstance(params.get("clear_key", False), bool) or (key is not None and params.get("clear_key")):
         return "Send a key or clear it, not both."
+    prices = [params.get(k) for k in ("price_input", "price_output")]
+    if any(p is not None and not (isinstance(p, str) and PRICE.match(p)) for p in prices):
+        return "A price is dollars per million tokens, 0 to 9999.9999."
+    if (prices[0] is None) != (prices[1] is None):
+        return "Give both prices, input and output, or neither."
+    return None
+
+
+def _typed_price(entry: dict) -> dict | None:
+    """``{input, output}`` (dollars per million tokens, as typed) from an entry's app_pricing."""
+    raw = entry.get("app_pricing")
+    if not isinstance(raw, dict):
+        return None
+    i, o = raw.get("input"), raw.get("output")
+    if isinstance(i, str) and isinstance(o, str) and PRICE.match(i) and PRICE.match(o):
+        return {"input": i, "output": o}
     return None
 
 
@@ -145,6 +165,7 @@ def endpoints(params=None, **_ignored) -> dict:
             "context_length": ctx if isinstance(ctx, int) and not isinstance(ctx, bool) else 0,
             "key": key,
             "editable": editable,
+            **({"price": price} if (price := _typed_price(entry)) else {}),
         })
     return {"endpoints": out, "managed": bool(is_managed())}
 
@@ -181,6 +202,8 @@ def set_endpoint(params=None, **_ignored) -> dict:
                 entry["api_mode"] = params["api_mode"]
             if params.get("context_length"):
                 entry["context_length"] = params["context_length"]
+            if params.get("price_input") is not None:
+                entry["app_pricing"] = {"input": params["price_input"], "output": params["price_output"]}
             if params.get("key") is not None:
                 store_secret(env, params["key"], base_url, pid)
                 entry["key_env"] = env
@@ -222,7 +245,8 @@ def _probe(base_url: str, key, api_mode) -> dict:
 
 
 def endpoint_prices(params=None, **_ignored) -> dict:
-    """``{prices: {provider_id: {model: {input, output, cache?, free}}}}``: what each custom endpoint's
+    """``{prices: {provider_id: {model: {input, output, cache?, free}}}, defaults: {provider_id: entry}}``:
+    what each custom endpoint's
     own /models says a model costs, in the picker's shape (per million tokens), which Hermes' picker
     leaves out for ``providers.*`` endpoints though Usage counts it. Read from Hermes' metadata cache;
     an endpoint's key goes only to its own address, as when Hermes sends it a message."""
@@ -232,9 +256,15 @@ def endpoint_prices(params=None, **_ignored) -> dict:
     raw = read_raw_config()
     providers = raw.get("providers") if isinstance(raw, dict) else None
     out: dict = {}
+    defaults: dict = {}
     for pid, entry in (providers or {}).items() if isinstance(providers, dict) else ():
         if not isinstance(entry, dict):
             continue
+        # The price the user typed, for the models the endpoint doesn't price itself.
+        if (typed := _typed_price(entry)) is not None:
+            i = _format_price_per_mtok(str(float(typed["input"]) / 1_000_000))
+            o = _format_price_per_mtok(str(float(typed["output"]) / 1_000_000))
+            defaults[str(pid)] = {"input": i, "output": o, "cache": None, "free": i == "free" and o == "free"}
         base_url = str(entry.get("base_url") or entry.get("url") or entry.get("api") or "").strip()
         if not base_url.startswith("https://"):
             continue
@@ -260,7 +290,7 @@ def endpoint_prices(params=None, **_ignored) -> dict:
                 break
         if prices:
             out[str(pid)] = prices
-    return {"prices": out}
+    return {"prices": out, "defaults": defaults}
 
 
 def remove_endpoint(params=None, **_ignored) -> dict:

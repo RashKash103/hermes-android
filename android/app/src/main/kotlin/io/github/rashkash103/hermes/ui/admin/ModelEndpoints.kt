@@ -301,6 +301,38 @@ internal fun EndpointForm(
       keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
       modifier = Modifier.fillMaxWidth().testTag("endpoint-context"),
     )
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        val priceChars = { v: String -> v.filter { it.isDigit() || it == '.' }.take(9) }
+        OutlinedTextField(
+          value = draft.priceIn,
+          onValueChange = { draft = draft.copy(priceIn = priceChars(it)) },
+          singleLine = true, enabled = !busy,
+          label = { Text("Input price") },
+          prefix = { Text("$") },
+          placeholder = { Text("0.60") },
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+          modifier = Modifier.weight(1f).testTag("endpoint-price-in"),
+        )
+        OutlinedTextField(
+          value = draft.priceOut,
+          onValueChange = { draft = draft.copy(priceOut = priceChars(it)) },
+          singleLine = true, enabled = !busy,
+          label = { Text("Output price") },
+          prefix = { Text("$") },
+          placeholder = { Text("1.20") },
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+          modifier = Modifier.weight(1f).testTag("endpoint-price-out"),
+        )
+      }
+      Text(
+        "Per million tokens, for models the endpoint doesn't price itself; 0 for free. Only the model picker " +
+          "shows it: Hermes' usage counts only prices the endpoint gives.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 16.dp),
+      )
+    }
     if (canKey) {
       val typed = key.trim()
       OutlinedTextField(

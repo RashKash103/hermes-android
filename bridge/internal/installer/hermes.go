@@ -265,6 +265,9 @@ func (h *Hermes) endpoint(ctx context.Context, c caller, r Request) (Result, err
 		if r.ClearKey {
 			params["clear_key"] = true
 		}
+		if r.PriceInput != "" {
+			params["price_input"], params["price_output"] = r.PriceInput, r.PriceOutput
+		}
 	}
 	raw, err := c.call(ctx, method, params)
 	if err != nil {

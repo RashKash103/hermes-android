@@ -32,6 +32,9 @@ data class InstallRequest(
   val contextLength: Int = 0,
   /** Drops the key an endpoint has; without it, a change that carries no key keeps the old one. */
   val clearKey: Boolean = false,
+  /** An endpoint's typed prices, dollars per million tokens ("0.6"): both or neither. */
+  val priceInput: String? = null,
+  val priceOutput: String? = null,
 ) {
   override fun toString() =
     "InstallRequest($kind, $action, $name${if (key != null) ", with a key" else ""}${if (keys.isNotEmpty()) ", keys ${keys.keys.sorted()}" else ""})"
@@ -65,6 +68,10 @@ data class InstallRequest(
     if (models.isNotEmpty()) putJsonArray("models") { models.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }
     if (contextLength > 0) put("context_length", contextLength)
     if (clearKey) put("clear_key", true)
+    if (priceInput != null && priceOutput != null) {
+      put("price_input", priceInput)
+      put("price_output", priceOutput)
+    }
   }
 
   companion object {

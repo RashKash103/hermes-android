@@ -185,6 +185,22 @@ class EndpointsTest(unittest.TestCase):
         self.assertIn(("https://ai.example.org/v1", "sk-abc", "metadata"), self.asked)
         self.assertIn(("https://llm.example.com/v1", "secret-1", "metadata"), self.asked)
         self.assertEqual(len(self.asked), 2)
+        self.assertEqual(e.endpoint_prices()["defaults"], {})
+
+    def test_a_typed_price_is_kept_and_priced_for_every_model(self):
+        self.add(price_input="0.6", price_output="1.2")
+        self.assertEqual(self.config["providers"]["app-local"]["app_pricing"], {"input": "0.6", "output": "1.2"})
+        mine = {x["id"]: x for x in e.endpoints()["endpoints"]}["app-local"]
+        self.assertEqual(mine["price"], {"input": "0.6", "output": "1.2"})
+        self.assertEqual(e.endpoint_prices()["defaults"], {"app-local": {"input": "$0.60", "output": "$1.20", "cache": None, "free": False}})
+        self.add(price_input="0", price_output="0")
+        self.assertTrue(e.endpoint_prices()["defaults"]["app-local"]["free"])
+        # An edit without prices drops them.
+        self.add()
+        self.assertNotIn("app_pricing", self.config["providers"]["app-local"])
+        for bad in ({"price_input": "1"}, {"price_input": "-1", "price_output": "1"}, {"price_input": "1e3", "price_output": "1"},
+                    {"price_input": 1, "price_output": 1}, {"price_input": "10000", "price_output": "1"}):
+            self.assertIn("error", self.add(**bad), bad)
 
 
 if __name__ == "__main__":

@@ -60,13 +60,28 @@ class ModelsTest {
           "z":{"junk":{"input":""}}}}""",
       ),
     )
-    assertEquals(setOf("a", "b"), prices.keys)
+    assertEquals(setOf("a", "b"), prices.byModel.keys)
     val o = ModelOptions.parse(options).withPrices(prices)
     // Hermes' own prices stay.
     assertEquals("$1 in · $2 out", o.find("m1", "a")?.price)
     assertEquals("Free", o.find("m2", "a")?.price)
     assertEquals("$0.60 in · $1.20 out", o.find("x/m3", "b")?.price)
-    assertEquals(o, o.withPrices(emptyMap()))
+    assertEquals(o, o.withPrices(EndpointPrices()))
+  }
+
+  @Test
+  fun aTypedPriceCoversTheRestOfAnEndpointsModels() {
+    val prices = ModelOptions.parsePrices(
+      json(
+        """{"prices":{"b":{"other":{"input":"$5","output":"$6"}}},
+          "defaults":{"b":{"input":"$0.50","output":"$1.50","cache":null,"free":false},"a":{"input":"free","output":"free","free":true}}}""",
+      ),
+    )
+    assertEquals(mapOf("b" to "$0.50 in · $1.50 out", "a" to "Free"), prices.typed)
+    val o = ModelOptions.parse(options).withPrices(prices)
+    assertEquals("$0.50 in · $1.50 out", o.find("x/m3", "b")?.price)
+    // Hermes' own still win.
+    assertEquals("$1 in · $2 out", o.find("m1", "a")?.price)
   }
 
   @Test

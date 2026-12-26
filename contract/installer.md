@@ -196,8 +196,15 @@ the bridge may call. The app's socket can read `plugin.hermes-android.endpoints`
 `{endpoints: [{id, name, label, base_url, api_mode, models, context_length, key: {set, fingerprint?}, editable}], managed}`,
 every endpoint Hermes has; only the phone's own (`editable`) can be changed from it.
 
+An endpoint may also carry `price_input` and `price_output`: what the user typed its models cost,
+dollars per million tokens as text ("0.6", up to 9999.9999, 4 decimals), both or neither. Hermes has
+no setting for a price, so it's kept in the entry as `app_pricing` (Hermes ignores it, with a
+warning in its log) and only the app's picker shows it, for models the endpoint doesn't price
+itself; Hermes' Usage counts only the endpoint's own prices. A change without them drops them.
+
 `plugin.hermes-android.endpoint_prices` (no params, the app's socket may read it):
-`{prices: {<provider id>: {<model>: {input, output, cache, free}}}}`, per million tokens, from each
+`{prices: {<provider id>: {<model>: {input, output, cache, free}}}, defaults: {<provider id>: {input, output, cache, free}}}`,
+per million tokens: `defaults` is the price typed for an endpoint, and `prices` comes from each
 https endpoint's own `/v1/models` (`pricing.prompt`/`completion`, as OpenRouter shapes it), through
 Hermes' metadata cache. Hermes counts these in Usage but leaves them out of its picker for
 `providers.*` endpoints; the app adds them to models Hermes left unpriced. Each endpoint's key goes

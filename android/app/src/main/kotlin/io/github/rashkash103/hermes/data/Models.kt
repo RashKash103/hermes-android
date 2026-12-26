@@ -35,6 +35,15 @@ data class ProviderModels(
   val warning: String? = null,
 )
 
+/**
+ * Custom endpoints' prices for the picker: [byModel] from each endpoint's own /models (provider slug
+ * → model → label), and [typed], the one the user gave an endpoint for the rest of its models.
+ */
+data class EndpointPrices(
+  val byModel: Map<String, Map<String, String>> = emptyMap(),
+  val typed: Map<String, String> = emptyMap(),
+)
+
 /** The answer to model.options: the session's current route and every model it could switch to. */
 data class ModelOptions(val current: ModelRoute?, val providers: List<ProviderModels>) {
   val count: Int get() = providers.sumOf { it.models.size }
@@ -46,12 +55,14 @@ data class ModelOptions(val current: ModelRoute?, val providers: List<ProviderMo
    * With [prices] (provider slug → model → label, from plugin.hermes-android.endpoint_prices) on the
    * models Hermes left unpriced: its picker prices custom endpoints' models only from known catalogs.
    */
-  fun withPrices(prices: Map<String, Map<String, String>>): ModelOptions =
-    if (prices.isEmpty()) this
+  fun withPrices(prices: EndpointPrices): ModelOptions =
+    if (prices.byModel.isEmpty() && prices.typed.isEmpty()) this
     else copy(
       providers = providers.map { p ->
-        val own = prices[p.slug] ?: return@map p
-        p.copy(models = p.models.map { m -> if (m.price == null) m.copy(price = own[m.id]) else m })
+        val own = prices.byModel[p.slug].orEmpty()
+        val typed = prices.typed[p.slug]
+        if (own.isEmpty() && typed == null) return@map p
+        p.copy(models = p.models.map { m -> if (m.price == null) m.copy(price = own[m.id] ?: typed) else m })
       },
     )
 
@@ -94,12 +105,17 @@ data class ModelOptions(val current: ModelRoute?, val providers: List<ProviderMo
       ).joinToString(" · ").ifEmpty { null }
     }
 
-    /** Parses plugin.hermes-android.endpoint_prices: `{prices: {slug: {model: entry}}}`. */
-    fun parsePrices(r: JsonObject): Map<String, Map<String, String>> =
-      r.obj("prices")?.mapNotNull { (slug, row) ->
+    /**
+     * Parses plugin.hermes-android.endpoint_prices: `{prices: {slug: {model: entry}}, defaults: {slug: entry}}`,
+     * the endpoint's own prices and the one the user typed.
+     */
+    fun parsePrices(r: JsonObject): EndpointPrices = EndpointPrices(
+      byModel = r.obj("prices")?.mapNotNull { (slug, row) ->
         val models = (row as? JsonObject)?.mapNotNull { (id, p) -> (p as? JsonObject)?.let(::priceLabel)?.let { id to it } }?.toMap()
         if (models.isNullOrEmpty()) null else slug to models
-      }?.toMap().orEmpty()
+      }?.toMap().orEmpty(),
+      typed = r.obj("defaults")?.mapNotNull { (slug, p) -> (p as? JsonObject)?.let(::priceLabel)?.let { slug to it } }?.toMap().orEmpty(),
+    )
   }
 }
 

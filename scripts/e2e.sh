@@ -1544,7 +1544,13 @@ tap "Address"
 type_text "https://ai.example.org/v1"
 # The name follows the host.
 wait_for 'text="ai-example"' 15
-# Save is below the fold of the sheet.
+# A price for its models, which the endpoint doesn't give, below the fold of the sheet with Save.
+hide_keyboard
+scroll_to "Input price"
+tap "Input price"
+type_text "0.5"
+tap "Output price"
+type_text "1.5"
 hide_keyboard
 scroll_to "Save"
 tap "Save"
@@ -1553,7 +1559,7 @@ confirm_until "It lists 1 model, now in the picker"
 wait_for "Models from the endpoint · no key" 15
 wait_for "Added from your phone" 15
 leave "Models beyond Hermes' own providers"
-# A thread's picker has them without a refresh, priced from the endpoint's own /models.
+# A thread's picker has them without a refresh, at the price typed.
 go_to thread
 tap "Change model"
 wait_for "Model for this thread" 15
