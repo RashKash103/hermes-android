@@ -25,6 +25,13 @@ data class InstallRequest(
   val keys: Map<String, String> = emptyMap(),
   /** Hermes' voice settings to change ([Kind.VOICE]): not secret, by dotted key. */
   val settings: Map<String, String> = emptyMap(),
+  /** A model endpoint's ([Kind.ENDPOINT]) settings: [url] is its address and [key] its key. */
+  val label: String? = null,
+  val apiMode: String? = null,
+  val models: List<String> = emptyList(),
+  val contextLength: Int = 0,
+  /** Drops the key an endpoint has; without it, a change that carries no key keeps the old one. */
+  val clearKey: Boolean = false,
 ) {
   override fun toString() =
     "InstallRequest($kind, $action, $name${if (key != null) ", with a key" else ""}${if (keys.isNotEmpty()) ", keys ${keys.keys.sorted()}" else ""})"
@@ -36,7 +43,7 @@ data class InstallRequest(
     return copy(keys = given)
   }
 
-  enum class Kind(val wire: String) { MCP("mcp"), PLUGIN("plugin"), HERMES("hermes"), VOICE("voice") }
+  enum class Kind(val wire: String) { MCP("mcp"), PLUGIN("plugin"), HERMES("hermes"), VOICE("voice"), ENDPOINT("endpoint") }
 
   enum class Action(val wire: String) { ADD("add"), REMOVE("remove"), ENABLE("enable"), DISABLE("disable"), KEYS("keys"), SET("set") }
 
@@ -53,6 +60,11 @@ data class InstallRequest(
     keyEnv?.let { put("key_env", it) }
     if (keys.isNotEmpty()) put("keys", buildJsonObject { keys.toSortedMap().forEach { (k, v) -> put(k, v) } })
     if (settings.isNotEmpty()) put("settings", buildJsonObject { settings.toSortedMap().forEach { (k, v) -> put(k, v) } })
+    label?.let { put("label", it) }
+    apiMode?.let { put("api_mode", it) }
+    if (models.isNotEmpty()) putJsonArray("models") { models.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }
+    if (contextLength > 0) put("context_length", contextLength)
+    if (clearKey) put("clear_key", true)
   }
 
   companion object {
@@ -80,6 +92,9 @@ data class InstallRequest(
     }
 
     fun validName(name: String) = NAME.matches(name)
+
+    /** Removing the phone's model endpoint [name]. */
+    fun removeEndpoint(name: String) = InstallRequest(Kind.ENDPOINT, Action.REMOVE, name)
 
     /**
      * An MCP server from what the user typed: an http(s) URL, or a command line split on spaces
@@ -126,6 +141,8 @@ data class InstallerInfo(
   val keys: Boolean = false,
   /** Whether a voice request may carry Hermes' keys too, so a provider and its key are one change. */
   @SerialName("voice_keys") val voiceKeys: Boolean = false,
+  /** Whether the bridge takes model endpoints; an older one doesn't. */
+  val endpoints: Boolean = false,
 ) {
   /** Changes go for review somewhere rather than into Hermes right away. */
   val proposes: Boolean get() = installer.startsWith("plugin:")

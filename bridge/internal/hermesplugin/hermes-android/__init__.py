@@ -912,6 +912,12 @@ def set_endpoint(params=None, **kw) -> dict:
     return mod.set_endpoint(params, **kw)
 
 
+def endpoint_prices(params=None, **kw) -> dict:
+    """``plugin.hermes-android.endpoint_prices``: endpoints.endpoint_prices, the picker's prices for them."""
+    mod = _submodule("endpoints")
+    return mod.endpoint_prices(params, **kw)
+
+
 def remove_endpoint(params=None, **kw) -> dict:
     """``plugin.hermes-android.remove_endpoint``: endpoints.remove_endpoint, for the bridge alone."""
     mod = _submodule("endpoints")
@@ -1425,6 +1431,7 @@ def register(ctx) -> None:
     ctx.register_rpc("endpoints", endpoints)
     ctx.register_rpc("set_endpoint", set_endpoint)
     ctx.register_rpc("remove_endpoint", remove_endpoint)
+    ctx.register_rpc("endpoint_prices", endpoint_prices)
     ctx.register_rpc("install", install)
     ctx.register_system_prompt_section("hermes-android", prompt_section, max_chars=2500)
     # Only where the app can show it: gateway sessions run with the CLI's toolsets.

@@ -103,9 +103,11 @@ fun ModelSheet(
   onDismiss: () -> Unit,
   starred: Set<String> = emptySet(),
   onStar: (ModelChoice) -> Unit = {},
+  refreshing: Boolean = false,
+  onRefresh: () -> Unit = {},
 ) {
   ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-    ModelSheetContent(options, current, onPick, onEffort, starred, onStar)
+    ModelSheetContent(options, current, onPick, onEffort, starred, onStar, refreshing, onRefresh)
   }
 }
 
@@ -117,6 +119,8 @@ internal fun ModelSheetContent(
   onEffort: (String?) -> Unit,
   starred: Set<String> = emptySet(),
   onStar: (ModelChoice) -> Unit = {},
+  refreshing: Boolean = false,
+  onRefresh: () -> Unit = {},
 ) {
   val selected = options.find(current.model, current.provider)
   fun isCurrent(model: ModelChoice) = model.id == current.model && (current.provider.isEmpty() || model.provider == current.provider)
@@ -127,11 +131,21 @@ internal fun ModelSheetContent(
     modifier = Modifier.navigationBarsPadding().testTag("model-sheet"),
   ) {
     item {
-      Text(
-        "Model for this thread",
-        style = MaterialTheme.typography.titleLargeEmphasized,
-        modifier = Modifier.padding(start = 8.dp, bottom = 4.dp),
-      )
+      androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Text(
+          "Model for this thread",
+          style = MaterialTheme.typography.titleLargeEmphasized,
+          modifier = Modifier.weight(1f).padding(start = 8.dp, bottom = 4.dp),
+        )
+        // Hermes asks each provider again, custom endpoints' model lists included.
+        if (refreshing) {
+          androidx.compose.material3.LoadingIndicator(Modifier.size(40.dp).testTag("model-refreshing"))
+        } else {
+          androidx.compose.material3.IconButton(onClick = onRefresh, modifier = Modifier.testTag("model-refresh")) {
+            androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(io.github.rashkash103.hermes.R.drawable.ic_refresh), "Ask for models again")
+          }
+        }
+      }
       Text(
         "Other threads and Hermes' settings stay as they are.",
         style = MaterialTheme.typography.bodyMedium,

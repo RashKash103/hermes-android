@@ -908,9 +908,23 @@ class ThreadRepository(
 
   /**
    * The models this thread can switch to (model.options). explicit_only hides providers Hermes found
-   * on its own, as the desktop picker does. Null when there's no thread or the call fails.
+   * on its own, as the desktop picker does. [refresh] has Hermes ask every provider again, custom
+   * endpoints' /v1/models included. Null when there's no thread or the call fails.
    */
-  suspend fun modelOptions(): ModelOptions? {
+  /**
+   * What custom endpoints' own /models say their models cost, by provider slug and model; empty
+   * when they say nothing, or the bridge predates it. It may wait on an endpoint: call it after the
+   * picker has its models.
+   */
+  suspend fun endpointPrices(): Map<String, Map<String, String>> = try {
+    ModelOptions.parsePrices(gateway.call("plugin.hermes-android.endpoint_prices", buildJsonObject {}).jsonObject)
+  } catch (e: kotlinx.coroutines.CancellationException) {
+    throw e
+  } catch (e: Exception) {
+    emptyMap()
+  }
+
+  suspend fun modelOptions(refresh: Boolean = false): ModelOptions? {
     val t = _transcript.value ?: return null
     return try {
       val r = gateway.call(
@@ -918,6 +932,7 @@ class ThreadRepository(
         buildJsonObject {
           put("session_id", t.sessionId)
           put("explicit_only", true)
+          if (refresh) put("refresh", true)
         },
       ).jsonObject
       ModelOptions.parse(r)

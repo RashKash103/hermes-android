@@ -42,6 +42,19 @@ data class ModelOptions(val current: ModelRoute?, val providers: List<ProviderMo
   /** The picker is offered only when there's a choice to make. */
   val hasChoice: Boolean get() = count > 1
 
+  /**
+   * With [prices] (provider slug → model → label, from plugin.hermes-android.endpoint_prices) on the
+   * models Hermes left unpriced: its picker prices custom endpoints' models only from known catalogs.
+   */
+  fun withPrices(prices: Map<String, Map<String, String>>): ModelOptions =
+    if (prices.isEmpty()) this
+    else copy(
+      providers = providers.map { p ->
+        val own = prices[p.slug] ?: return@map p
+        p.copy(models = p.models.map { m -> if (m.price == null) m.copy(price = own[m.id]) else m })
+      },
+    )
+
   fun find(model: String, provider: String): ModelChoice? =
     providers.firstOrNull { it.slug == provider }?.models?.firstOrNull { it.id == model }
       ?: providers.flatMap { it.models }.firstOrNull { it.id == model }
@@ -63,12 +76,7 @@ data class ModelOptions(val current: ModelRoute?, val providers: List<ProviderMo
             provider = slug,
             reasoning = cap?.bool("reasoning") == true,
             efforts = cap?.strings("reasoning_efforts").orEmpty(),
-            price = when {
-              price == null -> null
-              price.bool("free") == true -> "Free"
-              else -> listOfNotNull(price.string("input")?.let { "$it in" }, price.string("output")?.let { "$it out" })
-                .joinToString(" · ").ifEmpty { null }
-            },
+            price = price?.let(::priceLabel),
           )
         }
         if (models.isEmpty()) null else ProviderModels(slug, p.string("name") ?: slug, models, p.string("warning"))
@@ -76,6 +84,22 @@ data class ModelOptions(val current: ModelRoute?, val providers: List<ProviderMo
       val current = r.string("model")?.takeIf { it.isNotBlank() }?.let { ModelRoute(it, r.string("provider").orEmpty()) }
       return ModelOptions(current, providers)
     }
+
+    /** "$3.00 in · $15.00 out" (per million tokens), or "Free", from a picker price entry. */
+    fun priceLabel(price: JsonObject): String? = when {
+      price.bool("free") == true -> "Free"
+      else -> listOfNotNull(
+        price.string("input")?.takeIf { it.isNotBlank() }?.let { "$it in" },
+        price.string("output")?.takeIf { it.isNotBlank() }?.let { "$it out" },
+      ).joinToString(" · ").ifEmpty { null }
+    }
+
+    /** Parses plugin.hermes-android.endpoint_prices: `{prices: {slug: {model: entry}}}`. */
+    fun parsePrices(r: JsonObject): Map<String, Map<String, String>> =
+      r.obj("prices")?.mapNotNull { (slug, row) ->
+        val models = (row as? JsonObject)?.mapNotNull { (id, p) -> (p as? JsonObject)?.let(::priceLabel)?.let { id to it } }?.toMap()
+        if (models.isNullOrEmpty()) null else slug to models
+      }?.toMap().orEmpty()
   }
 }
 

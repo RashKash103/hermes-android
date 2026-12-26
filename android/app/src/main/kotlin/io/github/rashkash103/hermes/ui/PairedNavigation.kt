@@ -95,6 +95,10 @@ data object ActivityKey : NavKey
 @Serializable
 data object ApiKeysKey : NavKey
 
+/** Custom model endpoints beyond Hermes' own providers. */
+@Serializable
+data object EndpointsKey : NavKey
+
 @Serializable
 data object VoiceKey : NavKey
 
@@ -400,6 +404,7 @@ private fun PairedDisplay(
           onActivity = { push(ActivityKey) },
           onDeveloper = { push(DeveloperKey) },
           onApiKeys = { push(ApiKeysKey) },
+          onEndpoints = { push(EndpointsKey) },
           onVoice = { push(VoiceKey) },
           onBoard = { push(BoardKey) },
           onDesktop = { push(DesktopKey) },
@@ -438,6 +443,9 @@ private fun PairedDisplay(
       }
       entry<ApiKeysKey>(metadata = ListDetailSceneStrategy.detailPane()) {
         io.github.rashkash103.hermes.ui.admin.ApiKeysRoute(onBack = pop)
+      }
+      entry<EndpointsKey>(metadata = ListDetailSceneStrategy.detailPane()) {
+        io.github.rashkash103.hermes.ui.admin.ModelEndpointsRoute(onBack = pop)
       }
       entry<DeveloperKey>(metadata = ListDetailSceneStrategy.detailPane()) {
         io.github.rashkash103.hermes.ui.settings.DeveloperRoute(onBack = pop, onTurtles = { push(TurtleGalleryKey) })

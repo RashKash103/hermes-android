@@ -1530,6 +1530,50 @@ go_to list
 return 0
 }
 
+STEPS+=("A model endpoint, added with biometrics, and its models in a thread's picker")
+step_53() {
+go_to settings
+scroll_to "Model endpoints"
+tap "Model endpoints"
+# The endpoint set up on Hermes' side shows, but only to read.
+wait_for "Set up on Hermes' side" 30
+wait_for "https://llm.example.com/v1" 15
+tap "Add an endpoint"
+wait_for 'text="Address"' 15
+tap "Address"
+type_text "https://ai.example.org/v1"
+# The name follows the host.
+wait_for 'text="ai-example"' 15
+# Save is below the fold of the sheet.
+hide_keyboard
+scroll_to "Save"
+tap "Save"
+# Hermes asks the endpoint for its models as it saves it.
+confirm_until "It lists 1 model, now in the picker"
+wait_for "Models from the endpoint · no key" 15
+wait_for "Added from your phone" 15
+leave "Models beyond Hermes' own providers"
+# A thread's picker has them without a refresh, priced from the endpoint's own /models.
+go_to thread
+tap "Change model"
+wait_for "Model for this thread" 15
+wait_for 'text="ai-example-chat"' 30
+wait_for '$0.50 in · $1.50 out' 30
+# Asking again keeps them.
+tap "Ask for models again"
+wait_for 'text="ai-example-chat"' 30
+tap "ai-example-chat"
+# The picker closes on a pick, and the thread's pill names the endpoint's model.
+deadline=$((SECONDS + 15))
+until ! grep -qF "Model for this thread" <<<"$(dump)"; do
+  ((SECONDS < deadline)) || fail "the picker stayed open after a pick"
+  sleep 1
+done
+wait_for 'text="ai-example-chat"' 15
+go_to list
+return 0
+}
+
 # Where a step starts when run without the one before it (E2E_ONLY): the thread list, the "Plan
 # the garden" thread, the Library or Settings tab, the Plugins & MCP page; or "prev", when it
 # needs what the step before did, which then runs too.
@@ -1544,7 +1588,7 @@ start_of() {
     "Sign Hermes in to an OAuth"* | "An MCP server, added"*) echo extensions ;;
     "Hermes' usage"* | "Hermes' kanban"* | "Hermes' desktop"* | "Hermes' soul"* | "An API key"* | "Voice setup"* | \
       "Seven taps"* | "Unpairing asks"* | "Activity:"* | "Hermes on this phone"* | "Memory to review"* | \
-      "Hermes runs a Tasker task"*) echo settings ;;
+      "Hermes runs a Tasker task"* | "A model endpoint"*) echo settings ;;
     *) echo thread ;;
   esac
 }

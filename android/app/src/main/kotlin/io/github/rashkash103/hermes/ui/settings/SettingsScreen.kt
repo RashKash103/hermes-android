@@ -111,6 +111,7 @@ class SettingsActions(
   val onExtensions: () -> Unit = {},
   val onActivity: () -> Unit = {},
   val onApiKeys: () -> Unit = {},
+  val onEndpoints: () -> Unit = {},
   val onVoice: () -> Unit = {},
   val onBoard: () -> Unit = {},
   val onDesktop: () -> Unit = {},
@@ -253,6 +254,7 @@ fun SettingsRoute(
   onActivity: () -> Unit = {},
   onDeveloper: () -> Unit = {},
   onApiKeys: () -> Unit = {},
+  onEndpoints: () -> Unit = {},
   onVoice: () -> Unit = {},
   onBoard: () -> Unit = {},
   onDesktop: () -> Unit = {},
@@ -287,7 +289,7 @@ fun SettingsRoute(
     state,
     onBack,
     SettingsActions(viewModel::setUseHermesColors, viewModel::setThinkingWords, viewModel::setThinkingFaces, viewModel::setAutoFile, onUnpair, onDevices, onMemory, onUsage, onLearning, onSoul, onExtensions, onActivity,
-      onApiKeys = onApiKeys, onVoice = onVoice, onBoard = onBoard, onDesktop = onDesktop, onPhoneDevice = onPhoneDevice, onAssistant = openAssistant, onVersionTap = { viewModel.tapVersion(say) }, onDeveloper = onDeveloper,
+      onApiKeys = onApiKeys, onEndpoints = onEndpoints, onVoice = onVoice, onBoard = onBoard, onDesktop = onDesktop, onPhoneDevice = onPhoneDevice, onAssistant = openAssistant, onVersionTap = { viewModel.tapVersion(say) }, onDeveloper = onDeveloper,
       onCheckUpdates = viewModel::setCheckUpdates, onDownAlerts = viewModel::setDownAlerts, onCheckNow = viewModel::checkNow, onUpdate = viewModel::update,
     ),
     certificate = { ClientCertificateSection(Modifier.padding(bottom = 16.dp)) },
@@ -436,6 +438,7 @@ fun SettingsScreen(
         HermesRow("Plugins & MCP", "What Hermes has installed and connected.", R.drawable.ic_extension, "settings-extensions", actions.onExtensions),
         HermesRow("Voice", "How calls run, Hermes' voice, and how it hears you.", R.drawable.ic_mic, "settings-voice", actions.onVoice),
         HermesRow("API keys", "Providers' keys for voice, models and tools.", R.drawable.ic_key, "settings-api-keys", actions.onApiKeys),
+        HermesRow("Model endpoints", "Models from other servers, your own included.", R.drawable.ic_dns, "settings-endpoints", actions.onEndpoints),
       )
       hermesRows.forEachIndexed { i, row ->
         SegmentedListItem(

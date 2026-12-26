@@ -193,7 +193,74 @@ def set_endpoint(params=None, **_ignored) -> dict:
             save_config(cfg)
     except (ValueError, OSError) as exc:
         return {"error": str(exc)[:300]}
-    return {"saved": pid}
+    from hermes_cli.config import get_env_value
+    key = params.get("key") if params.get("key") is not None else (get_env_value(env) if entry.get("key_env") else None)
+    return {"saved": pid, **_probe(base_url, key, entry.get("api_mode"))}
+
+
+PROBE_TIMEOUT = 8.0
+
+
+def _probe(base_url: str, key, api_mode) -> dict:
+    """Asks the endpoint for its models right after a save, through Hermes' own caches: the picker's
+    catalog (so a plain open lists them, not only a refresh) and the per-model metadata (context
+    window, prices) a thread and Usage read. ``{found: n}``, or ``{probe_error}`` when it didn't answer."""
+    try:
+        from hermes_cli.models import cached_fetch_api_models
+        ids = cached_fetch_api_models(key or None, base_url, timeout=PROBE_TIMEOUT, api_mode=api_mode or None,
+                                      force_refresh=True)
+    except Exception as exc:  # noqa: BLE001 - any failure is the endpoint's, said in the reply
+        return {"probe_error": (str(exc) or type(exc).__name__)[:200]}
+    if not ids:
+        return {"probe_error": "It didn't list any models. Check the address, and the key if it needs one."}
+    try:
+        from agent.model_metadata import fetch_endpoint_model_metadata
+        fetch_endpoint_model_metadata(base_url, api_key=key or "", force_refresh=True)
+    except Exception:  # noqa: BLE001 - prices and windows only; the list above is what matters
+        pass
+    return {"found": len(ids)}
+
+
+def endpoint_prices(params=None, **_ignored) -> dict:
+    """``{prices: {provider_id: {model: {input, output, cache?, free}}}}``: what each custom endpoint's
+    own /models says a model costs, in the picker's shape (per million tokens), which Hermes' picker
+    leaves out for ``providers.*`` endpoints though Usage counts it. Read from Hermes' metadata cache;
+    an endpoint's key goes only to its own address, as when Hermes sends it a message."""
+    from agent.model_metadata import fetch_endpoint_model_metadata
+    from hermes_cli.config import get_env_value, read_raw_config
+    from hermes_cli.models_pricing import _format_price_per_mtok
+    raw = read_raw_config()
+    providers = raw.get("providers") if isinstance(raw, dict) else None
+    out: dict = {}
+    for pid, entry in (providers or {}).items() if isinstance(providers, dict) else ():
+        if not isinstance(entry, dict):
+            continue
+        base_url = str(entry.get("base_url") or entry.get("url") or entry.get("api") or "").strip()
+        if not base_url.startswith("https://"):
+            continue
+        env = str(entry.get("key_env") or "")
+        try:
+            meta = fetch_endpoint_model_metadata(base_url, api_key=(get_env_value(env) if env else "") or "")
+        except Exception:  # noqa: BLE001 - one endpoint down leaves the others' prices
+            continue
+        prices = {}
+        for model, info in (meta or {}).items():
+            pricing = info.get("pricing") if isinstance(info, dict) else None
+            if not isinstance(pricing, dict) or not MODEL.match(str(model)):
+                continue
+            inp, outp = pricing.get("prompt", ""), pricing.get("completion", "")
+            if inp == "" and outp == "":
+                continue
+            cache = pricing.get("cache_read") or pricing.get("input_cache_read") or ""
+            i = _format_price_per_mtok(inp) if inp != "" else ""
+            o = _format_price_per_mtok(outp) if outp != "" else ""
+            prices[str(model)] = {"input": i, "output": o, "cache": _format_price_per_mtok(cache) if cache else None,
+                                  "free": i == "free" and o in ("free", "")}
+            if len(prices) >= 256:
+                break
+        if prices:
+            out[str(pid)] = prices
+    return {"prices": out}
 
 
 def remove_endpoint(params=None, **_ignored) -> dict:

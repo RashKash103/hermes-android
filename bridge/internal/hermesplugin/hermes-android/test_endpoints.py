@@ -34,8 +34,28 @@ class EndpointsTest(unittest.TestCase):
             self.saved.append(cfg)
             self.config = cfg
 
+        # What the endpoint at each address lists, and who asked with which key.
+        self.listed = {"https://ai.example.org/v1": ["qwen3", "llama4", "tiny"]}
+        self.asked = []
+        self.metadata = {}
+
+        def fetch(key, url, **kw):
+            self.asked.append((url, key, kw.get("force_refresh")))
+            if url not in self.listed:
+                raise OSError("connection refused")
+            return list(self.listed[url])
+
+        def metadata(url, api_key="", force_refresh=False):
+            self.asked.append((url, api_key, "metadata"))
+            return self.metadata.get(url, {})
+
         modules = {
             "hermes_cli": types.ModuleType("hermes_cli"),
+            "hermes_cli.models": types.SimpleNamespace(cached_fetch_api_models=fetch),
+            "hermes_cli.models_pricing": types.SimpleNamespace(
+                _format_price_per_mtok=lambda v: "free" if float(v) == 0 else f"${float(v) * 1e6:.2f}"),
+            "agent": types.ModuleType("agent"),
+            "agent.model_metadata": types.SimpleNamespace(fetch_endpoint_model_metadata=metadata),
             "hermes_cli.config": types.SimpleNamespace(
                 is_managed=lambda: self.managed, read_raw_config=lambda: self.config,
                 load_config=lambda: __import__("copy").deepcopy(self.config), save_config=save,
@@ -65,7 +85,7 @@ class EndpointsTest(unittest.TestCase):
 
     def test_saves_the_dashboards_shape_with_the_key_in_env(self):
         self.assertEqual(self.add(models=["qwen3"], api_mode="chat_completions", context_length=32768, key="sk-abc"),
-                         {"saved": "app-local"})
+                         {"saved": "app-local", "found": 3})
         entry = self.config["providers"]["app-local"]
         self.assertEqual(entry, {"name": "local", "base_url": "https://ai.example.org/v1", "discover_models": True,
                                  "model": "qwen3", "models": {"qwen3": {}}, "api_mode": "chat_completions",
@@ -133,6 +153,38 @@ class EndpointsTest(unittest.TestCase):
         self.managed = True
         self.assertIn("error", self.add())
         self.assertEqual(self.saved, [])
+
+    def test_a_save_asks_the_endpoint_for_its_models_with_its_own_key(self):
+        self.assertEqual(self.add(key="sk-abc"), {"saved": "app-local", "found": 3})
+        self.assertIn(("https://ai.example.org/v1", "sk-abc", True), self.asked)
+        # An edit without a new key asks with the one kept.
+        self.add(models=["b"])
+        self.assertEqual(self.asked[-2], ("https://ai.example.org/v1", "sk-abc", True))
+
+    def test_an_endpoint_that_doesnt_answer_is_still_saved(self):
+        got = e.set_endpoint({"name": "down", "base_url": "https://down.example/v1"})
+        self.assertEqual(got["saved"], "app-down")
+        self.assertIn("connection refused", got["probe_error"])
+        self.listed["https://empty.example/v1"] = []
+        self.assertIn("didn't list", e.set_endpoint({"name": "empty", "base_url": "https://empty.example/v1"})["probe_error"])
+
+    def test_prices_per_million_from_each_endpoints_models(self):
+        self.add(key="sk-abc")
+        self.metadata["https://ai.example.org/v1"] = {
+            "qwen3": {"pricing": {"prompt": "0.0000006", "completion": "0.0000012", "cache_read": "0.0000001"}},
+            "tiny": {"pricing": {"prompt": "0", "completion": "0"}},
+            "llama4": {"context_length": 131072},
+            "bad name!": {"pricing": {"prompt": "1", "completion": "1"}},
+        }
+        self.asked.clear()
+        got = e.endpoint_prices()["prices"]
+        self.assertEqual(got, {"app-local": {
+            "qwen3": {"input": "$0.60", "output": "$1.20", "cache": "$0.10", "free": False},
+            "tiny": {"input": "free", "output": "free", "cache": None, "free": True}}})
+        # Each endpoint's key went to its own address only.
+        self.assertIn(("https://ai.example.org/v1", "sk-abc", "metadata"), self.asked)
+        self.assertIn(("https://llm.example.com/v1", "secret-1", "metadata"), self.asked)
+        self.assertEqual(len(self.asked), 2)
 
 
 if __name__ == "__main__":

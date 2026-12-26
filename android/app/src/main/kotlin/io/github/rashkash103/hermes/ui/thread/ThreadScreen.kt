@@ -206,6 +206,7 @@ fun ThreadRoute(
         onCancelConfirm = viewModel::cancelModelConfirm,
         onDismissNotice = viewModel::dismissNotice,
         onStar = viewModel::toggleStar,
+        onRefresh = viewModel::refreshModels,
       ),
       starred = starred,
       events = ThreadEventActions(
@@ -424,6 +425,7 @@ data class ModelActions(
   val onCancelConfirm: () -> Unit = {},
   val onDismissNotice: () -> Unit = {},
   val onStar: (ModelChoice) -> Unit = {},
+  val onRefresh: () -> Unit = {},
 )
 
 @Composable
@@ -616,6 +618,8 @@ fun ThreadScreen(
       onDismiss = { sheetOpen = false },
       starred = starred,
       onStar = models.onStar,
+      refreshing = state.models.refreshing,
+      onRefresh = models.onRefresh,
     )
   }
   state.models.confirm?.let { ModelConfirmDialog(it, models.onConfirm, models.onCancelConfirm) }

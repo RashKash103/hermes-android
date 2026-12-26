@@ -57,6 +57,8 @@ data class ModelPickerState(
   val options: ModelOptions? = null,
   val confirm: ModelSwitch.NeedsConfirmation? = null,
   val busy: Boolean = false,
+  /** Hermes is asking every provider for its models again. */
+  val refreshing: Boolean = false,
 )
 
 /** An approval answered here: [choice] sent (or being sent), or why it wasn't. */
@@ -345,6 +347,34 @@ class ThreadViewModel @Inject constructor(
     val options = repository.modelOptions() ?: return
     models.value = models.value.copy(options = options)
     stars?.load()
+    addEndpointPrices()
+  }
+
+  /** Prices custom endpoints' models from their own /models, once the picker has them. */
+  private fun addEndpointPrices() {
+    if (models.value.options?.providers.orEmpty().none { it.models.any { m -> m.price == null } }) return
+    viewModelScope.launch {
+      val prices = repository.endpointPrices()
+      if (prices.isEmpty()) return@launch
+      models.value.options?.let { models.value = models.value.copy(options = it.withPrices(prices)) }
+    }
+  }
+
+  /** Has Hermes ask every provider, custom endpoints included, for its models again. */
+  fun refreshModels() {
+    if (models.value.refreshing) return
+    models.value = models.value.copy(refreshing = true)
+    viewModelScope.launch {
+      val options = try {
+        repository.modelOptions(refresh = true)
+      } finally {
+        models.value = models.value.copy(refreshing = false)
+      }
+      if (options != null) {
+        models.value = models.value.copy(options = options)
+        addEndpointPrices()
+      }
+    }
   }
 
   /** Opens [sessionId], or a new thread when null. Only the first call counts, so a rotation doesn't reopen it. */

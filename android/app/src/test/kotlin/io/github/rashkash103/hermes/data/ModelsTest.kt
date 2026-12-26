@@ -52,6 +52,24 @@ class ModelsTest {
   }
 
   @Test
+  fun endpointPricesFillOnlyWhatHermesLeftUnpriced() {
+    val prices = ModelOptions.parsePrices(
+      json(
+        """{"prices":{"a":{"m1":{"input":"$9","output":"$9"},"m2":{"input":"$9"}},
+          "b":{"x/m3":{"input":"$0.60","output":"$1.20","cache":"$0.10","free":false},"other":{"free":true}},
+          "z":{"junk":{"input":""}}}}""",
+      ),
+    )
+    assertEquals(setOf("a", "b"), prices.keys)
+    val o = ModelOptions.parse(options).withPrices(prices)
+    // Hermes' own prices stay.
+    assertEquals("$1 in · $2 out", o.find("m1", "a")?.price)
+    assertEquals("Free", o.find("m2", "a")?.price)
+    assertEquals("$0.60 in · $1.20 out", o.find("x/m3", "b")?.price)
+    assertEquals(o, o.withPrices(emptyMap()))
+  }
+
+  @Test
   fun oneModelIsNoChoice() {
     val o = ModelOptions.parse(json("""{"model":"m1","provider":"a","providers":[{"slug":"a","name":"A","models":["m1"]}]}"""))
     assertFalse(o.hasChoice)

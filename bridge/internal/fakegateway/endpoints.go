@@ -11,7 +11,8 @@ import (
 // The fake's custom model endpoints, as the hermes-android plugin's endpoints.py keeps them in
 // Hermes' providers: one written by hand on Hermes' side, and those the phone adds (app-<name>).
 // A refreshed model.options "discovers" a model for an endpoint with none typed, as Hermes asks
-// the endpoint's /v1/models.
+// the endpoint's /v1/models; so does saving one, as endpoints.py asks it at once. Each endpoint's
+// /v1/models prices its models (endpoint_prices).
 
 type fakeEndpoint struct {
 	ID, Label, URL, APIMode string
@@ -135,7 +136,28 @@ func (a *adminState) endpointCall(method string, params json.RawMessage) (any, b
 		} else {
 			a.endpoints = append(a.endpoints, e)
 		}
-		return map[string]any{"saved": id}, true
+		// Asked at once for its models: an address on .invalid doesn't answer.
+		if strings.HasSuffix(host(p.BaseURL), ".invalid") {
+			return map[string]any{"saved": id, "probe_error": "It didn't list any models. Check the address, and the key if it needs one."}, true
+		}
+		if a.refreshed == nil {
+			a.refreshed = map[string]bool{}
+		}
+		a.refreshed[id] = true
+		return map[string]any{"saved": id, "found": len(e.models(true))}, true
+	case "plugin.hermes-android.endpoint_prices":
+		prices := map[string]any{}
+		for _, e := range a.endpoints {
+			if strings.HasSuffix(host(e.URL), ".invalid") {
+				continue
+			}
+			row := map[string]any{}
+			for _, m := range e.models(true) {
+				row[m] = map[string]any{"input": "$0.50", "output": "$1.50", "cache": "$0.05", "free": false}
+			}
+			prices[e.ID] = row
+		}
+		return map[string]any{"prices": prices}, true
 	case "plugin.hermes-android.remove_endpoint":
 		var p struct {
 			Name string `json:"name"`

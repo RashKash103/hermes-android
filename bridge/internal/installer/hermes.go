@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/RashKash103/hermes-android/bridge/internal/gateway"
@@ -274,9 +275,11 @@ func (h *Hermes) endpoint(ctx context.Context, c caller, r Request) (Result, err
 		return Result{}, err
 	}
 	var got struct {
-		Saved   string `json:"saved"`
-		Removed string `json:"removed"`
-		Error   string `json:"error"`
+		Saved      string `json:"saved"`
+		Removed    string `json:"removed"`
+		Error      string `json:"error"`
+		Found      int    `json:"found"`
+		ProbeError string `json:"probe_error"`
 	}
 	if json.Unmarshal(raw, &got) != nil || got.Error != "" || (got.Saved == "" && got.Removed == "") {
 		msg := got.Error
@@ -288,5 +291,21 @@ func (h *Hermes) endpoint(ctx context.Context, c caller, r Request) (Result, err
 	if r.Action == ActionRemove {
 		return Result{Status: StatusApplied, Message: r.Name + " is removed."}, nil
 	}
-	return Result{Status: StatusApplied, Message: "Saved " + r.Name + ". Its models show in the picker."}, nil
+	return Result{Status: StatusApplied, Message: endpointSaved(r.Name, got.Found, got.ProbeError)}, nil
+}
+
+// endpointSaved says what a saved endpoint answered when Hermes asked it for its models.
+func endpointSaved(name string, found int, probeError string) string {
+	switch {
+	case found == 1:
+		return "Saved " + name + ". It lists 1 model, now in the picker."
+	case found > 1:
+		return fmt.Sprintf("Saved %s. It lists %d models, now in the picker.", name, found)
+	case probeError != "":
+		if len(probeError) > 200 {
+			probeError = probeError[:200]
+		}
+		return "Saved " + name + ", but Hermes couldn't list its models: " + probeError
+	}
+	return "Saved " + name + ". Its models show in the picker."
 }

@@ -454,6 +454,25 @@ class AdminViewModel @Inject constructor(
     }
   }
 
+  private val _endpoints = MutableStateFlow<Loadable<EndpointsState>>(Loadable.Loading)
+
+  /** Hermes' custom model endpoints, and how changes to them are made. */
+  val endpoints: StateFlow<Loadable<EndpointsState>> = _endpoints.asStateFlow()
+
+  fun loadEndpoints() = load(_endpoints) {
+    val got = repo.endpoints()
+    EndpointsState(got?.first.orEmpty(), edits.installer(), got?.second == true, supported = got != null)
+  }
+
+  /** Adds, changes or removes one of the phone's model endpoints, after biometrics; [onDone] once it's made or proposed. */
+  fun setEndpoint(request: InstallRequest, onDone: () -> Unit = {}) {
+    val proposes = (_endpoints.value as? Loadable.Ready)?.value?.installer?.proposes == true
+    val done = if (request.action == InstallRequest.Action.REMOVE) "Removed." else "Saved. Its models are in the picker."
+    viewModelScope.launch {
+      if (edit(done, ::loadEndpoints) { edits.install(request, proposes) }) onDone()
+    }
+  }
+
   private val _pluginKeys = MutableStateFlow<Loadable<List<PluginKey>>?>(null)
 
   /** The keys of the plugin whose Keys sheet is open, or null when none is. */

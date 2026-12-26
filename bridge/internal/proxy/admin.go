@@ -41,6 +41,9 @@ const (
 	// never a key (endpoints.py). Changing one (set_endpoint, remove_endpoint) is the bridge's
 	// alone, for a signed install request.
 	endpointsMethod = "plugin.hermes-android.endpoints"
+	// What each custom endpoint's own /models says its models cost, per million tokens, for the
+	// picker (Hermes' own leaves it out for these). Read-only; its keys go only to their addresses.
+	endpointPricesMethod = "plugin.hermes-android.endpoint_prices"
 )
 
 // noParams allows a method with no params, null or {}.

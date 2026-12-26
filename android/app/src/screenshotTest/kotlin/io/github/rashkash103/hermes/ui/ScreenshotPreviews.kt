@@ -1844,6 +1844,48 @@ fun ApiKeyTyped() = HermesTheme(dynamicColor = false) {
   }
 }
 
+private val endpoints = io.github.rashkash103.hermes.ui.admin.EndpointsState(
+  listOf(
+    io.github.rashkash103.hermes.data.ModelEndpoint("app-home-box", "home-box", "Home box", "https://llm.home.example/v1", "chat_completions", listOf("qwen3-32b", "llama-4-scout"), 32768, false, null, true),
+    io.github.rashkash103.hermes.data.ModelEndpoint("app-together", "together", "Together", "https://api.together.xyz/v1", "", emptyList(), 0, true, "0b1c-9e44", true),
+    io.github.rashkash103.hermes.data.ModelEndpoint("my-proxy", "my-proxy", "My proxy", "https://llm.example.com/v1", "", listOf("proxy-large"), 0, true, null, false),
+  ),
+  io.github.rashkash103.hermes.data.InstallerInfo("plugin:config-repo", keys = true, endpoints = true),
+)
+
+/** Model endpoints: the phone's own to change, and one set up on Hermes' side. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ModelEndpoints() = HermesTheme(dynamicColor = false) {
+  io.github.rashkash103.hermes.ui.admin.ModelEndpointsScreen(io.github.rashkash103.hermes.ui.admin.Loadable.Ready(endpoints), {}, {}, false, { _, _ -> })
+}
+
+/** Adding an endpoint: its address, how it speaks, models, and a key with its fingerprint. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ModelEndpointForm() = HermesTheme(dynamicColor = false) {
+  androidx.compose.material3.Surface {
+    io.github.rashkash103.hermes.ui.admin.EndpointForm(
+      editing = null, proposes = true, canKey = true, busy = false, onSave = {},
+      initial = io.github.rashkash103.hermes.data.EndpointDraft(
+        name = "openrouter", url = "https://openrouter.ai/api/v1", apiMode = "chat_completions", models = "deepseek/deepseek-v4, qwen/qwen3-coder", key = "sk-test",
+      ),
+    )
+  }
+}
+
+/** Changing an endpoint that has a key: the key stays unless replaced or removed. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ModelEndpointEdit() = HermesTheme(dynamicColor = false) {
+  androidx.compose.material3.Surface {
+    io.github.rashkash103.hermes.ui.admin.EndpointForm(editing = endpoints.endpoints[1], proposes = false, canKey = true, busy = false, onSave = {})
+  }
+}
+
 /** Unpairing, first: what it does. */
 @PreviewTest
 @PhonePreviews

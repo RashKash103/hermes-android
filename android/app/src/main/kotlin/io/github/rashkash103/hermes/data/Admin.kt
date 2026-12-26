@@ -455,6 +455,13 @@ class AdminRepository(private val gateway: Gateway) {
   /** A catalog plugin's README, fetched by Hermes at the pinned commit. */
   suspend fun catalogReadme(name: String): CatalogReadme = CatalogReadme.parse(plugin("catalog_readme", buildJsonObject { put("name", name) }))
 
+  /** Hermes' custom model endpoints, and whether its config is managed elsewhere. An older plugin has none to list: null. */
+  suspend fun endpoints(): Pair<List<ModelEndpoint>, Boolean>? = try {
+    gateway.call("plugin.hermes-android.endpoints").jsonObject.let { it.objects("endpoints").mapNotNull(ModelEndpoint::parse) to (it.bool("managed") == true) }
+  } catch (e: RpcException) {
+    if (e.code == -32601 || e.reason == "method_not_allowed") null else throw e
+  }
+
   /** Hermes' own keys the phone may set, and whether each is set: never a value. */
   suspend fun hermesKeys(): List<HermesKey> = plugin("hermes_keys").objects("keys").mapNotNull(HermesKey::parse)
 

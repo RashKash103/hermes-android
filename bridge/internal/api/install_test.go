@@ -401,7 +401,12 @@ func TestModelEndpoints(t *testing.T) {
 	d := e.pair("phone")
 	add := map[string]any{"kind": "endpoint", "action": "add", "name": "box", "url": "https://ai.example.org/v1", "label": "My box",
 		"api_mode": "chat_completions", "models": []string{"qwen3"}, "context_length": 32768, "key": "sk-box-1"}
-	if res, body := d.doApproval("POST", "/v1/hermes/install", add); res.StatusCode != http.StatusOK {
+	if res, body := d.doApproval("POST", "/v1/hermes/install", add); res.StatusCode != http.StatusOK || !strings.Contains(string(body), "It lists 1 model") {
+		t.Fatalf("%d %s", res.StatusCode, body)
+	}
+	// One that doesn't answer is saved all the same, and says so.
+	down := map[string]any{"kind": "endpoint", "action": "add", "name": "down", "url": "https://down.invalid/v1"}
+	if res, body := d.doApproval("POST", "/v1/hermes/install", down); res.StatusCode != http.StatusOK || !strings.Contains(string(body), "couldn't list its models") {
 		t.Fatalf("%d %s", res.StatusCode, body)
 	}
 	if e.fake.EndpointKey("box") != "sk-box-1" {

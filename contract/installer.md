@@ -184,10 +184,21 @@ user chose this exception to the rule that the phone sets no address. Its limits
   installer plugin), which only that entry's `key_env` reads; no plugin may take that prefix
   (`reserved_env.txt`), and Hermes keeps every `key_env` variable out of its terminal. A key never
   follows an endpoint to another host: a change of host needs the key again, or `clear_key`.
-- Models are optional: Hermes asks the endpoint for its list (`/v1/models`) when the picker
-  refreshes (`model.options` with `refresh: true`), and adds the typed ones to it.
+- Models are optional. `set_endpoint` asks the endpoint for its list (`/v1/models`) as it saves
+  it, into Hermes' own caches, and says `{saved, found: n}`, or `{saved, probe_error}` when it
+  didn't answer (still saved); the picker asks again when it refreshes (`model.options` with
+  `refresh: true`). When the endpoint answers, its list is the picker's (with a key, Hermes takes it
+  over the typed ones); typed models are for an endpoint that doesn't. Hermes reads each model's
+  context window from that list unless `context_length` is set, which counts for all its models.
 
 The `hermes` installer saves through the plugin's `set_endpoint` and `remove_endpoint`, which only
 the bridge may call. The app's socket can read `plugin.hermes-android.endpoints` (no params):
 `{endpoints: [{id, name, label, base_url, api_mode, models, context_length, key: {set, fingerprint?}, editable}], managed}`,
 every endpoint Hermes has; only the phone's own (`editable`) can be changed from it.
+
+`plugin.hermes-android.endpoint_prices` (no params, the app's socket may read it):
+`{prices: {<provider id>: {<model>: {input, output, cache, free}}}}`, per million tokens, from each
+https endpoint's own `/v1/models` (`pricing.prompt`/`completion`, as OpenRouter shapes it), through
+Hermes' metadata cache. Hermes counts these in Usage but leaves them out of its picker for
+`providers.*` endpoints; the app adds them to models Hermes left unpriced. Each endpoint's key goes
+only to its own address.

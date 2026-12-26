@@ -155,6 +155,7 @@ var allowed = map[string]check{
 	voiceSettingsMethod:  noParams(voiceSettingsMethod),
 	approvalRulesMethod:  noParams(approvalRulesMethod),
 	endpointsMethod:      noParams(endpointsMethod),
+	endpointPricesMethod: noParams(endpointPricesMethod),
 	"learning.detail":    learningDetailRule,
 	"mcp.servers.list":   noParams("mcp.servers.list"),
 	"mcp.servers.status": noParams("mcp.servers.status"),
