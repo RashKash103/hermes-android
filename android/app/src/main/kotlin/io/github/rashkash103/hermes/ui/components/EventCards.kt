@@ -81,6 +81,8 @@ data class TranscriptActions(
   val onValue: (TranscriptItem.ValueRequest, String?) -> Unit = { _, _ -> },
   /** Open a subagent's own transcript; null where that can't be done. */
   val onOpenSubagent: ((Subagent) -> Unit)? = null,
+  /** Whether messages show their actions (Copy, Edit…) at all: greyed while one can't be used. */
+  val messageActions: Boolean = false,
   /** Edit one of the user's messages; null while that can't be done (Hermes is working). */
   val onEdit: ((TranscriptItem.User) -> Unit)? = null,
   /** Ask again for the reply ending at this key; null while that can't be done. */

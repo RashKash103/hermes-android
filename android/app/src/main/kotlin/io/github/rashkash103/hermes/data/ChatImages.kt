@@ -44,6 +44,9 @@ class ChatImages(private val gateway: Gateway, private val dir: File) {
 
   /** The picture [ref] names (a Hermes path or one [keep] returned), at most [maxSide] on its long
    *  side, or null when it can't be had: not this phone's, and no plugin, offline or gone. */
+  /** [ref] at [maxSide] if it's already in memory: a row scrolled back into view shows it at once. */
+  fun peek(ref: String, maxSide: Int = THUMB_SIDE): Bitmap? = ImageRefs.digest(ref)?.let { memory.get("$it/$maxSide") }
+
   suspend fun load(ref: String, maxSide: Int = THUMB_SIDE): Bitmap? {
     val digest = ImageRefs.digest(ref) ?: return null
     val key = "$digest/$maxSide"

@@ -73,7 +73,7 @@ class BiometricGate {
     launch.launch(
       AuthenticationRequest.biometricRequest(title, AuthenticationRequest.Biometric.Fallback.CustomOption("Cancel")) {
         setMinStrength(AuthenticationRequest.Biometric.Strength.Class3(BiometricPrompt.CryptoObject(signature)))
-        setSubtitle(subtitle)
+        setSubtitle(brief(subtitle))
       },
     )
     return done.await()
@@ -89,9 +89,23 @@ class BiometricGate {
     launch.launch(
       AuthenticationRequest.biometricRequest(title, AuthenticationRequest.Biometric.Fallback.CustomOption("Cancel")) {
         setMinStrength(AuthenticationRequest.Biometric.Strength.Class3())
-        setSubtitle(subtitle)
+        setSubtitle(brief(subtitle))
       },
     )
     return done.await()
   }
 }
+
+/**
+ * A biometric prompt's subtitle: one short line. The card in the app shows the whole of what is
+ * approved; the prompt only says which one, so a long command or text is cut at a word with "…".
+ */
+fun brief(text: String, max: Int = BRIEF): String {
+  val line = text.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty().replace(Regex("\\s+"), " ")
+  if (line.length <= max) return line
+  val cut = line.take(max - 1)
+  val space = cut.lastIndexOf(' ')
+  return (if (space >= max / 2) cut.take(space) else cut).trimEnd(' ', ',', ';', ':', '.') + "…"
+}
+
+private const val BRIEF = 60

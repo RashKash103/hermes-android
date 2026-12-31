@@ -22,6 +22,13 @@ import kotlinx.serialization.json.put
  * call: the plugin reads the file the tool wrote.
  */
 class LiveArtifacts(private val gateway: Gateway) {
+  /** The last few files read, so a reply scrolled back into view shows its preview while it's read again. */
+  private val previews = object : LinkedHashMap<String, PreviewFile>(16, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, PreviewFile>) = size > PREVIEWS_KEPT
+  }
+
+  fun peekPreview(path: String): PreviewFile? = synchronized(previews) { previews[path] }
+
   /** By the artifact's id; null when the plugin is missing, the artifact unknown, or offline. */
   suspend fun byId(id: String): Artifact? = read(buildJsonObject { put("id", id) })
 
@@ -34,6 +41,7 @@ class LiveArtifacts(private val gateway: Gateway) {
    */
   suspend fun previewFile(path: String): PreviewFile = try {
     PreviewFile.parse(gateway.call(PREVIEW_METHOD, buildJsonObject { put("path", path) }) as? JsonObject)
+      .also { if (it !is PreviewFile.Failed) synchronized(previews) { previews[path] = it } }
   } catch (e: CancellationException) {
     throw e
   } catch (e: Exception) {
@@ -86,6 +94,7 @@ class LiveArtifacts(private val gateway: Gateway) {
     const val METHOD = "plugin.hermes-android.artifact"
     const val REFRESH_METHOD = "plugin.hermes-android.refresh_artifact"
     const val PREVIEW_METHOD = "plugin.hermes-android.preview_file"
+    private const val PREVIEWS_KEPT = 8
 
     internal fun parse(r: JsonObject): Artifact? {
       if (r.string("error") != null) return null

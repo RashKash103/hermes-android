@@ -58,10 +58,10 @@ internal fun effortLabel(effort: String): String = when (effort.lowercase()) {
 
 /** The current model, shown above the message box; tapping it opens the picker. */
 @Composable
-fun ModelPill(route: ModelRoute, busy: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun ModelPill(route: ModelRoute, busy: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
   Surface(
     onClick = onClick,
-    enabled = !busy,
+    enabled = enabled && !busy,
     shape = MaterialTheme.shapes.extraLarge,
     color = MaterialTheme.colorScheme.secondaryContainer,
     contentColor = MaterialTheme.colorScheme.onSecondaryContainer,

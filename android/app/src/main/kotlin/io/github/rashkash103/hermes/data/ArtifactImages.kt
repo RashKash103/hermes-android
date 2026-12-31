@@ -29,6 +29,9 @@ class ArtifactImages(private val gateway: Gateway, private val dir: File) {
 
   /** The picture at [url], at most [maxSide] pixels on its long side, or null when it can't be had
    *  (no plugin, refused, offline). */
+  /** [url] if it's already in memory, for a card scrolled back into view to show at once. */
+  fun peek(url: String, maxSide: Int = MAX_SIDE): Bitmap? = memory.get(if (maxSide == MAX_SIDE) url else "$url\u0000$maxSide")
+
   suspend fun load(url: String, maxSide: Int = MAX_SIDE): Bitmap? {
     val key = if (maxSide == MAX_SIDE) url else "$url\u0000$maxSide"
     memory.get(key)?.let { return it }

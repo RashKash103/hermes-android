@@ -144,7 +144,7 @@ private fun PreviewDirective(d: TranscriptDirective, ctx: DirectiveContext, modi
 @Composable
 private fun HostFile(path: String, name: String, initialHeight: Int, ctx: DirectiveContext, modifier: Modifier) {
   val live = LocalLiveArtifacts.current
-  val file by produceState<PreviewFile?>(null, path, ctx.epoch, live) {
+  val file by produceState(live?.peekPreview(path), path, ctx.epoch, live) {
     value = live?.previewFile(path) ?: PreviewFile.Failed("Update the app's plugin in Hermes to see this here.")
   }
   when (val f = file) {

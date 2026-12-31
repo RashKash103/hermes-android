@@ -2,6 +2,7 @@ package io.github.rashkash103.hermes.ui.artifacts
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -215,8 +216,9 @@ internal fun ReleaseSheet(title: String, subtitle: String?, image: String?, when
 private fun Cover(t: Dashboard.Tile, ratio: Float, today: LocalDate) {
   val colors = MaterialTheme.colorScheme
   val images = LocalArtifactImages.current
-  var bitmap by remember(t.image) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
-  if (images != null && t.image != null) {
+  val kept = remember(t.image) { t.image?.let { images?.peek(it) }?.asImageBitmap() }
+  var bitmap by remember(t.image) { mutableStateOf(kept) }
+  if (images != null && t.image != null && kept == null) {
     LaunchedEffect(t.image) { bitmap = images.load(t.image)?.asImageBitmap() }
   }
   Box(
@@ -230,7 +232,8 @@ private fun Cover(t: Dashboard.Tile, ratio: Float, today: LocalDate) {
       color = colors.onSecondaryContainer.copy(alpha = 0.6f),
       modifier = Modifier.align(Alignment.Center),
     )
-    androidx.compose.animation.AnimatedVisibility(bitmap != null, enter = fadeIn(tween(400)), modifier = Modifier.fillMaxSize()) {
+    // A picture already in memory is just there; only one arriving now fades in.
+    androidx.compose.animation.AnimatedVisibility(bitmap != null, enter = if (kept != null) EnterTransition.None else fadeIn(tween(400)), modifier = Modifier.fillMaxSize()) {
       bitmap?.let { Image(it, contentDescription = t.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
     }
     val label = t.badge ?: t.date?.let { countdown(it, today, locale()) }

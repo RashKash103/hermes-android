@@ -67,7 +67,7 @@ class AdminEditsTest {
     )
     assertEquals(4, remote.signatures)
     // The prompt says what changes: the memory's own text, not its id.
-    assertEquals("Make Hermes forget this?" to "Likes trains", prompts[2])
+    assertEquals("Make Hermes forget this?" to "Hermes stops using this memory.", prompts[2])
   }
 
   @Test
@@ -102,12 +102,12 @@ class AdminEditsTest {
     val add = InstallRequest.addMcp("weather", "https://weather.example/mcp")!!
     assertEquals(EditOutcome.Installed("Hermes has weather now.", null, false), e.install(add, proposes = false))
     assertEquals("""{"kind":"mcp","action":"add","name":"weather","url":"https://weather.example/mcp"}""", remote.sent.single())
-    assertEquals("Give Hermes the MCP server weather?" to "https://weather.example/mcp. Hermes can use its tools in every thread.", prompts.last())
+    assertEquals("Give Hermes the MCP server weather?" to "Hermes can use its tools in every thread.", prompts.last())
 
     remote.result = InstallResult("proposed", "Opened a pull request.", "https://git.example/config/pull/7")
     val plugin = InstallRequest.addPlugin("someone/recipes", "v1.2.0")!!
     assertEquals(EditOutcome.Installed("Opened a pull request.", "https://git.example/config/pull/7", true), e.install(plugin, proposes = true))
-    assertEquals("Install the plugin recipes?" to "From someone/recipes at v1.2.0. A plugin runs its code inside Hermes. This proposes it for review.", prompts.last())
+    assertEquals("Install the plugin recipes?" to "It's proposed for review first.", prompts.last())
     // Only an https link is offered to open.
     remote.result = InstallResult("proposed", "Proposed.", "javascript:alert(1)")
     assertEquals(EditOutcome.Installed("Proposed.", null, true), e.install(plugin, proposes = true))
@@ -145,7 +145,6 @@ class AdminEditsTest {
       remote.sent.single(),
     )
     assertEquals(false, prompts.last().second.contains("ghp_secret"))
-    assertEquals(true, prompts.last().second.contains("with its key"))
     assertEquals(false, add.toString().contains("ghp_secret"))
     // A variable name only with a key, for a command, and in capitals.
     assertEquals(null, InstallRequest.addMcp("gh", "npx gh-mcp@1", keyEnv = "GITHUB_TOKEN"))

@@ -82,6 +82,15 @@ class ApprovalsTest {
   }
 
   @Test
+  fun aJobEditsPromptNamesTheJobAndWhatChangesNotTheTexts() {
+    val edit = approval.copy(
+      approvalKind = "schedule_edit",
+      description = "Change \"Digest\": prompt: ${"a ".repeat(200)}-> ${"b ".repeat(200)}; runs: forever -> 5\nWhy: you said \"fewer\"",
+    )
+    assertEquals("\"Digest\": prompt, runs", Approvals.subtitle(edit, null))
+  }
+
+  @Test
   fun backingOutOfTheFingerprintSendsNothing() = runTest {
     val sent = mutableListOf<Sent>()
     assertEquals(ApprovalOutcome.Cancelled, approvals(unlock = Unlock.Cancelled, sent = sent).answer("s1", approval, "once"))

@@ -88,6 +88,9 @@ class Approvals(
     /** What the biometric prompt shows under its title: the command, or for a job card the jobs kept. */
     internal fun subtitle(approval: TranscriptItem.Approval, include: List<Int>?): String {
       if (!approval.schedule) return approval.command.take(SUBTITLE)
+      if (approval.approvalKind == "schedule_edit") {
+        RoutineEdit.parse(approval.description)?.let { e -> return "\"${e.name}\": " + e.changes.joinToString(", ") { it.label } }
+      }
       val kept = approval.jobs.filter { include == null || it.index in include }.map { it.name }.filter { it.isNotBlank() }
       return (kept.joinToString(", ").ifBlank { approval.description.ifBlank { approval.command } }).take(SUBTITLE)
     }

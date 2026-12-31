@@ -58,16 +58,16 @@ class AdminEdits(
     signed("Change Hermes' soul?", "It applies to new threads.") { creds, sign -> remote.saveSoul(creds, text, base, sign); EditOutcome.Done }
 
   suspend fun editMemory(id: String, content: String): EditOutcome =
-    signed("Change what Hermes remembers?", content.take(SUBTITLE)) { creds, sign -> remote.changeMemory(creds, id, content, sign); EditOutcome.Done }
+    signed("Change what Hermes remembers?", "Hermes uses the new wording from now on.") { creds, sign -> remote.changeMemory(creds, id, content, sign); EditOutcome.Done }
 
   suspend fun forgetMemory(id: String, content: String): EditOutcome =
-    signed("Make Hermes forget this?", content.take(SUBTITLE)) { creds, sign -> remote.changeMemory(creds, id, null, sign); EditOutcome.Done }
+    signed("Make Hermes forget this?", "Hermes stops using this memory.") { creds, sign -> remote.changeMemory(creds, id, null, sign); EditOutcome.Done }
 
   suspend fun pauseCurator(paused: Boolean): EditOutcome =
     if (paused) {
-      signed("Pause the skill curator?", "Hermes stops tidying the skills it learned until you resume it.") { c, s -> remote.pauseCurator(c, true, s); EditOutcome.Done }
+      signed("Pause the skill curator?", "It stops tidying learned skills.") { c, s -> remote.pauseCurator(c, true, s); EditOutcome.Done }
     } else {
-      signed("Resume the skill curator?", "Hermes goes back to tidying the skills it learned.") { c, s -> remote.pauseCurator(c, false, s); EditOutcome.Done }
+      signed("Resume the skill curator?", "It goes back to tidying learned skills.") { c, s -> remote.pauseCurator(c, false, s); EditOutcome.Done }
     }
 
   /**
@@ -76,8 +76,8 @@ class AdminEdits(
    */
   suspend fun install(request: InstallRequest, proposes: Boolean): EditOutcome {
     val (title, detail) = describe(request)
-    val subtitle = if (proposes) "$detail This proposes it for review." else detail
-    return signed(title, subtitle.take(SUBTITLE)) { creds, sign ->
+    val subtitle = if (proposes) "It's proposed for review first." else detail
+    return signed(title, subtitle) { creds, sign ->
       val r = remote.install(creds, request, sign)
       EditOutcome.Installed(r.message, r.url?.takeIf { it.startsWith("https://") }, r.status == "proposed")
     }
@@ -105,29 +105,35 @@ class AdminEdits(
     }
   }
 
+  /** The prompt's title, and one short sentence under it: the screen behind it shows the details. */
   private fun describe(r: InstallRequest): Pair<String, String> {
     val mcp = r.kind == InstallRequest.Kind.MCP
+    if (r.kind == InstallRequest.Kind.ENDPOINT) {
+      return if (r.action == InstallRequest.Action.REMOVE) {
+        "Remove the endpoint ${r.name}?" to "Its models leave the picker."
+      } else {
+        "Save the model endpoint ${r.name}?" to "Hermes can use its models."
+      }
+    }
     return when (r.action) {
       InstallRequest.Action.ADD -> if (mcp) {
-        "Give Hermes the MCP server ${r.name}?" to "${r.url ?: (listOfNotNull(r.command) + r.args).joinToString(" ")}" +
-          (if (r.key != null) ", with its key" else "") + ". Hermes can use its tools in every thread."
+        "Give Hermes the MCP server ${r.name}?" to "Hermes can use its tools in every thread."
       } else {
-        "Install the plugin ${r.name}?" to "From ${r.source}${r.ref?.let { " at $it" } ?: ""}" +
-          (if (r.keys.isNotEmpty()) ", with ${r.keys.keys.sorted().joinToString(", ")}" else "") + ". A plugin runs its code inside Hermes."
+        "Install the plugin ${r.name}?" to "A plugin runs its code inside Hermes."
       }
       InstallRequest.Action.REMOVE -> "Remove ${r.name}?" to if (mcp) "Hermes stops using its tools." else "Hermes uninstalls the plugin."
       InstallRequest.Action.ENABLE -> "Turn on ${r.name}?" to "Hermes loads it again."
-      InstallRequest.Action.DISABLE -> "Turn off ${r.name}?" to "Hermes stops loading it, until you turn it back on."
-      InstallRequest.Action.SET -> "Change Hermes' voice settings?" to
-        (r.settings.toSortedMap().entries.map { (k, v) -> "${VoiceSetting.short(k)}: $v" } +
-          r.keys.keys.sorted().map { "$it (${KeyFingerprint.of(r.keys.getValue(it))})" }).joinToString(", ") + "."
+      InstallRequest.Action.DISABLE -> "Turn off ${r.name}?" to "Hermes stops loading it."
+      InstallRequest.Action.SET -> "Change Hermes' voice settings?" to "Hermes speaks and listens as you set it."
       InstallRequest.Action.KEYS -> if (r.kind == InstallRequest.Kind.HERMES) {
-        "Set Hermes' API keys?" to r.keys.keys.sorted().joinToString(", ") { "$it (${KeyFingerprint.of(r.keys.getValue(it))})" } + "."
+        "Set Hermes' API keys?" to plural(r.keys.size, "key") + " for Hermes to use."
       } else {
-        "Set ${r.name}'s keys?" to "${r.keys.keys.sorted().joinToString(", ")}, for the plugin to read."
+        "Set ${r.name}'s keys?" to plural(r.keys.size, "key") + " for the plugin to read."
       }
     }
   }
+
+  private fun plural(n: Int, word: String) = if (n == 1) "One $word" else "$n ${word}s"
 
   private suspend fun signed(
     title: String,
@@ -167,7 +173,4 @@ class AdminEdits(
     }
   }
 
-  private companion object {
-    const val SUBTITLE = 200
-  }
 }

@@ -57,8 +57,7 @@ class CheckpointRestorer(
     } catch (e: Exception) {
       return RestoreOutcome.Failed("The approval key isn't available: ${e.message}")
     }
-    val subtitle = checkpoint.message.ifBlank { checkpoint.hash }.take(SUBTITLE) +
-      if (filePath == null) "\nFiles go back to how they were then; Hermes may undo the last turn." else "\nOnly $filePath goes back."
+    val subtitle = if (filePath == null) "Files go back, and Hermes may undo the last turn." else "Only ${filePath.substringAfterLast('/')} goes back."
     val signed = when (val u = unlock("Restore this checkpoint?", subtitle, signature)) {
       is Unlock.Unlocked -> u.signature
       Unlock.Cancelled -> return RestoreOutcome.Cancelled
@@ -81,9 +80,5 @@ class CheckpointRestorer(
     } catch (_: Exception) {
       RestoreOutcome.Failed("Couldn't reach the bridge. Nothing was restored.")
     }
-  }
-
-  private companion object {
-    const val SUBTITLE = 160
   }
 }

@@ -39,7 +39,6 @@ class CheckpointsTest {
   fun restoringNeedsBiometricsAndSaysWhatGoesBack() = runTest {
     assertEquals(RestoreOutcome.Restored(1), restorer().restore("s1", checkpoint))
     assertEquals("c05354f5", (sent.single()["hash"] as kotlinx.serialization.json.JsonPrimitive).content)
-    assertTrue(subtitle.startsWith("before patch notes/plan.md"))
     assertTrue("may undo the last turn" in subtitle)
   }
 

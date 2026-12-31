@@ -139,6 +139,27 @@ fun ThreadQuestion() = Thread(ThreadUiState(SampleThreads.question, ConnectionSt
 @Composable
 fun ThreadApproval() = Thread(ThreadUiState(SampleThreads.approval, ConnectionState.Connected))
 
+/** A change to a job: each field once, the prompt as the words that changed. */
+@PreviewTest
+@PhonePreviews
+@Composable
+fun ThreadApprovalRoutineEdit() = Thread(
+  ThreadUiState(
+    SampleThreads.approval.copy(
+      items = SampleThreads.approval.items.dropLast(1) + TranscriptItem.Approval(
+        "p3", "p3", 4, "<cronjob_manage> (change \"Morning digest\")",
+        "Change \"Morning digest\": prompt: Every morning, read my unread email and calendar, summarize anything urgent, " +
+          "list today's meetings with their times, and post the summary in this thread -> Every morning, read my unread " +
+          "email, calendar and the local news, summarize anything urgent, list today's meetings with their times, and post " +
+          "the summary in this thread; schedule: every day at 07:00 -> weekdays at 07:30; next run Mon Jan 04 07:30 EST\n" +
+          "Why: you said \"add the news, and only on weekdays\"",
+        listOf("once", "deny"), open = true, approvalKind = "schedule_edit",
+      ),
+    ),
+    ConnectionState.Connected,
+  ),
+)
+
 @PreviewTest
 @PhonePreviews
 @Composable

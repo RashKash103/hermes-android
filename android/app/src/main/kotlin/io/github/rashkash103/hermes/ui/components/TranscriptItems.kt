@@ -59,6 +59,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.text.withStyle
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -115,6 +116,7 @@ fun TranscriptRow(
       onQueued = actions.onQueued,
       onWaiting = actions.onWaiting,
       onEdit = actions.onEdit?.takeIf { item.rowId != null && !item.steer && !item.pending }?.let { edit -> { edit(item) } },
+      showActions = actions.messageActions,
       noReply = if (item.key == actions.unanswered) NoReply(actions.onCheck, actions.onResend?.takeIf { item.rowId != null }?.let { r -> { r(item) } }) else null,
     )
     is TranscriptItem.Assistant -> AssistantMessage(
@@ -162,6 +164,8 @@ fun UserMessage(
   onEdit: (() -> Unit)? = null,
   noReply: NoReply? = null,
   onWaiting: (key: String, steer: Boolean) -> Unit = { _, _ -> },
+  /** Copy and Edit under it from the start, Edit greyed until [onEdit] is there to use. */
+  showActions: Boolean = false,
 ) {
   Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
     if (item.steer) {
@@ -193,10 +197,10 @@ fun UserMessage(
     }
     noReply?.let { NoReplyNote(it) }
     Reactions(item.reactions, alignEnd = true)
-    if (onEdit != null) {
+    if ((onEdit != null || showActions) && item.text.isNotEmpty()) {
       Row {
         CopyButton(item.text)
-        SmallAction(R.drawable.ic_edit, "Edit this message", "message-edit", onEdit)
+        if (!item.steer) SmallAction(R.drawable.ic_edit, "Edit this message", "message-edit", onEdit)
       }
     }
   }
@@ -248,9 +252,9 @@ private fun Picture(
   maxSide: Int = io.github.rashkash103.hermes.data.ChatImages.THUMB_SIDE,
 ) {
   val images = LocalChatImages.current
-  var bitmap by remember(ref, maxSide) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+  var bitmap by remember(ref, maxSide) { mutableStateOf(images?.peek(ref, maxSide)?.asImageBitmap()) }
   var missing by remember(ref, maxSide) { mutableStateOf(images == null) }
-  if (images != null) {
+  if (images != null && bitmap == null) {
     LaunchedEffect(ref, maxSide) {
       val b = images.load(ref, maxSide)
       bitmap = b?.asImageBitmap()
@@ -321,9 +325,14 @@ private fun ReadAloudButton(item: TranscriptItem.Assistant) {
 class ReplyActions(val onRegenerate: (() -> Unit)?, val onBranch: (() -> Unit)?)
 
 @Composable
-private fun SmallAction(icon: Int, description: String, tag: String, onClick: () -> Unit) {
-  androidx.compose.material3.IconButton(onClick = onClick, modifier = Modifier.size(36.dp).testTag(tag)) {
-    Icon(painterResource(icon), description, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun SmallAction(icon: Int, description: String, tag: String, onClick: (() -> Unit)?) {
+  // Drawn even while it can't be used (the thread still loading, Hermes working), so the row never
+  // grows under the reader when it can.
+  androidx.compose.material3.IconButton(onClick = { onClick?.invoke() }, enabled = onClick != null, modifier = Modifier.size(36.dp).testTag(tag)) {
+    Icon(
+      painterResource(icon), description, Modifier.size(18.dp),
+      tint = MaterialTheme.colorScheme.onSurfaceVariant.let { if (onClick != null) it else it.copy(alpha = 0.38f) },
+    )
   }
 }
 
@@ -421,8 +430,8 @@ fun AssistantMessage(
       Row(Modifier.padding(top = 2.dp)) {
         CopyButton(item.text)
         ReadAloudButton(item)
-        replyActions.onRegenerate?.let { SmallAction(R.drawable.ic_refresh, "Ask again", "reply-regenerate", it) }
-        replyActions.onBranch?.let { SmallAction(R.drawable.ic_alt_route, "Branch from here", "reply-branch", it) }
+        SmallAction(R.drawable.ic_refresh, "Ask again", "reply-regenerate", replyActions.onRegenerate)
+        SmallAction(R.drawable.ic_alt_route, "Branch from here", "reply-branch", replyActions.onBranch)
       }
     }
   }
@@ -875,7 +884,8 @@ fun ApprovalCard(
           style = MaterialTheme.typography.labelLarge,
         )
       }
-      if (item.description.isNotBlank()) Text(item.description, style = MaterialTheme.typography.bodyMedium)
+      val edit = remember(item.description) { if (item.approvalKind == "schedule_edit") io.github.rashkash103.hermes.data.RoutineEdit.parse(item.description) else null }
+      if (edit != null) RoutineEditChanges(edit) else if (item.description.isNotBlank()) LongText(item.description, "approval-description")
       if (item.schedule) {
         // The command of a job card is a placeholder; its description and jobs say what runs and when.
         if (batch) {
@@ -928,6 +938,89 @@ fun ApprovalCard(
           onChoose(choice, if (batch && choice != "deny") kept else null)
         }
       }
+    }
+  }
+}
+
+/** A job change, one field at a time: short values as before → after, long ones as the words that changed. */
+@Composable
+private fun RoutineEditChanges(edit: io.github.rashkash103.hermes.data.RoutineEdit) {
+  Column(Modifier.testTag("routine-edit"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Text(edit.name, style = MaterialTheme.typography.titleSmall)
+    edit.changes.forEach { change -> ChangedField(change) }
+    edit.notes.forEach { Text(it.replaceFirstChar { c -> c.uppercase() }, style = MaterialTheme.typography.bodySmall) }
+    edit.why.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+  }
+}
+
+@Composable
+private fun ChangedField(change: io.github.rashkash103.hermes.data.RoutineEdit.Change) {
+  val colors = MaterialTheme.colorScheme
+  val short = change.before.length + change.after.length <= 60 && '\n' !in change.before + change.after
+  var whole by rememberSaveable(change) { mutableStateOf(false) }
+  Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Text(change.label.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+    if (short) {
+      Text(
+        androidx.compose.ui.text.buildAnnotatedString {
+          if (change.before.isNotEmpty()) {
+            withStyle(androidx.compose.ui.text.SpanStyle(textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough, color = colors.onSurfaceVariant)) { append(change.before) }
+            append("  →  ")
+          }
+          withStyle(androidx.compose.ui.text.SpanStyle(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)) { append(change.after.ifEmpty { "none" }) }
+        },
+        style = MaterialTheme.typography.bodyMedium,
+      )
+      return@Column
+    }
+    val runs = remember(change) { io.github.rashkash103.hermes.data.WordDiff.of(change.before, change.after) }
+    val shown = if (whole) runs else remember(runs) { io.github.rashkash103.hermes.data.WordDiff.condensed(runs) }
+    Surface(color = colors.surfaceContainerLowest, contentColor = colors.onSurface, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
+      Text(
+        androidx.compose.ui.text.buildAnnotatedString {
+          shown.forEach { run ->
+            when (run.kind) {
+              io.github.rashkash103.hermes.data.WordDiff.Kind.Same -> append(run.text)
+              io.github.rashkash103.hermes.data.WordDiff.Kind.Removed -> withStyle(
+                androidx.compose.ui.text.SpanStyle(
+                  textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough,
+                  background = colors.errorContainer, color = colors.onErrorContainer,
+                ),
+              ) { append(run.text) }
+              io.github.rashkash103.hermes.data.WordDiff.Kind.Added -> withStyle(
+                androidx.compose.ui.text.SpanStyle(background = colors.primaryContainer, color = colors.onPrimaryContainer, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+              ) { append(run.text) }
+            }
+          }
+        },
+        style = MaterialTheme.typography.bodyMedium,
+        modifier = Modifier.padding(12.dp).testTag("routine-diff"),
+      )
+    }
+    if (shown != runs || whole) {
+      androidx.compose.material3.TextButton(onClick = { whole = !whole }, modifier = Modifier.testTag("routine-diff-whole")) {
+        Text(if (whole) "Show only the changes" else "Show the whole ${change.label}")
+      }
+    }
+  }
+}
+
+/** Text that may run long: the first lines, and the rest on a tap. */
+@Composable
+private fun LongText(text: String, tag: String) {
+  var open by rememberSaveable(text) { mutableStateOf(false) }
+  var cut by remember(text) { mutableStateOf(false) }
+  Column {
+    Text(
+      text,
+      style = MaterialTheme.typography.bodyMedium,
+      maxLines = if (open) Int.MAX_VALUE else 8,
+      overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+      onTextLayout = { if (!open) cut = it.hasVisualOverflow },
+      modifier = Modifier.testTag(tag),
+    )
+    if (cut || open) {
+      androidx.compose.material3.TextButton(onClick = { open = !open }) { Text(if (open) "Show less" else "Show all") }
     }
   }
 }

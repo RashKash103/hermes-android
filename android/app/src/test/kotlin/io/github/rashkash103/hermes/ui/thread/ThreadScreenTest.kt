@@ -9,6 +9,8 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -245,5 +247,45 @@ class ThreadScreenTest {
     show(ThreadUiState(SampleThreads.finished, ConnectionState.Connected))
     compose.onNodeWithTag("new-thread").performClick()
     assertTrue(newThreads == 1)
+  }
+
+  /**
+   * A thread opens on the phone's saved copy, then Hermes' longer one replaces it with every row
+   * keyed anew: the reader still lands on the newest message, not where the copy's last row was.
+   */
+  @Test
+  fun hermesCopyReplacingTheSavedOneStillOpensAtTheEnd() {
+    fun rows(prefix: String, n: Int) = (1..n).map {
+      if (it % 2 == 1) io.github.rashkash103.hermes.data.TranscriptItem.User("$prefix-$it", "Question $it")
+      else io.github.rashkash103.hermes.data.TranscriptItem.Assistant("$prefix-$it", "Answer $it", streaming = false)
+    }
+    var state by mutableStateOf(ThreadUiState(Transcript("s1", items = rows("cached", 30), cached = true), ConnectionState.Connected))
+    compose.setContent {
+      HermesTheme(dynamicColor = false) {
+        ThreadScreen(state = state, onSend = {}, onStop = {}, onAnswer = { _, _, _ -> }, onNewThread = {}, onDismissError = {}, onUnpair = {})
+      }
+    }
+    compose.onNodeWithText("Answer 30").assertIsDisplayed()
+    state = ThreadUiState(Transcript("s1", items = rows("row", 80)), ConnectionState.Connected)
+    compose.waitForIdle()
+    compose.onNodeWithText("Answer 80").assertIsDisplayed()
+  }
+
+  /** A row that fills in after it was drawn (a picture, a card read later) keeps the end in view. */
+  @Test
+  fun aRowGrowingAtTheEndKeepsTheEndInView() {
+    val before = (1..20).map { io.github.rashkash103.hermes.data.TranscriptItem.User("u$it", "Question $it", rowId = it.toLong()) }
+    var state by mutableStateOf(ThreadUiState(Transcript("s1", items = before), ConnectionState.Connected))
+    compose.setContent {
+      HermesTheme(dynamicColor = false) {
+        ThreadScreen(state = state, onSend = {}, onStop = {}, onAnswer = { _, _, _ -> }, onNewThread = {}, onDismissError = {}, onUnpair = {})
+      }
+    }
+    compose.onNodeWithText("Question 20").assertIsDisplayed()
+    val grown = before.dropLast(1) + before.last().copy(text = (1..60).joinToString("\n") { "line $it" })
+    state = ThreadUiState(Transcript("s1", items = grown), ConnectionState.Connected)
+    compose.waitForIdle()
+    // The row's own Copy, under all its lines.
+    compose.onAllNodesWithTag("message-copy").onLast().assertIsDisplayed()
   }
 }

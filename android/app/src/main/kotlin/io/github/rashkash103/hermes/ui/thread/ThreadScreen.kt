@@ -81,6 +81,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
@@ -710,9 +712,11 @@ fun ThreadScreen(
         onCancelEdit = events.onCancelEdit.takeIf { state.editing != null },
         suggestion = transcript?.liveSuggestion?.text,
         status = transcript?.takeIf(::hasStatus)?.let { t -> { ThreadStatusStrip(t, onProcesses = { processesOpen = true }, onControl = { controlOpen = it }) } },
-        accessory = if ((state.canPickModel && route != null) || transcript?.usage?.contextPercent != null) {
+        // The model shows from the thread's first frame (its saved copy knows it); it opens the
+        // picker once Hermes has listed the choices, so the composer doesn't grow when they arrive.
+        accessory = if (route != null || transcript?.usage?.contextPercent != null) {
           {
-            if (state.canPickModel && route != null) ModelPill(route, state.models.busy, onClick = { sheetOpen = true })
+            if (route != null) ModelPill(route, state.models.busy, enabled = state.canPickModel, onClick = { sheetOpen = true })
             transcript?.usage?.let { ContextMeter(it, onClick = events.onOpenContext) }
           }
         } else {
@@ -755,6 +759,7 @@ fun ThreadScreen(
           onQueued = events.onQueued,
           onWaiting = events.onWaiting,
           onSend = onSend.takeIf { state.canSend },
+          messageActions = true,
           onEdit = events.onEdit.takeIf { !transcript.running && state.canSend },
           onRegenerate = events.onRegenerate.takeIf { !transcript.running && state.canSend },
           onBranch = events.onBranch.takeIf { !transcript.running && state.canSend },
@@ -1089,10 +1094,26 @@ internal fun TranscriptList(transcript: Transcript, actions: TranscriptActions, 
   // The reader's own new message always brings them to the end.
   val mine = (lastItem as? TranscriptItem.User)?.takeIf { it.pending }?.key
   LaunchedEffect(mine) { if (mine != null) stuck = true }
-  LaunchedEffect(followKey, stuck) { if (stuck) listState.scrollToEnd() }
-  // The keyboard or the composer growing shrinks the list: keep the end in view.
+  // Runs of tool calls fold into one "N steps" card; the run still working stays open.
+  val entries = remember(transcript.items, transcript.running) { groupSteps(transcript.items, transcript.running) }
+  // Rows from the data, not the last layout's count: when a thread's saved copy gives way to Hermes'
+  // longer one, the last layout still counts the copy's rows, and its "last" row is mid-thread now.
+  val rows by rememberUpdatedState(entries.size + (if (transcript.running) 1 else 0))
+  LaunchedEffect(followKey, stuck) { if (stuck) listState.scrollToEnd(rows) }
+  // The keyboard or the composer growing shrinks the list, and a row that fills in once it has
+  // loaded (a picture, a pull request, a page) grows it: either way keep the end in view.
   LaunchedEffect(listState) {
-    snapshotFlow { listState.layoutInfo.viewportSize.height }.collect { if (stuck) listState.scrollToEnd() }
+    snapshotFlow { listState.layoutInfo.viewportSize.height to listState.canScrollForward }
+      .collect { (_, more) -> if (stuck && more && !listState.isScrollInProgress) listState.scrollToEnd(rows) }
+  }
+  // Hermes' copy of a thread replacing the phone's saved one keys every row anew: that is the same
+  // thread, not new rows, so it swaps in place rather than fading every row out and in again.
+  val keys = remember(entries) { entries.mapTo(HashSet()) { it.key } }
+  val shown = remember { object { var keys: Set<String> = emptySet() } }
+  val replaced = shown.keys.let { before -> before.isNotEmpty() && keys.count { it in before } < minOf(keys.size, before.size) / 2 }
+  SideEffect { shown.keys = keys }
+  val rowMotion: androidx.compose.foundation.lazy.LazyItemScope.() -> Modifier = {
+    if (replaced) Modifier else Modifier.animateItem()
   }
   // When a turn ends the turtle reacts for a moment, as Hermes' pet does: a wave, a jump when every
   // to-do is done, or a worried look if the run failed.
@@ -1113,12 +1134,10 @@ internal fun TranscriptList(transcript: Transcript, actions: TranscriptActions, 
       verticalArrangement = Arrangement.spacedBy(12.dp),
       modifier = Modifier.fillMaxSize().testTag("transcript"),
     ) {
-      // Runs of tool calls fold into one "N steps" card; the run still working stays open.
-      val entries = groupSteps(transcript.items, transcript.running)
       items(entries, key = { it.key }, contentType = { if (it is TranscriptEntry.Single) it.item::class else TranscriptEntry.Steps::class }) { entry ->
         when (entry) {
-          is TranscriptEntry.Single -> TranscriptRow(entry.item, actions, Modifier.animateItem().foundHighlight(entry.item.key == found))
-          is TranscriptEntry.Steps -> StepsGroup(entry, actions, forceOpen = found != null && entry.items.any { it.key == found }, Modifier.animateItem())
+          is TranscriptEntry.Single -> TranscriptRow(entry.item, actions, rowMotion().foundHighlight(entry.item.key == found))
+          is TranscriptEntry.Steps -> StepsGroup(entry, actions, forceOpen = found != null && entry.items.any { it.key == found }, rowMotion())
         }
       }
       if (transcript.running) {
@@ -1405,9 +1424,8 @@ private fun CommandPalette(commands: List<SlashCommand>, onPick: (SlashCommand) 
 }
 
 /** To the end of the last item, which may be taller than the screen. */
-private suspend fun LazyListState.scrollToEnd() {
-  val count = layoutInfo.totalItemsCount
-  if (count > 0) scrollToItem(count - 1, scrollOffset = 100_000)
+private suspend fun LazyListState.scrollToEnd(rows: Int) {
+  if (rows > 0) scrollToItem(rows - 1, scrollOffset = 100_000)
 }
 
 private const val MAX_PICKED = 10
